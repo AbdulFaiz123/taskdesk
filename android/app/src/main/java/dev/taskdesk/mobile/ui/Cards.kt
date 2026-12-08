@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -128,12 +130,27 @@ fun OpenAskCard(card: ChatEvent, a: CardActions) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** A card's link chips: a tap opens the link the set way (Settings › Behavior › Open links), holding it the other way once. */
+@OptIn(ExperimentalLayoutApi::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun Links(card: ChatEvent, a: CardActions) {
     val links = card.links.orEmpty()
     if (links.isEmpty()) return
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) { links.forEach { l -> TextButton(onClick = { a.openUrl(l.url) }) { Text(l.label.ifBlank { l.url }, maxLines = 1) } } }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        links.forEach { l ->
+            Text(
+                l.label.ifBlank { l.url }, maxLines = 1, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(20.dp))
+                    .combinedClickable(
+                        onClick = { a.openUrl(l.url) },
+                        onLongClick = { dev.taskdesk.mobile.LinkOpening.open(ctx, l.url, inApp = !dev.taskdesk.mobile.LinkOpening.inApp.value) },
+                        onLongClickLabel = "Open it the other way",
+                    )
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+            )
+        }
+    }
 }
 
 /** The open done card: the summary, the to-dos, the next steps as one list with boxes (one tap ticks, Go on sends the

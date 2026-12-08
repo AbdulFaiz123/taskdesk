@@ -1,0 +1,80 @@
+package dev.taskdesk.mobile
+
+import dev.taskdesk.mobile.api.AccountUsage
+import dev.taskdesk.mobile.api.ProviderUsage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Settings' rules say what the iPhone's SettingsView, NotificationsView, BehaviorView and UsageView say. */
+class SettingsRulesTest {
+
+    @Test fun behaviorSummary() {
+        assertEquals("Default", SettingsRules.behaviorSummary(false, false, false, false))
+        assertEquals("Next task · Voice off · Links in app", SettingsRules.behaviorSummary(true, false, true, true))
+    }
+
+    @Test fun quickLink() {
+        assertNull(SettingsRules.quickLink(""))
+        assertNull(SettingsRules.quickLink("   "))
+        assertEquals("https://intranet.example.com", SettingsRules.quickLink(" intranet.example.com "))
+        assertEquals("http://192.0.2.1:8080/x", SettingsRules.quickLink("http://192.0.2.1:8080/x"))
+        assertNull(SettingsRules.quickLink("ftp://example.com"))
+        assertNull(SettingsRules.quickLink("https://"))
+        assertEquals("intranet.example.com", SettingsRules.hostOf("https://intranet.example.com/a?b"))
+    }
+
+    @Test fun onlyWebLinksOpenInTheApp() {
+        assertTrue(SettingsRules.isWeb("https://example.com"))
+        assertTrue(SettingsRules.isWeb("HTTP://example.com"))
+        assertFalse(SettingsRules.isWeb("mailto:a@example.com"))
+        assertFalse(SettingsRules.isWeb("taskdesk://pair"))
+    }
+
+    @Test fun liveLocale() {
+        assertEquals("de-DE", SettingsRules.liveLocale("auto", "de"))
+        assertEquals("en-US", SettingsRules.liveLocale("auto", "fr"))
+        assertEquals("en-US", SettingsRules.liveLocale("en-US", "de"))
+        assertEquals("hallo welt wie", SettingsRules.liveJoin(listOf("hallo", " welt "), "wie"))
+        assertEquals("hallo", SettingsRules.liveJoin(listOf("hallo"), ""))
+    }
+
+    @Test fun accounts() {
+        val now = 1_000_000.0
+        val a = AccountUsage(id = "a", email = "a@example.com", rank = 2, active = true)
+        val b = AccountUsage(id = "b", email = "b@example.com", rank = 1, limitedUntil = now + 1000)
+        val c = AccountUsage(id = "c", email = "c@example.com", mayUse = false)
+        val d = AccountUsage(id = "d", email = "d@example.com", expired = true)
+        assertEquals(listOf("b", "a", "d"), SettingsRules.shownAccounts(listOf(a, b, c, d)).map { it.id })
+        assertEquals("In use" to false, SettingsRules.accountBadge(a, now))
+        assertEquals("Limited" to true, SettingsRules.accountBadge(b, now))
+        assertEquals("Token rejected" to true, SettingsRules.accountBadge(d, now))
+        assertEquals("Claude rejected its token. Sign it in again on your computer.", SettingsRules.accountProblem(d, now))
+        assertEquals("Skipped" to true, SettingsRules.accountBadge(a.copy(state = "problem", problem = "x"), now))
+        assertEquals("x", SettingsRules.accountProblem(a.copy(state = "problem", problem = "x"), now))
+        assertEquals("No task running", SettingsRules.tasksRunning(0))
+        assertEquals("1 task running", SettingsRules.tasksRunning(1))
+        assertEquals("3 tasks running", SettingsRules.tasksRunning(3))
+        assertEquals("not checked yet", SettingsRules.checkedAgo(null, now))
+        assertEquals("checked 5 min ago", SettingsRules.checkedAgo(now - 5 * 60_000, now))
+    }
+
+    @Test fun providersByVendorAndLimits() {
+        val now = 1_000_000.0
+        val agy = ProviderUsage(id = "agy", kind = "antigravity", name = "Antigravity", ready = true, usage = listOf(
+            ProviderUsage.Window("Gemini", "5h", 100.0, now + 5000), ProviderUsage.Window("Claude", "week", 40.0, null),
+        ))
+        val list = listOf(ProviderUsage(id = "claude", kind = "claude"), agy, ProviderUsage(id = "or", kind = "openrouter"), ProviderUsage(id = "cx", kind = "codex"))
+        assertEquals(listOf("Google", "OpenAI", "Open source"), SettingsRules.byVendor(list).map { it.label })
+        val g = SettingsRules.groups(agy, now)
+        assertEquals(listOf("Gemini", "Claude"), g.map { it.name })
+        assertTrue(g[0].limited)
+        assertEquals("5 hours", g[0].windows[0].label)
+        assertNull(SettingsRules.limit(agy, now))
+        val all = agy.copy(usage = listOf(ProviderUsage.Window("Gemini", "5h", 100.0, now + 5000)))
+        assertEquals(now + 5000, SettingsRules.limit(all, now)?.resetsAt)
+        assertEquals(now + 9, SettingsRules.limit(agy.copy(limitedUntil = now + 9), now)?.resetsAt)
+    }
+}

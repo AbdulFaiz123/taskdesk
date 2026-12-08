@@ -158,7 +158,9 @@ class MainActivity : ComponentActivity() {
                 val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }
                 val voiceOn = me?.voice != false
                 val names = providers.associate { it.id to it.name.ifBlank { it.id } }
-                CompositionLocalProvider(LocalMedia provides media) {
+                // Every link of a message follows Settings › Behavior › Open links (LinkOpening), like the iPhone's root openURL.
+                val links = remember { object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) = LinkOpening.open(this@MainActivity, uri) } }
+                CompositionLocalProvider(LocalMedia provides media, androidx.compose.ui.platform.LocalUriHandler provides links) {
                 Box(Modifier.fillMaxSize()) {
                     when {
                         pairing == null -> {
@@ -334,9 +336,12 @@ class MainActivity : ComponentActivity() {
                                             notifications = { notifications = true },
                                             addAccount = if (pairing?.isDemo != true && me?.let { it.addsAccounts ?: it.multiplayer } == true) ({ addAccount = true }) else null,
                                             devices = { subpage.value = "devices" },
+                                            loadUsage = { store.loadUsage() },
                                             computer = if (pairing?.isDemo != true && macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
                                         ),
                                         bugReports = bugReports,
+                                        pairing = pairing,
+                                        computerOnline = macPage?.online,
                                     )
                                 }
                             }
@@ -367,7 +372,7 @@ class MainActivity : ComponentActivity() {
         next = store::next,
         todo = store::todo,
         archive = { store.archive(id) },
-        openUrl = { url -> runCatching { startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))) } },
+        openUrl = { url -> LinkOpening.open(this, url) },
         openBrowser = openBrowser,
     )
 

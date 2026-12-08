@@ -274,6 +274,12 @@ class Api(private val pairing: Pairing) {
         return (o["sent"]?.jsonPrimitive?.intOrNull ?: 0) to o["configured"]?.jsonPrimitive?.booleanOrNull
     }
 
+    /** Taskdesk's AI clean-up of dictated text (filler words, self-corrections, punctuation), like the iPhone's. */
+    suspend fun cleanup(text: String): String {
+        val o = json.parseToJsonElement(send("/api/dictate/cleanup", "POST", mapOf("text" to text))).jsonObject
+        return (o["text"]?.jsonPrimitive?.content ?: text).trim()
+    }
+
     suspend fun removePush(token: String) {
         send("/api/push/remove", "POST", mapOf("token" to token))
     }

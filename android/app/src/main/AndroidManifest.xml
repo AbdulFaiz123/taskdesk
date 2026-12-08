@@ -14,6 +14,17 @@
          Camera asks for it too (with CAMERA declared, Android refuses the camera app without it). -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <queries>
+        <!-- Dictation's live text (LiveText.kt): the phone's speech recognizer. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <!-- Open links › In the app (LinkOpening.kt): browsers that show Custom Tabs. -->
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
 

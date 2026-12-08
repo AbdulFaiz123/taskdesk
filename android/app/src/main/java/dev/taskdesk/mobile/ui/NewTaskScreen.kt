@@ -85,7 +85,7 @@ fun NewTaskScreen(
             if (r != null) {
                 RecordingBar(r, rec.level, onCancel = rec::done,
                     onText = { wav -> rec.done(); onDictate(wav) { t -> if (t.isNotBlank()) prompt = if (prompt.isBlank()) t else prompt.trimEnd() + " " + t } },
-                    onSend = { wav -> rec.done(); onStart(NewTask(prompt, cwd, place, model, files, wav)) })
+                    onSend = { wav -> rec.done(); onStart(NewTask(prompt, cwd, place, model, files, wav)) }, live = rec.live)
             } else {
                 OutlinedTextField(
                     value = prompt,

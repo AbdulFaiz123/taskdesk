@@ -241,8 +241,15 @@ data class ChatEvent(
     val limitedUntil: Double? = null,
     val state: String? = null,
     val problem: String? = null,
+    /** Settings › Usage (UsageView.swift): whether this person's tasks may use it, its place in their order, when it was
+     *  checked and the tasks running on it now. */
+    val mayUse: Boolean? = null,
+    val rank: Int? = null,
+    val checkedAt: Double? = null,
+    val tasks: List<TaskRef>? = null,
 ) {
-    @Serializable data class Usage(val fiveHour: Win? = null, val sevenDay: Win? = null, val noFiveHour: Boolean? = null)
+    @Serializable data class TaskRef(val id: String = "", val title: String = "")
+    @Serializable data class Usage(val fiveHour: Win? = null, val sevenDay: Win? = null, val noFiveHour: Boolean? = null, val at: Double? = null)
     @Serializable data class Win(val pct: Double = 0.0, val resetsAt: Double? = null)
     val title: String get() = name ?: email
 }

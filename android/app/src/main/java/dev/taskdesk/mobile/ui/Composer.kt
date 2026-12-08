@@ -126,8 +126,13 @@ fun MicButton(enabled: Boolean, recording: Boolean, onStart: () -> Unit) {
 
 /** The recording bar in the box's place. */
 @Composable
-fun RecordingBar(recorder: Recorder, level: Float, onCancel: () -> Unit, onText: (ByteArray) -> Unit, onSend: (ByteArray) -> Unit) {
+fun RecordingBar(recorder: Recorder, level: Float, onCancel: () -> Unit, onText: (ByteArray) -> Unit, onSend: (ByteArray) -> Unit, live: String = "") {
     val p = LocalPalette.current
+    // The live preview (Settings › Dictation › Live text): the last words, the final text comes from Taskdesk.
+    if (live.isNotBlank()) Text(
+        if (live.length > 160) "…" + live.takeLast(160).substringAfter(" ") else live, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, maxLines = 3, overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp),
+    )
     val started = remember { System.currentTimeMillis() }
     var now by remember { mutableLongStateOf(started) }
     LaunchedEffect(Unit) { while (true) { delay(250); now = System.currentTimeMillis() } }
@@ -146,22 +151,31 @@ fun RecordingBar(recorder: Recorder, level: Float, onCancel: () -> Unit, onText:
 }
 
 /** State of a recording in a composer: the recorder while it runs and its loudness. */
-class Recording {
+class Recording(private val ctx: android.content.Context? = null) {
     var recorder by mutableStateOf<Recorder?>(null)
     var level by mutableFloatStateOf(0f)
+    /** The live preview while you speak (LiveText.kt); empty when this phone shows none. */
+    var live by mutableStateOf("")
+    private var transcriber: dev.taskdesk.mobile.LiveTranscriber? = null
 
     fun start() {
-        val r = Recorder { l -> level = l }
-        if (r.start()) recorder = r
+        val t = ctx?.let { c -> dev.taskdesk.mobile.LiveTranscriber(c) { s -> live = s } }
+        val r = Recorder({ l -> level = l }, t?.let { lt -> { b, n -> lt.feed(b, n) } })
+        if (r.start()) {
+            recorder = r
+            live = ""
+            if (t?.start() == true) transcriber = t
+        }
     }
 
-    fun done() { recorder = null; level = 0f }
+    fun done() { recorder = null; level = 0f; transcriber?.stop(); transcriber = null; live = "" }
 }
 
 @Composable
 fun rememberRecording(): Recording {
-    val r = remember { Recording() }
-    DisposableEffect(Unit) { onDispose { r.recorder?.cancel() } }
+    val ctx = LocalContext.current
+    val r = remember { Recording(ctx) }
+    DisposableEffect(Unit) { onDispose { r.recorder?.cancel(); r.done() } }
     return r
 }
 
@@ -186,7 +200,7 @@ fun ReplyBox(
         FileChips(files, onFiles)
         val r = rec.recorder
         if (r != null) {
-            RecordingBar(r, rec.level, onCancel = rec::done, onText = { rec.done(); onDictate(it) }, onSend = { rec.done(); onVoice(it) })
+            RecordingBar(r, rec.level, onCancel = rec::done, onText = { rec.done(); onDictate(it) }, onSend = { rec.done(); onVoice(it) }, live = rec.live)
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp), verticalAlignment = Alignment.Bottom) {
                 AttachButton(files, onFiles, enabled = canSend)

@@ -25,6 +25,10 @@ class TaskdeskApp : Application() {
         // The Taskdesk network's node (MeshNode) runs while the app is in front: it starts when the app comes to the
         // front and stops when it goes to the background.
         MeshNode.init(this)
+        // This phone's own settings: notifications, links and the Quick link, Live text.
+        dev.taskdesk.mobile.push.Push.load(this)
+        LinkOpening.load(this)
+        LiveText.load(this)
         androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.addObserver(object : androidx.lifecycle.DefaultLifecycleObserver {
             override fun onStart(owner: androidx.lifecycle.LifecycleOwner) {
                 MeshNode.setForeground(true, Pairing.load(this@TaskdeskApp)?.mesh)

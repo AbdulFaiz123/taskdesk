@@ -1,0 +1,138 @@
+package dev.taskdesk.mobile
+
+import dev.taskdesk.mobile.api.AccountUsage
+import dev.taskdesk.mobile.api.ProviderUsage
+import java.util.Locale
+
+/**
+ * The words and rules of Settings, the same as the iPhone's SettingsView, NotificationsView and BehaviorView
+ * (ios/Taskdesk/NewTaskView.swift), and UsageView.swift. Pure, tested in SettingsRulesTest.
+ */
+object SettingsRules {
+
+    /** The Behavior row's hint: what differs from the defaults, else "Default". */
+    fun behaviorSummary(autoNext: Boolean, workingChip: Boolean, voiceOff: Boolean, linksInApp: Boolean): String {
+        val on = buildList {
+            if (autoNext) add("Next task")
+            if (workingChip) add("Working chip")
+            if (voiceOff) add("Voice off")
+            if (linksInApp) add("Links in app")
+        }
+        return if (on.isEmpty()) "Default" else on.joinToString(" · ")
+    }
+
+    /** The Quick link as a web address (https:// added when it has no scheme); null: no button. */
+    fun quickLink(s: String): String? {
+        val t = s.trim()
+        if (t.isEmpty() || t.any { it.isWhitespace() }) return null
+        val u = if (t.contains("://")) t else "https://$t"
+        val scheme = u.substringBefore("://").lowercase(Locale.ROOT)
+        if (scheme != "https" && scheme != "http") return null
+        val host = u.substringAfter("://").substringBefore('/').substringBefore('?').substringBefore('#').substringAfterLast('@').substringBefore(':')
+        return if (host.isEmpty()) null else u
+    }
+
+    /** The host of a Quick link, for the button's description. */
+    fun hostOf(url: String): String = url.substringAfter("://").substringBefore('/').substringBefore('?').substringAfterLast('@').substringBefore(':')
+
+    /** Only web pages open in the app; mailto:, tel:, taskdesk:// and the like go to the system as before. */
+    fun isWeb(url: String): Boolean {
+        val s = url.substringBefore(':', "").lowercase(Locale.ROOT)
+        return s == "https" || s == "http"
+    }
+
+    /** Live text's language for Android's recognizer (one language at a time): "auto" is the phone's language when it is
+     *  German or English, else English. */
+    fun liveLocale(setting: String, phoneLanguage: String): String = when {
+        setting != "auto" -> setting
+        phoneLanguage.lowercase(Locale.ROOT).startsWith("de") -> "de-DE"
+        else -> "en-US"
+    }
+
+    /** The text of the live preview: the finished pieces and the current guess. */
+    fun liveJoin(done: List<String>, partial: String): String =
+        (done + partial).map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
+
+    // Usage (UsageView.swift)
+
+    /** The state of an account as a shared server says it; a single computer (no `state`): from the other fields. */
+    fun accountState(a: AccountUsage, now: Double = System.currentTimeMillis().toDouble()): String = a.state ?: when {
+        a.expired == true -> "rejected"
+        (a.limitedUntil ?: 0.0) > now -> "limited"
+        else -> "ok"
+    }
+
+    /** The accounts the person may use, in their order. */
+    fun shownAccounts(list: List<AccountUsage>): List<AccountUsage> =
+        list.filter { it.mayUse != false }.sortedBy { it.rank ?: Int.MAX_VALUE }
+
+    /** The badge of an account card. Second: whether it is bad (red). */
+    fun accountBadge(a: AccountUsage, now: Double = System.currentTimeMillis().toDouble()): Pair<String, Boolean> = when (accountState(a, now)) {
+        "limited" -> "Limited" to true
+        "problem" -> "Skipped" to true
+        "rejected" -> "Token rejected" to true
+        "no-token" -> "No token" to true
+        else -> (if (a.active == true) "In use" else "OK") to false
+    }
+
+    /** The red line under an account: its problem, or the token-rejected hint. */
+    fun accountProblem(a: AccountUsage, now: Double = System.currentTimeMillis().toDouble()): String? {
+        val s = accountState(a, now)
+        if (a.problem != null && (s == "problem" || s == "rejected")) return a.problem
+        if (s == "rejected") return "Claude rejected its token. Sign it in again on your computer."
+        return null
+    }
+
+    fun tasksRunning(n: Int): String = if (n <= 0) "No task running" else "$n ${if (n == 1) "task" else "tasks"} running"
+
+    /** "checked 5 min ago"; null when the numbers were never read. */
+    fun checkedAgo(at: Double?, now: Double = System.currentTimeMillis().toDouble()): String {
+        at ?: return "not checked yet"
+        val m = ((now - at) / 60_000).toLong()
+        return when {
+            m < 1 -> "checked just now"
+            m < 60 -> "checked $m min ago"
+            m < 48 * 60 -> "checked ${m / 60} h ago"
+            else -> "checked ${m / 1440} days ago"
+        }
+    }
+
+    data class VendorSection(val id: String, val label: String, val providers: List<ProviderUsage>)
+
+    fun vendorOf(kind: String): String = when (kind) { "antigravity" -> "google"; "codex" -> "openai"; else -> "open" }
+
+    /** Providers other than Claude by vendor (Google, OpenAI, Open source), in their order; empty sections left out. */
+    fun byVendor(list: List<ProviderUsage>): List<VendorSection> {
+        val others = list.filter { it.id != "claude" && it.kind != "claude" }
+        return listOf("google" to "Google", "openai" to "OpenAI", "open" to "Open source").mapNotNull { (id, label) ->
+            others.filter { vendorOf(it.kind) == id }.takeIf { it.isNotEmpty() }?.let { VendorSection(id, label, it) }
+        }
+    }
+
+    fun windowLabel(w: String) = when (w) { "5h" -> "5 hours"; "day", "daily" -> "Day"; "week", "weekly" -> "Week"; "month", "monthly" -> "Month"; else -> w }
+
+    data class NamedWindow(val label: String, val pct: Double, val resetsAt: Double?)
+    data class Group(val name: String, val windows: List<NamedWindow>, val limited: Boolean, val limitedUntil: Double?)
+
+    /** A provider's usage by model group (Antigravity's Gemini vs Claude and GPT), in their order. */
+    fun groups(p: ProviderUsage, now: Double = System.currentTimeMillis().toDouble()): List<Group> {
+        val usage = p.usage.orEmpty()
+        return usage.map { it.group }.distinct().map { name ->
+            val wins = usage.filter { it.group == name }.map { NamedWindow(windowLabel(it.window), it.pct, it.resetsAt) }
+            val full = wins.filter { it.pct >= 100 && (it.resetsAt == null || it.resetsAt > now) }
+            Group(name, wins, full.isNotEmpty(), full.mapNotNull { it.resetsAt }.filter { it > now }.maxOrNull())
+        }
+    }
+
+    /** A provider limited as a whole; `resetsAt`: when it is usable again (null: not known). */
+    data class Limit(val resetsAt: Double?)
+
+    /** Provider-wide limit (runtime, or every group at 100 %); null: not limited. */
+    fun limit(p: ProviderUsage, now: Double = System.currentTimeMillis().toDouble()): Limit? {
+        p.limitedUntil?.takeIf { it > now }?.let { return Limit(it) }
+        val g = groups(p, now)
+        if (g.isEmpty() || !g.all { it.limited }) return null
+        val resets = g.mapNotNull { it.limitedUntil }.filter { it > now }
+        return Limit(if (resets.size == g.size) resets.min() else null)
+    }
+}

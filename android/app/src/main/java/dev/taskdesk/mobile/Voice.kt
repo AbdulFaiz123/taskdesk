@@ -28,7 +28,7 @@ object Wav {
  * The mic for voice messages and dictation: 16 kHz mono 16-bit, like web/voice.ts. `level` gives the loudness of the
  * last chunk (0..1) for the recording bar. RECORD_AUDIO must be granted first.
  */
-class Recorder(private val level: (Float) -> Unit = {}) {
+class Recorder(private val level: (Float) -> Unit = {}, private val pcm: ((ByteArray, Int) -> Unit)? = null) {
     private var rec: AudioRecord? = null
     private val out = ByteArrayOutputStream()
     @Volatile private var running = false
@@ -50,6 +50,7 @@ class Recorder(private val level: (Float) -> Unit = {}) {
                 val n = r.read(buf, 0, buf.size)
                 if (n > 0) {
                     synchronized(out) { out.write(buf, 0, n) }
+                    pcm?.invoke(buf, n)
                     var peak = 0
                     for (i in 0 until n - 1 step 2) peak = maxOf(peak, kotlin.math.abs((buf[i].toInt() and 0xff) or (buf[i + 1].toInt() shl 8)))
                     level(peak / 32768f)
@@ -66,8 +67,8 @@ class Recorder(private val level: (Float) -> Unit = {}) {
         rec?.runCatching { stop() }
         rec?.release()
         rec = null
-        val pcm = synchronized(out) { out.toByteArray() }
-        return if (pcm.size < Wav.RATE / 5) null else Wav.of(pcm)
+        val data = synchronized(out) { out.toByteArray() }
+        return if (data.size < Wav.RATE / 5) null else Wav.of(data)
     }
 
     fun cancel() { stop() }

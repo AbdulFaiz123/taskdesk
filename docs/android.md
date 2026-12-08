@@ -27,7 +27,7 @@ every platform: `web/view.cases.json` (which list a task is in) runs in `android
 | `VoiceNote.swift`, `VoiceOutbox.swift`, `Dictation.swift` | `AudioRecord` 16 kHz mono WAV (`Voice.kt`) → `/api/voice`; later sends wait for it (`Store.inOrder`), the chat's offline cache is `ChatCache.kt` | Same server side (voice.ts). |
 | `Push.swift` (APNs, categories, actions, retract) | `FirebaseMessagingService`, notification channels per kind, actions | Data-only messages: the app builds the notification itself. |
 | `MediaViewer.swift`, `AttachmentDraft.swift`, `FilePaste.swift` | `MediaLoader` (no image library) + a zoomable pager; Photo Picker; share target | `/media`, `/api/upload`. |
-| `UsageView.swift`, `BotSheet.swift`, Behavior settings | Same screens | Read only, as on the iPhone. |
+| `UsageView.swift`, `BotSheet.swift`, `SettingsView.swift`, `BehaviorView`, `NotificationsView` | Same screens (`ui/SettingsScreen.kt`, `ui/SettingsPages.kt`, `SettingsRules.kt`) | Links in the app open as a Custom Tab instead of SFSafariViewController. |
 | `LiveBrowserView.swift`, `LiveVideo.swift` | `LiveBrowser.kt` (WebSocket `/browser/<profile>` with a ticket), `LiveVideo.kt`, `ui/LiveBrowserScreen.kt`, `ui/LiveKeys.kt`, pure rules in `Live.kt` | Same listener upgrade (`mobileUpgrade`), no new server rights. |
 | Protected: `VaultView`, `ApprovalPrompt`, `ApproveActions`, `MacGuard`, `WebLogins`, `OnePassword`, `SMSCodes` | Keystore (StrongBox when there) P-256 keys bound to `BiometricPrompt` | ECDSA P-256 / SHA-256 DER and the ECIES of `sealed.ts` work with Keystore (ECDH from API 31). The 1Password SDK and the Mac guard pairing are the biggest pieces. |
 | TestFlight (`.github/workflows/testflight.yml`) | GitHub Actions: build + tests on every PR; signed APK as a release asset, later Play internal testing | |
@@ -113,6 +113,24 @@ then the app installs as an APK from the GitHub Actions run and works without pu
 - Settings › Behavior: "Open the next task after a decision" (this phone), "Working as its own chip" and Voice input
   (the person's settings on the server, `POST /api/settings/working-chip` and `/voice`). With the chip on, the list has
   five segments (Needs you, Working, Later, Archive, Flows).
+- Settings follows the iPhone's SettingsView row for row (`ui/SettingsScreen.kt`; the pages Usage, Behavior
+  and Reported bugs in `ui/SettingsPages.kt`, Notifications in `ui/NotificationsScreen.kt`; each with a summary on its row; the pure rules in
+  `SettingsRules.kt`, tested). Behavior is its own page: the switches above, Offer bug reports on errors, Links and the
+  Quick link.
+- Notifications: the main switch (registers with `muted`), the status, the system's notification settings, Send a
+  test notification (`/api/push/test`) and one switch per kind of `NOTIFY_KINDS`, sent as `off` (`Push.kt`, `NotifyKinds.kt`; the
+  switches are this phone's, in its own preferences). The row reads All, 5 of 7, Off or Off in Android settings.
+- Links: in your browser (default) or in the app, as a Custom Tab (an `ACTION_VIEW` intent with the Custom Tabs session
+  extra, no androidx.browser dependency; `LinkOpening.kt`). Markdown links go through it too (a root
+  `LocalUriHandler`), and a long press on a card's link opens it the other way once. Quick link: a page one tap away,
+  the building button in the task list's bar.
+- Dictation: the text from `/api/dictate` goes through `/api/dictate/cleanup` (the raw text wins when that fails).
+  Live text (Android 13 and later): while recording, the phone's own speech recognizer gets the same audio through a
+  pipe (`EXTRA_AUDIO_SOURCE`, on-device when the phone has it) and shows what it hears above the recording bar; only a
+  preview, the text that goes in still comes from the server. Language: German + English (the phone's language, German
+  or English), German or English. Older phones show no preview.
+- Usage: Claude accounts in their order with badges (In use, Limited, Skipped, Token rejected), "N tasks running",
+  when checked, pull to check now, "+" to add one; the other providers grouped by vendor with their model groups.
 - Offline: when the Taskdesk does not answer, the app shows what it has and sends nothing ("Offline · view only").
   The task list and the last 30 chats (400 events each) are kept in the app's own files (`ChatCache.kt`, never backed
   up), so the app opens on them at once; Unpair deletes them.

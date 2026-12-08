@@ -103,6 +103,7 @@ fun TaskListScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Tasks", fontWeight = FontWeight.SemiBold) },
+                actions = { QuickLinkButton() },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
             )
         },
