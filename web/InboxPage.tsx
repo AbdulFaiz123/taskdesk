@@ -163,27 +163,65 @@ export function InboxList(props: {
   const sources = data?.sources ?? [];
   // A channel that was removed since falls back to All.
   const src = source && sources.some((s) => s.id === source) ? source : null;
-  const list = useMemo(() => (view === "channels" ? [] : viewThreads(threads, view, now, src)), [threads, view, now, src]);
+  // Done and snooze act at once, like Superhuman: the row slides out and folds up (`leaving`, ~200 ms, styles.css
+  // `.ib-row-wrap.leaving`), then stays hidden (`gone`) until the server's list no longer has it in this view; the
+  // cursor is on the next row from the first frame. A failed call brings the row back.
+  const [leaving, setLeaving] = useState<ReadonlySet<string>>(new Set());
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const shownAll = useMemo(() => (view === "channels" ? [] : viewThreads(threads, view, now, src)), [threads, view, now, src]);
+  useEffect(() => {
+    // The server caught up: forget hidden rows it no longer lists here (a thread that comes back shows again).
+    setGone((g) => {
+      if (!g.size) return g;
+      const ids = new Set(shownAll.map((t) => t.id));
+      const next = new Set([...g].filter((id) => ids.has(id)));
+      return next.size === g.size ? g : next;
+    });
+  }, [shownAll]);
+  const list = useMemo(() => shownAll.filter((t) => !gone.has(t.id)), [shownAll, gone]);
+  // Keys and the cursor skip rows on their way out.
+  const live = useMemo(() => list.filter((t) => !leaving.has(t.id)), [list, leaving]);
   const byId = useMemo(() => new Map(sources.map((s) => [s.id, s])), [sources]);
-  const cur = list.find((t) => t.id === cursor) ?? list[0];
+  const cur = live.find((t) => t.id === cursor) ?? live[0];
 
-  const done = useCallback(
-    (t: InboxThread) => {
-      setCursor(neighbour(list, t.id));
-      api.inboxEditThread(t.id, { state: t.state === "done" ? "needs" : "done", unread: false }).then(
-        () => flash(t.state === "done" ? "Back in the Inbox" : "Done"),
-        (e: Error) => flash(e.message),
+  const away = useCallback(
+    (t: InboxThread, call: () => Promise<unknown>, ok: string) => {
+      setCursor(neighbour(live, t.id));
+      setLeaving((l) => new Set(l).add(t.id));
+      const ms = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? 0 : 200;
+      window.setTimeout(() => {
+        setGone((g) => new Set(g).add(t.id));
+        setLeaving((l) => {
+          const n = new Set(l);
+          n.delete(t.id);
+          return n;
+        });
+      }, ms);
+      call().then(
+        () => flash(ok),
+        (e: Error) => {
+          setGone((g) => {
+            const n = new Set(g);
+            n.delete(t.id);
+            return n;
+          });
+          flash(e.message);
+        },
       );
     },
-    [list, flash],
+    [live, flash],
+  );
+  const done = useCallback(
+    (t: InboxThread) =>
+      away(t, () => api.inboxEditThread(t.id, { state: t.state === "done" ? "needs" : "done", unread: false }), t.state === "done" ? "Back in the Inbox" : "Done"),
+    [away],
   );
   const snooze = useCallback(
     (t: InboxThread, until: number, label: string) => {
       setSnoozing(null);
-      setCursor(neighbour(list, t.id));
-      api.inboxEditThread(t.id, { snoozeUntil: until }).then(() => flash(`Snoozed: ${label.toLowerCase()}`), (e: Error) => flash(e.message));
+      away(t, () => api.inboxEditThread(t.id, { snoozeUntil: until }), `Snoozed: ${label.toLowerCase()}`);
     },
-    [list, flash],
+    [away],
   );
 
   useEffect(() => {
@@ -204,9 +242,9 @@ export function InboxList(props: {
       }
       if (k === "Escape" && view !== "inbox") return take(), setView("inbox");
       if (view === "channels") return;
-      const i = cur ? list.indexOf(cur) : -1;
-      if (k === "j" || k === "ArrowDown") return take(), setCursor(list[Math.min(list.length - 1, i + 1)]?.id ?? null);
-      if (k === "k" || k === "ArrowUp") return take(), setCursor(list[Math.max(0, i - 1)]?.id ?? null);
+      const i = cur ? live.indexOf(cur) : -1;
+      if (k === "j" || k === "ArrowDown") return take(), setCursor(live[Math.min(live.length - 1, i + 1)]?.id ?? null);
+      if (k === "k" || k === "ArrowUp") return take(), setCursor(live[Math.max(0, i - 1)]?.id ?? null);
       if (!cur) return;
       if (k === "Enter" || k === "o") return take(), props.onOpen(cur.id);
       if (k === "e") return take(), done(cur);
@@ -214,7 +252,7 @@ export function InboxList(props: {
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [list, cur, view, snoozing, done, snooze, props]);
+  }, [list, live, cur, view, snoozing, done, snooze, props]);
 
   const counts = useMemo(() => {
     const c = new Map<string, number>();
@@ -278,7 +316,7 @@ export function InboxList(props: {
             const s = byId.get(t.source);
             const last = t.messages.at(-1);
             return (
-              <div key={t.id}>
+              <div key={t.id} className={`ib-row-wrap ${leaving.has(t.id) ? "leaving" : ""}`}>
                 {head && <div className="ib-group">{head}</div>}
                 <div
                   role="option"
