@@ -1,0 +1,201 @@
+name: Promote
+
+# Promotes a build from one release channel to the next (docs/RELEASING.md, "Channels and promotion"): edge → beta or
+# beta → stable, for the service, the iPhone and the Android app at once. Never automatic: the promotion agent proposes
+# it to the owner and runs this on his OK.
+#   gh workflow run promote.yml -f to=beta [-f commit=<sha>] [-f dry_run=true]
+#   gh workflow run promote.yml -f to=stable [-f commit=<sha of a beta>] [-f dry_run=true]
+# beta: the newest master commit with green checks that holds the newest edge builds (or `commit`) gets the tag
+# v<version>-beta.<N> and a GitHub pre-release with the commits since the last beta; the newest iPhone build on or
+# before it (tag ios-b<build>) goes to the TestFlight group "Public Beta" + Apple's beta review; the newest Android build
+# on or before it (tag android-v<versionName>) becomes the Play track `beta` (open testing).
+# stable: the newest beta (or the beta on `commit`) gets vX.Y.Z and a GitHub release with its CHANGELOG entries; the
+# iPhone build goes to the App Store (skipped while the app is not on the App Store yet), the Android build to Play
+# production; then a branch moves CHANGELOG "Unreleased" into the release and raises package.json, for a pull request.
+# Each platform is a job of its own: one failing does not stop the others, but the run ends red. dry_run only prints
+# the plan. The logic lives in scripts/promote.mjs, release-gh.mjs and release-lib.mjs (tested).
+on:
+  workflow_dispatch:
+    inputs:
+      to:
+        description: 'Channel to promote to'
+        type: choice
+        options: [beta, stable]
+        default: beta
+        required: true
+      commit:
+        description: 'Commit (beta: any master commit; stable: a commit that was a beta). Empty: the newest that fits.'
+        required: false
+        default: ''
+      dry_run:
+        description: 'Only print the plan, change nothing'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.repository == 'taskdeskdev/taskdesk'
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+      issues: read
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      ios_build: ${{ steps.plan.outputs.ios_build }}
+      android_name: ${{ steps.plan.outputs.android_name }}
+      android_code: ${{ steps.plan.outputs.android_code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - name: Plan
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TO: ${{ inputs.to }}
+          COMMIT: ${{ inputs.commit }}
+        run: node scripts/promote.mjs plan --to "$TO" --commit "$COMMIT" --out "$RUNNER_TEMP/plan.json" ${{ inputs.dry_run && '--dry-run' || '' }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan
+          path: ${{ runner.temp }}/plan.json
+          retention-days: 30
+
+  release:
+    needs: plan
+    if: ${{ !inputs.dry_run }}
+    name: Service (tag and GitHub release)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan
+          path: ${{ runner.temp }}
+      - name: Tag and release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/promote.mjs release --plan "$RUNNER_TEMP/plan.json"
+
+  ios:
+    needs: plan
+    if: ${{ !inputs.dry_run && needs.plan.outputs.ios_build != '' }}
+    name: iPhone
+    environment: testflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan
+          path: ${{ runner.temp }}
+      - name: Promote build ${{ needs.plan.outputs.ios_build }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_B64: ${{ secrets.ASC_KEY_P8_B64 }}
+          ASC_BUNDLE_ID: ${{ secrets.IOS_BUNDLE_ID || vars.IOS_BUNDLE_ID }}
+          BUILD: ${{ needs.plan.outputs.ios_build }}
+          TO: ${{ inputs.to }}
+        run: |
+          printf '%s' "$ASC_KEY_P8_B64" | base64 --decode > "$RUNNER_TEMP/key.p8"
+          export ASC_KEY_FILE="$RUNNER_TEMP/key.p8"
+          set -o pipefail
+          if [ "$TO" = beta ]; then
+            node scripts/testflight-public.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            WHATS_NEW="$(node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).notes)' "$RUNNER_TEMP/plan.json")" \
+              node scripts/appstore-release.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key.p8"
+
+  android:
+    needs: plan
+    if: ${{ !inputs.dry_run && needs.plan.outputs.android_code != '' }}
+    name: Android
+    environment: play
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # the GitHub OIDC token Google exchanges for the Play service account
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - name: Google Play sign-in set up?
+        env:
+          WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
+          SERVICE_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$WIF_PROVIDER" ] || [ -z "$SERVICE_ACCOUNT" ]; then
+            echo "::error::PLAY_WIF_PROVIDER / PLAY_SERVICE_ACCOUNT are not set in the environment play."; exit 1
+          fi
+      - name: Sign in to Google (no key)
+        id: gauth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.PLAY_WIF_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+      - name: Promote ${{ needs.plan.outputs.android_name }}
+        env:
+          PLAY_TOKEN: ${{ steps.gauth.outputs.access_token }}
+          TRACK: ${{ inputs.to == 'stable' && 'production' || 'beta' }}
+          VERSION_NAME: ${{ needs.plan.outputs.android_name }}
+          VERSION_CODE: ${{ needs.plan.outputs.android_code }}
+        run: |
+          set -o pipefail
+          node scripts/play-promote.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+
+  changelog:
+    needs: [plan, release]
+    if: ${{ !inputs.dry_run && inputs.to == 'stable' }}
+    name: CHANGELOG and next version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: master
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: plan
+          path: ${{ runner.temp }}
+      - name: Branch for the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/promote.mjs changelog --plan "$RUNNER_TEMP/plan.json"

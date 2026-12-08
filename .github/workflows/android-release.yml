@@ -1,9 +1,11 @@
 name: Android release
 
 # Builds the Android app's release bundle (AAB), signed with the upload key, and uploads it to Google Play
-# (docs/android.md, "Release (Google Play)"). Runs every night when android/ changed since the last release (tag
-# `android-v*`), by hand (Actions › Android release › Run workflow, track `internal` by default) or on a tag
-# `android-v<version>` (the tag's version becomes versionName). Version: versionCode = 100 + the run number,
+# (docs/android.md, "Release (Google Play)"). Every upload goes to internal testing: the edge channel (docs/RELEASING.md,
+# "Channels and promotion"; .github/workflows/promote.yml moves a build on to `beta` or `production`). Runs on every
+# push to master that changes android/ or mesh/, every night as a fallback when android/ or mesh/ changed since the
+# last release (tag `android-v*`), by hand (Actions › Android release › Run workflow, track `internal` by default) or
+# on a tag `android-v<version>` (the tag's version becomes versionName). Version: versionCode = 100 + the run number,
 # versionName = android/VERSION (major.minor, raised by hand) + "." + versionCode; every upload is tagged
 # `android-v<versionName>` and its "What's new" lists the android/ commits since the last tag. Secrets live in the
 # environment `play`. The upload signs in to Google without a key: Workload Identity Federation lets this repo's
@@ -21,7 +23,14 @@ on:
         default: completed
         required: true
   push:
-    tags: ['android-v*']
+    branches: [master]
+    tags: ['android-v*'] # path filters do not apply to tag pushes
+    paths:
+      - 'android/**'
+      - 'mesh/**'
+      - 'scripts/mesh-android.sh'
+      - 'scripts/mesh-go.sh'
+      - '.github/workflows/android-release.yml'
   schedule:
     - cron: '17 2 * * *' # every night; skipped when android/ has no change since the last release
 
@@ -35,6 +44,8 @@ concurrency:
 
 jobs:
   release:
+    # Needs the maintainers' upload key and Play sign-in: only in their repository, never in forks.
+    if: github.repository == 'taskdeskdev/taskdesk'
     name: Signed AAB to Google Play
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
     timeout-minutes: 30

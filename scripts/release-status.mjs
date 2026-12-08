@@ -1,0 +1,61 @@
+#!/usr/bin/env node
+// Where each release channel stands, for the agent that proposes promotions (docs/RELEASING.md, "Channels and
+// promotion"): per channel (edge, beta, stable) the commit, tag, date and the iPhone build and Android versionCode on
+// it; the commits between edge → beta and beta → stable; the beta candidate and its CI state; open bugs since the
+// last beta. Reads GitHub only (gh with GH_TOKEN or the person's own login), no Apple or Google key: the builds come
+// from the ios-b* and android-v* tags.
+// Usage: node scripts/release-status.mjs [--json] [--text]   (default: the JSON, then the text)
+import { allTags, branchCommits, buildsOn, ciOf, commitOf, commitsBetween, findCandidate, gh, releaseDate, REPO, BRANCH } from './release-gh.mjs'
+import { buildTags, hoursSince, newestBeta, newestStable, statusText } from './release-lib.mjs'
+
+const args = new Set(process.argv.slice(2))
+const wantJson = args.has('--json') || !args.has('--text')
+const wantText = args.has('--text') || !args.has('--json')
+
+const tags = allTags()
+const names = tags.map((t) => t.name)
+const shaOf = (tag) => tags.find((t) => t.name === tag)?.sha ?? null
+
+async function channel(tag, sha, date) {
+  if (!sha) return null
+  return { tag, sha, date, hours: hoursSince(date), ...(await buildsOn(sha, tags)) }
+}
+
+const head = commitOf(BRANCH)
+const { ios, android } = buildTags(tags)
+const edge = {
+  tag: null, sha: head.sha, date: head.date, hours: hoursSince(head.date),
+  ios: ios[0] ? { build: ios[0].build, tag: ios[0].name, sha: ios[0].sha } : null,
+  android: android[0] ? { versionName: android[0].versionName, versionCode: android[0].versionCode, tag: android[0].name, sha: android[0].sha } : null,
+}
+const b = newestBeta(names)
+const s = newestStable(names)
+const beta = b ? await channel(b.tag, shaOf(b.tag), releaseDate(b.tag, shaOf(b.tag))) : null
+const stable = s ? await channel(s.tag, shaOf(s.tag), releaseDate(s.tag, shaOf(s.tag))) : null
+
+let candidate = null
+try {
+  const c = findCandidate(tags)
+  if (c) candidate = { sha: c.sha, subject: c.subject, date: c.date, ci: c.ci, hoursOnMaster: hoursSince(c.date), note: c.ci === 'green-pr' ? `its own ${BRANCH} checks did not finish; the pull request's passed` : '' }
+} catch (e) {
+  const c = branchCommits(1)[0]
+  candidate = { sha: c.sha, subject: c.subject, date: c.date, ci: ciOf(c.sha), hoursOnMaster: hoursSince(c.date), note: e.message }
+}
+
+// Open bugs that came in since the last beta (all open bugs while there is none).
+const since = beta?.date ?? stable?.date ?? null
+const bugs = (gh(`repos/${REPO}/issues?labels=bug&state=open&per_page=100`, { paginate: true, jq: '.[] | select(.pull_request == null) | {number, title, url: .html_url, createdAt: .created_at}' }) ?? [])
+  .filter((i) => !since || i.createdAt >= since)
+
+const status = {
+  repo: REPO, branch: BRANCH, now: new Date().toISOString(),
+  edge, beta, stable,
+  edgeToBeta: commitsBetween(beta?.sha ?? stable?.sha, edge.sha),
+  betaToStable: beta ? commitsBetween(stable?.sha, beta.sha) : [],
+  candidate,
+  hoursSinceBeta: beta?.hours ?? null,
+  hoursSinceStable: stable?.hours ?? null,
+  bugs,
+}
+if (wantJson) console.log(JSON.stringify(status, null, 2))
+if (wantText) console.log(`${wantJson ? '\n' : ''}${statusText(status)}`)

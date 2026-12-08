@@ -86,6 +86,17 @@ Without push the app still works fully: Settings › Notifications says why ther
 "Taskdesk cannot reach this phone"), and every question, approval and done card waits in the app until you open it.
 The web UI and the Mac app can notify you too (⌘K → "Notifications in this browser").
 
+## Releases: TestFlight and the App Store
+
+The maintainers' builds come from `.github/workflows/testflight.yml`: every merge to `master` that changes `ios/`
+uploads a build (number 2000 + the run number) that only the internal TestFlight group "Team" gets at once (the
+`edge` channel), and tags it `ios-b<build>` on its commit. A build reaches the public TestFlight link ("Public Beta",
+the `beta` channel, after Apple's beta review) or the App Store (`stable`) only when it is promoted:
+`gh workflow run promote.yml -f to=beta` (or `-f to=stable`) picks the newest build whose tag is on or before the
+promoted commit ([RELEASING.md](RELEASING.md), "Channels and promotion"). By hand: `BUILD=<build> node
+scripts/testflight-public.mjs` with the App Store Connect key. Until the first App Store release has been made by hand
+in App Store Connect, a stable promotion says "not on the App Store yet" and leaves the iPhone out.
+
 ## Optional parts
 
 - **Protected connectors** (Settings › Protected: Gmail, Calendar or Microsoft 365 whose sign-in lives only on the

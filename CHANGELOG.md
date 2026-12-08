@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Release channels edge, beta and stable for the service, the iPhone and the Android app: every merge goes to edge, and a build moves on to the beta (public TestFlight, Play open testing, `vX.Y.Z-beta.N` tags) and then to stable only when the maintainers promote it.
 - Sidebar: a task without an issue or without a group no longer shows under your first group; it stands in its own "No group" section at the end.
 - Phone apps on the Taskdesk network: switching from Wi-Fi to mobile data (or to another Wi-Fi) no longer leaves the app unable to reach the server until you restart it. The app starts its network node again as soon as the phone's network changes, and when a request gets no answer (then a read is tried once more).
 - Care: Taskdesk keeps itself healthy. A scheduled job that fails gets repaired by an agent at once; the nightly retro became the nightly care run, which also updates Taskdesk when it is behind, sweeps the day's failures and reports problems in Taskdesk itself as a GitHub issue (masked; on by default, Settings › Care switches it to issue and fix, or off).
