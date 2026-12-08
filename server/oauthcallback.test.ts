@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { signinResultPage } from './routes/connectors.ts';
 import { callbackUrl, finishCallback, rememberSignin, takeSignin } from './oauthcallback.ts';
 
 test('only http://localhost callbacks on a free port are opened', () => {
@@ -83,4 +84,12 @@ test('takeSignin: only the answer to a sign-in started for that person and conne
   assert.equal(takeSignin('https://td.example.com/oauth/cb/alice/notion?code=abc', 'alice', 'notion', t0), false);
   rememberSignin('https://provider.example.com/authorize', 'alice', 'notion', t0);
   assert.equal(takeSignin('https://td.example.com/oauth/cb/alice/notion?code=abc&state=', 'alice', 'notion', t0), false);
+});
+
+test('signinResultPage: says how a server-browser sign-in went, in the title too, and escapes', () => {
+  assert.match(signinResultPage('notion', true), /<title>Signed in to notion<\/title>/);
+  const bad = signinResultPage('<x>', false, 'code "expired" & <b>');
+  assert.match(bad, /<title>Sign-in to &#60;x&#62; failed<\/title>/);
+  assert.match(bad, /code &#34;expired&#34; &#38; &#60;b&#62;/);
+  assert.doesNotMatch(bad, /<b>|<x>/);
 });

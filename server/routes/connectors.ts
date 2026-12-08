@@ -7,7 +7,7 @@ import type { Router } from './router.ts';
 import { DEMO, DEMO_SERVERS, json, readBody, requestHost, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
 import { finishCallback, gatewayCallback, gatewayRedirect, takeSignin } from '../oauthcallback.ts';
-import { fromThisMachine } from '../identity.ts';
+import { fromThisMachine, localRefused } from '../identity.ts';
 import { cleanMcp, getSettings, saveSettings } from '../settings.ts';
 import { forgetPersonServers, personRules, savePersonRules, userServers } from '../mcp.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
@@ -79,7 +79,8 @@ async function kitRoutes(p: Person, req: http.IncomingMessage, res: http.ServerR
 /**
  * GET /oauth/cb/<person>/<connector>?code&state: the browser back from a connector's sign-in. Only the signed-in
  * person's own (the identity of the request, not the path, decides). Hands the full address to their kit and sends
- * the browser back to the app: /?connectorLogin=<name>&ok=1, or &error=<message>.
+ * the browser back to the app: /?connectorLogin=<name>&ok=1, or &error=<message>. Finished in the server browser
+ * (which the app refuses): a page that says how it went (signinResultPage).
  */
 export async function oauthCallback(ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL): Promise<boolean> {
   if (!url.pathname.startsWith('/oauth/cb/')) return false;
@@ -100,11 +101,33 @@ export async function oauthCallback(ctx: Ctx, req: http.IncomingMessage, res: ht
   void refreshLogins(p, { notify: false }).catch(() => {});
   const back = new URLSearchParams({ connectorLogin: cb.connector, ...(r.ok ? { ok: '1' } : { error: (r.error ?? 'The sign-in did not finish.').slice(0, 200) }) });
   // Started in the iPhone app: back into the app (its in-app browser waits for this address), else the web app.
-  const to = takeAppLogin(p.id, cb.connector) ? `${APP_RETURN}?${back}` : `/?${back}`;
+  const app = takeAppLogin(p.id, cb.connector);
+  // Finished in the server browser: the web app refuses that browser (identity.ts localRefused), so a redirect to it
+  // would end on "Forbidden" and the agent could not tell whether the sign-in worked. Say it on this page instead.
+  if (!app && localRefused(req)) {
+    res.writeHead(r.ok ? 200 : 400, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
+    res.end(signinResultPage(cb.connector, r.ok, r.error));
+    return true;
+  }
+  const to = app ? `${APP_RETURN}?${back}` : `/?${back}`;
   // no-referrer: the address with the code never travels on to the app's page.
   res.writeHead(302, { location: to, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' });
   res.end();
   return true;
+}
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The answer to a connector sign-in finished in the server browser: a plain page that says how it went (its title
+ *  too, so an agent reading the tab sees it), instead of the web app that browser cannot open. */
+export function signinResultPage(connector: string, ok: boolean, error?: string): string {
+  const name = escapeHtml(connector);
+  const title = ok ? `Signed in to ${name}` : `Sign-in to ${name} failed`;
+  const detail = ok
+    ? 'The connector is signed in. You can close this tab. Sessions that start from now on have its tools.'
+    : escapeHtml((error ?? 'The sign-in did not finish.').slice(0, 200)) + ' Start the sign-in again in Taskdesk.';
+  return `<!doctype html><meta charset="utf-8"><title>${title}</title>
+<body style="font:14px -apple-system,sans-serif;margin:2rem"><h1 style="font-size:18px">${title}</h1><p>${detail}</p></body>`;
 }
 
 /** GET /oauth/google/<connector>[/status]?t=: a Google account's sign-in run by the server (googlesignin.ts). Same

@@ -685,9 +685,17 @@ describe('service: server mode refuses requests from this machine', () => {
   test('/oauth/cb: a sign-in finished in the server browser still reaches the connectors route', async () => {
     // The route hands it to the person's kit (none here: it sends the browser back with an error); the kit checks
     // the sign-in's state, which only the person's own sign-in has.
+    // That browser runs on this machine, so the app (/?connectorLogin=…) would refuse it: the answer is a page that
+    // says how it went, not a redirect that ends on "Forbidden: open Taskdesk from your own device".
     const r = await req({ socketPath: svc.sock }, 'GET', '/oauth/cb/ann/x?code=1&state=s', serve(null));
-    assert.equal(r.status, 302, r.body);
-    assert.match(String(r.headers?.location ?? ''), /connectorLogin=x&error=/);
+    assert.equal(r.status, 400, r.body);
+    assert.equal(r.headers?.location, undefined);
+    assert.match(r.body, /<title>Sign-in to x failed<\/title>/);
+    assert.doesNotMatch(r.body, /Forbidden/);
+    // From the person's own device the app opens as before.
+    const own = await req({ socketPath: svc.sock }, 'GET', '/oauth/cb/ann/x?code=1&state=s', serve(REMOTE));
+    assert.equal(own.status, 302, own.body);
+    assert.match(String(own.headers?.location ?? ''), /connectorLogin=x&error=/);
   });
 });
 
