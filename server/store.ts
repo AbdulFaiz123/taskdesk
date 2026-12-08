@@ -214,7 +214,8 @@ export type Command = { label: string; command: string; cwd?: string; secret?: b
 /** An option of a question card. `kind: 'remind'`: a reminder the agent suggests (`at`: when, see remindAtOf in
  *  web/when.ts); picking it hides the task until then, and `reply`, if set, goes to the agent when it is due. `title`:
  *  the task's new title while it waits in Later (why to look at it again; laterTitle in runner.ts writes one without). */
-export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; title?: string };
+/** `more`: a rare choice of a "Taskdesk suggests" card; the web shows it in the card's ⋯ menu (its key 1–9 still works). */
+export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; title?: string; more?: boolean };
 /** A button on the done card: "here" sends `reply` to this session; "new" archives this task and starts a new one with
  *  `prompt`; "remind" hides the task until `at` and then brings it back (and sends `reply` to the agent, if set), with
  *  `title` as the task's title while it waits (see Option). */

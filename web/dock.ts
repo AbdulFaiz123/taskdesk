@@ -131,6 +131,17 @@ export function doneSteps(steps: NextStep[]): { primary: number | null; more: nu
   };
 }
 
+/** The buttons of a "Taskdesk suggests" card: the first choice is the main button, the last one (Not now, Keep
+ *  separate, Stay here, …) a quiet button on the right, the rest plain buttons between them; choices marked `more` go
+ *  into the ⋯ menu. `key` is the choice's number on the card (1–9), unchanged by where it shows. */
+export function proposalButtons<O extends { label: string; more?: boolean }>(opts: O[]): { main: { o: O; key: number }[]; decline: { o: O; key: number } | null; more: { o: O; key: number }[] } {
+  const all = opts.map((o, i) => ({ o, key: i + 1 }));
+  const more = all.filter((x) => x.o.more);
+  const shown = all.filter((x) => !x.o.more);
+  const decline = shown.length > 1 ? shown[shown.length - 1] : null;
+  return { main: decline ? shown.slice(0, -1) : shown, decline, more };
+}
+
 /** The message a pick with a note becomes (same as withNote in server/asks.ts): the reply, then the note. */
 export function withNote(reply: string, note: string | undefined): string {
   const n = note?.trim() ?? '';

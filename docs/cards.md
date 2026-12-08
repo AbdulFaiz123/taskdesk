@@ -86,7 +86,7 @@ A card that wants text (`input`, or nothing to click) still takes any message as
 On the iPhone, the one place in a task that needs the person: pinned between the chat and the reply box (on the web the open card is the last thing in the chat instead, see above). It shows, in this order:
 
 1. the open question cards of the agent (`ask`, not answered, not closed, not `deciding`, no `proposal`);
-2. else an open proposal (`ask` with `proposal`) as a slim "Taskdesk suggests" bar;
+2. else an open proposal (`ask` with `proposal`) as a compact "Taskdesk suggests" card;
 3. else the open done card: the newest `done` event that no person message (other than a question only, mode `wait`, or
    an Explain) came after, and whose next step was not chosen;
 4. else nothing (no card is open).
@@ -154,8 +154,10 @@ cannot sign itself; the page opens in a window of its own on the device the pers
 
 ### Taskdesk suggests (proposals)
 
-A slim bar in the dock: icon, the question in one line, the options as small buttons. No Explain, no note, no number
-keys besides 1–9 on the web. After a choice the client shows what happened ("Split into its own task", "Merged").
+A compact card in the dock: icon, "Taskdesk suggests", the question (up to 3 lines), for a bug offer the first line of
+its context (2 lines), then the buttons: the first option as the main button, the last one (Not now, Keep separate,
+Stay here) quiet on the right, options marked `more` in a ⋯ menu (`proposalButtons` in `web/dock.ts`). Every option keeps
+its key 1–9 on the web, also the ones in the menu. No Explain, no note. After a choice the client shows what happened ("Split into its own task", "Merged").
 
 ## 2. Questions
 

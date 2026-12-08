@@ -5,7 +5,7 @@ when it hits an error. Same feature on the web, the desktop app (Mac, Windows, L
 
 **GitHub is the preferred way.** Taskdesk is open source and built by agents, so a report works best as an issue in
 `taskdeskdev/taskdesk` (`TASKDESK_REPORT_REPO`) and, when the cause is in reach, a pull request with the fix: the
-project then improves itself. "Take it to GitHub" (the report sheet's main button) and "Fix it on GitHub" (the first
+project then improves itself. "Take it to GitHub" (the report sheet's main button) and "Report it" (the first
 option of an offer card, `bug-github`) start a new task of the person (`startGithubReport` in `routes/tasks.ts`,
 prompt `githubReportPrompt` in `prompts.ts`) with the masked report (no screenshot) and the person's words. Its agent
 signs the person in to GitHub when needed (a command card), follows CONTRIBUTING.md ("Report with your agent"):
@@ -31,7 +31,8 @@ Taskdesk": Issue, Issue and fix, Off); only the person changes it. The manual fl
   the team's server answers".
 - **Offers** (a card in the task): when a turn ends in an error (not limits, sign-ins, an offline computer), or the
   orchestrator sees Taskdesk itself misbehave (its JSON field `bug`), the task gets the card "Report this error to the
-  Taskdesk team?" with Fix it on GitHub / Send privately (only while sending is on) / See it first / Not now / Never ask. It is an `ask` card with
+  Taskdesk team?" with Report it / See it first / Not now, and Send privately (only while sending is on) and Never ask in its ⋯ menu
+  (`more: true`; their keys 2 and 5 still work). It is an `ask` card with
   `proposal: {kind: 'bug', report: <id>}`, so every client already shows it. Text typed in the reply box goes into the
   report as the person's note (option + note). "See it first" (`bug-look`) leaves the card open and answers
   `{open: 'report', report, task}`: the client opens its report sheet for that offered report (prefilled from

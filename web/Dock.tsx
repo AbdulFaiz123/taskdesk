@@ -3,7 +3,7 @@
 
 import type { ChatEvent, Command, RemindFrom, Task } from "./api.ts";
 import { ArtifactCards, artifactsIn } from "./Artifact.tsx";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { archiveLabel } from "./view.ts";
 import {
   ExplainBtn,
@@ -21,7 +21,7 @@ import {
   usePicks,
   type CardRef,
 } from "./Chat.tsx";
-import { doneSteps, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
+import { doneSteps, proposalButtons, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
 import { openApproval } from "./approval.ts";
 import { I } from "./icons.tsx";
 import { MacCmd } from "./Mac.tsx";
@@ -286,15 +286,25 @@ function RemindChips({ task, items, onRemind }: { task: Task; items: { at: strin
 
 const PROPOSAL_ICON: Partial<Record<NonNullable<AskEv["proposal"]>["kind"], typeof I.merge>> = { merge: I.merge, split: I.split, move: I.server, mac: I.server, bug: I.bug };
 
-/** "Taskdesk suggests": a slim bar with the question and its buttons (1–9). */
+/** "Taskdesk suggests": the icon, the question and its first line of context, then the main choice, the others as
+ *  plain buttons, the last one (Not now, Keep separate, …) quiet on the right and rare ones (`more`) in a ⋯ menu.
+ *  Every choice keeps its key 1–9 (proposalButtons in dock.ts). */
 function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
   const Icon = PROPOSAL_ICON[ask.proposal!.kind] ?? I.split;
   // An approved Mac command waits or runs: its buttons are done.
   const opts = ask.proposal?.kind === "mac" && ask.mac?.[0] ? [] : ask.options;
+  const pick = (o: (typeof opts)[number]) => p.onProposal(o.reply || o.label, ask.id);
   useDockKey(true, (n) => {
     const o = opts[n - 1];
-    if (o) p.onProposal(o.reply || o.label, ask.id);
+    if (o) pick(o);
   });
+  const b = proposalButtons(opts);
+  const why = ask.proposal?.kind === "bug" && ask.context ? ask.context.split("\n\n")[0] : "";
+  const btn = (x: { o: (typeof opts)[number]; key: number }, cls: string) => (
+    <button type="button" key={x.o.label} className={`btn sm${cls}`} onClick={() => pick(x.o)} data-tip={x.o.description}>
+      {x.o.label} {x.key <= 9 && <kbd>{x.key}</kbd>}
+    </button>
+  );
   return (
     <div className="dock-card proposal">
       <div className="dock-suggest">
@@ -307,16 +317,8 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
             {ask.question.replace(/\s+/g, " ")}
           </span>
         </span>
-        <span className="dock-suggest-btns">
-          {opts.map((o, k) => (
-            <button type="button" key={o.label} className={`btn sm${k === 0 ? " primary" : ""}`} onClick={() => p.onProposal(o.reply || o.label, ask.id)} data-tip={o.description}>
-              {o.label} {k < 9 && <kbd>{k + 1}</kbd>}
-            </button>
-          ))}
-          {ask.proposal?.kind === "mac" && ask.mac?.[0] && <span className="hint">{ask.mac[0].state === "queued" ? "Waits for your computer" : "Runs on your computer…"}</span>}
-        </span>
       </div>
-      {ask.proposal?.kind === "bug" && ask.context && <p className="dock-suggest-why">{ask.context.split("\n\n")[0]}</p>}
+      {why && <p className="dock-suggest-why" title={why}>{why}</p>}
       {ask.commands.length > 0 && (
         <div className="dock-suggest-cmd">
           {ask.commands.map((c, i) => (
@@ -326,7 +328,48 @@ function DockProposal({ p, ask }: { p: DockProps; ask: AskEv }) {
           ))}
         </div>
       )}
+      {(opts.length > 0 || ask.mac?.[0]) && (
+        <div className="dock-suggest-btns">
+          {b.main.map((x, k) => btn(x, k === 0 ? " primary" : ""))}
+          {ask.proposal?.kind === "mac" && ask.mac?.[0] && <span className="hint">{ask.mac[0].state === "queued" ? "Waits for your computer" : "Runs on your computer…"}</span>}
+          <span className="dock-suggest-end">
+            {b.decline && btn(b.decline, " ghost")}
+            {b.more.length > 0 && <SuggestMore items={b.more} onPick={pick} />}
+          </span>
+        </div>
+      )}
     </div>
+  );
+}
+
+/** The ⋯ menu of a suggestion card: its rare choices, each with its key. Opens upward (the card sits above the reply box). */
+function SuggestMore<O extends { label: string; description?: string }>({ items, onPick }: { items: { o: O; key: number }[]; onPick: (o: O) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const off = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && (e.stopImmediatePropagation(), setOpen(false));
+    document.addEventListener("mousedown", off);
+    window.addEventListener("keydown", esc, true);
+    return () => (document.removeEventListener("mousedown", off), window.removeEventListener("keydown", esc, true));
+  }, [open]);
+  return (
+    <span className="rowmenu" ref={ref}>
+      <button type="button" className="btn sm ghost dock-suggest-more" aria-label="More choices" aria-haspopup="menu" aria-expanded={open} data-tip={`More: ${items.map((x) => x.o.label).join(", ")}`} onClick={() => setOpen((v) => !v)}>
+        <I.more />
+      </button>
+      {open && (
+        <span className="rowmenu-list up" role="menu">
+          {items.map((x) => (
+            <button key={x.o.label} type="button" role="menuitem" title={x.o.description} onClick={() => (setOpen(false), onPick(x.o))}>
+              {x.o.label}
+              {x.key <= 9 && <kbd className="rowmenu-key">{x.key}</kbd>}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
   );
 }
 

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './api.ts';
-import { withNote, belowCardFrom, cardAnswers, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, voiceAnswered, wantsText, withNoteLabel } from './dock.ts';
+import { proposalButtons, withNote, belowCardFrom, cardAnswers, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, voiceAnswered, wantsText, withNoteLabel } from './dock.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
@@ -192,4 +192,16 @@ test('a side question the card stayed open for is not read as its answer: the pi
   const t = ask('Name?', { answered: true, input: {} });
   const named = user('Atlas?', { asks: true });
   assert.equal(cardAnswers([t, named])[t.id].evId, named.id);
+});
+
+test('a suggestion card: first choice main, last one quiet on the right, `more` ones in the ⋯ menu, keys kept', () => {
+  const b = proposalButtons([{ label: 'Report it' }, { label: 'Send privately', more: true }, { label: 'See it first' }, { label: 'Not now' }, { label: 'Never ask', more: true }]);
+  assert.deepEqual(b.main.map((x) => [x.o.label, x.key]), [['Report it', 1], ['See it first', 3]]);
+  assert.deepEqual(b.decline && [b.decline.o.label, b.decline.key], ['Not now', 4]);
+  assert.deepEqual(b.more.map((x) => [x.o.label, x.key]), [['Send privately', 2], ['Never ask', 5]]);
+  const two = proposalButtons([{ label: 'Merge' }, { label: 'Keep separate' }]);
+  assert.deepEqual([two.main.map((x) => x.o.label), two.decline?.o.label, two.more.length], [['Merge'], 'Keep separate', 0]);
+  const one = proposalButtons([{ label: 'OK' }]);
+  assert.deepEqual([one.main.length, one.decline, one.more.length], [1, null, 0]);
+  assert.deepEqual(proposalButtons([]), { main: [], decline: null, more: [] });
 });

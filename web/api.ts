@@ -211,7 +211,8 @@ export const urlEditable = (p: Pick<ProviderStatus, 'kind' | 'editableUrl'>) => 
 export type Use = { provider: string; model: string } | null;
 /** `kind: 'remind'`: a reminder the agent suggests (`at`, see remindAtOf in when.ts); `reply` goes to the agent when it is due. */
 export type BugReportRow = { id: string; at: number; kind: 'bug' | 'idea'; source: string; status: string; text: string; summary: string | null; task: string | null; githubTask?: string | null };
-export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string };
+/** `more`: a rare choice of a "Taskdesk suggests" card, shown in its ⋯ menu (the key still works). */
+export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; more?: boolean };
 export type NextStep = { label: string; description?: string; kind: 'here' | 'new' | 'remind'; reply?: string; prompt?: string; at?: string };
 /** Which card button set a reminder: a "remind" next step of the done card, or a "remind" option of a question card. */
 export type RemindFrom = { step: number } | { askId: string; option: number };
