@@ -164,7 +164,7 @@ async function api(): Promise<Router> {
 
 export type ApiMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
-/** The app's own API calls, read from web/api.ts (`name: (…) => call<…>('METHOD', '/api/…')`): what the `api` tool offers. */
+/** The app's own API calls, read from web/api.ts (`name: (…) => call<…>('METHOD', '/api/…')`, the type argument optional): what the `api` tool offers. */
 let apiCalls: { name: string; method: string; path: string; args: string }[] | null = null;
 export function appApiCalls(src?: string): { name: string; method: string; path: string; args: string }[] {
   if (apiCalls && src === undefined) return apiCalls;
@@ -177,7 +177,7 @@ export function appApiCalls(src?: string): { name: string; method: string; path:
     }
   }
   const out: { name: string; method: string; path: string; args: string }[] = [];
-  const re = /^\s*(\w+):\s*(?:async\s*)?\(([^)]*)\)\s*(?::[^=]*)?=>\s*call<[^(]*\(\s*'(GET|POST|PUT|PATCH|DELETE)',\s*[`'"]([^`'"]+)[`'"]/gm;
+  const re = /^\s*(\w+):\s*(?:async\s*)?\(([^)]*)\)\s*(?::[^=]*)?=>\s*call(?:<.*?>)?\(\s*'(GET|POST|PUT|PATCH|DELETE)',\s*[`'"]([^`'"]+)[`'"]/gm;
   for (const m of text.matchAll(re)) out.push({ name: m[1], args: m[2].replace(/\s+/g, ' ').trim(), method: m[3], path: m[4] });
   if (src === undefined) apiCalls = out;
   return out;
@@ -589,8 +589,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       { filter: z.string().optional().describe('Only calls whose name or path contains this text, e.g. "account"') },
       async (args) => {
         const f = (args.filter ?? '').toLowerCase();
-        const rows = appApiCalls().filter((c) => !f || c.name.toLowerCase().includes(f) || c.path.toLowerCase().includes(f));
-        if (!rows.length) return text(f ? `No app call matches "${args.filter}".` : 'The app calls could not be read.', true);
+        const calls = appApiCalls();
+        if (!calls.length) return text('The app calls could not be read.', true);
+        const rows = calls.filter((c) => !f || c.name.toLowerCase().includes(f) || c.path.toLowerCase().includes(f));
+        // No match for a filter is an answer, not a failure (an error result is reported as a failed tool call).
+        if (!rows.length) return text(`No app call matches "${args.filter}". Try a shorter word, or no filter for the whole list.`);
         return text(rows.map((c) => `${c.name}(${c.args}): ${c.method} ${c.path}`).join('\n'));
       },
     ),
