@@ -453,7 +453,7 @@ struct BugReportPreview: View {
 
 // MARK: - Settings: Report a bug and the sent reports
 
-/// Settings › Bug reports: the Report a bug row and the person's sent reports below it.
+/// Settings › Bug reports: the Report a bug row, GitHub, and one row that opens the person's sent reports.
 struct BugReportsSection: View {
     @EnvironmentObject var store: Store
     @State private var page: BugReportsPage?
@@ -477,9 +477,12 @@ struct BugReportsSection: View {
                 }
             }
             if let reports = page?.reports, !reports.isEmpty {
-                ForEach(reports.prefix(3)) { BugReportRowView(row: $0) }
-                if reports.count > 3 {
-                    NavigationLink { BugReportsList(reports: reports) } label: { Text("All reports (\(reports.count))") }
+                NavigationLink { BugReportsList(reports: reports) } label: {
+                    HStack {
+                        Text("Show all reported bugs")
+                        Spacer()
+                        Text("\(reports.count)").foregroundStyle(.secondary)
+                    }
                 }
             }
         } header: { Text("Bug reports") } footer: {
