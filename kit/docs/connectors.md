@@ -72,6 +72,7 @@ After setting a key, `apply` connects everything that was waiting for it. Your c
 
 - HTTP servers get them through Claude Code's `headersHelper` (`taskdesk headers <name>`) each time they connect.
 - Local servers are started by `taskdesk run <name>` with the keys in their environment.
+- On a Taskdesk server, `taskdesk headers <name> --gateway` prints the person's gateway key instead, for any kind of connector: the server uses it when it points a session at the gateway itself (a folder limit, a fresh scheduled run).
 
 ## Recipes
 

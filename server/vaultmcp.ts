@@ -84,7 +84,7 @@ async function gatewayKey(personId: string, connector: string): Promise<string> 
   if (hit && Date.now() - hit.at < 600_000) return hit.key;
   const person = getPerson(personId);
   if (!person) throw new Error('No such person.');
-  const out = await kitText(person, ['headers', connector]);
+  const out = await kitText(person, ['headers', connector, '--gateway']);
   const auth = (JSON.parse(out) as { Authorization?: string }).Authorization;
   if (!auth) throw new Error('No gateway key for this person.');
   keys.set(personId, { key: auth, at: Date.now() });

@@ -358,9 +358,14 @@ export function applyAll() {
   return [done, skipped, applyPluginServersQuietly()]
 }
 
-/** headersHelper: prints the connector's headers as JSON. */
-export function printHeaders(name) {
-  if (viaGateway(loadConnectors()[name] ?? {})) return process.stdout.write(JSON.stringify({ Authorization: `Bearer ${getSecret(GATEWAY_TOKEN) ?? fail(`taskdesk: key ${GATEWAY_TOKEN} missing`, 3)}` }))
+/**
+ * headersHelper: prints the connector's headers as JSON. `gateway`: the headers for this person's own gateway
+ * (`taskdesk headers <name> --gateway`), whatever the connector is here: a Taskdesk server points a session at the
+ * gateway also for connectors this kit runs itself (a fresh scheduled run, a folder rule), and the gateway only
+ * takes its bearer key.
+ */
+export function printHeaders(name, { gateway = false } = {}) {
+  if (gateway || viaGateway(loadConnectors()[name] ?? {})) return process.stdout.write(JSON.stringify({ Authorization: `Bearer ${getSecret(GATEWAY_TOKEN) ?? fail(`taskdesk: key ${GATEWAY_TOKEN} missing`, 3)}` }))
   const c = loadConnectors()[name] ?? fail(`taskdesk: no connector ${name}`, 2)
   const headers = {}
   for (const [k, v] of Object.entries(c.headers ?? {})) headers[k] = fill(v, n => getSecret(n) ?? fail(`taskdesk: key ${n} missing`, 3))

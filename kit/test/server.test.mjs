@@ -141,6 +141,27 @@ test('secret set --stdin, headers and run read the file store', () => {
   assert.equal(kit(['run', 's']).stdout, 'v-123|v-123')
 })
 
+test('headers --gateway: the gateway key also for a connector this kit runs itself (a fresh run on a server)', () => {
+  const { home, kit } = server()
+  assert.equal(kit(['secret', 'set', 'TASKDESK_KIT_GATEWAY_TOKEN', '--stdin'], 'gw-1\n').status, 0)
+  assert.equal(kit(['secret', 'set', 'MY_KEY', '--stdin'], 'v-123\n').status, 0)
+  fs.writeFileSync(
+    path.join(home, '.config', 'taskdesk', 'connectors.json'),
+    JSON.stringify({
+      connectors: {
+        g: { type: 'stdio', command: process.execPath, args: ['-e', ''] },
+        h: { type: 'http', url: 'https://x.example/mcp', headers: { Authorization: 'Bearer ${MY_KEY}' } },
+      },
+    }),
+  )
+  // Without the flag: the connector's own headers (none for a local server), as Claude Code here needs them.
+  assert.equal(kit(['headers', 'g']).stdout, '{}')
+  assert.equal(kit(['headers', 'h']).stdout, '{"Authorization":"Bearer v-123"}')
+  // With it: what the person's gateway takes, for every kind of connector.
+  assert.equal(kit(['headers', 'g', '--gateway']).stdout, '{"Authorization":"Bearer gw-1"}')
+  assert.equal(kit(['headers', 'h', '--gateway']).stdout, '{"Authorization":"Bearer gw-1"}')
+})
+
 test('_import: keys, connectors, Google files, logins for the gateway, CLAUDE.md, settings; prints no value', () => {
   const { home, kit } = server()
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
