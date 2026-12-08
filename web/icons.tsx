@@ -498,7 +498,8 @@ export function RowMark({ mark }: { mark: RowMarkKind }) {
     ? rowIcon(mark)
     : <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{rowIcon(mark)}</svg>;
   return (
-    <span className="rmark" data-mark={mark} role="img" aria-label={label} title={label}>
+    <span className="rmark" data-mark={mark} role="img" aria-label={label} title={label}
+      style={mark === 'working' ? ({ '--rm-o': `${-(Date.now() % 1000)}ms` } as React.CSSProperties) : undefined}>
       <span className="rm-i">{lucide}</span>
       <span className="rm-p">{inner}</span>
     </span>
