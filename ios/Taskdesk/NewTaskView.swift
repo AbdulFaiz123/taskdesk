@@ -219,7 +219,6 @@ struct NewTaskView: View {
 
 struct SettingsView: View {
     @EnvironmentObject var store: Store
-    @ObservedObject private var liveText = LiveText.shared
     @ObservedObject private var push = Push.shared
     /// Usage limits across Claude accounts and other providers (it lived in the list's toolbar; it is looked at rarely).
     @State private var showUsage = false
@@ -243,16 +242,7 @@ struct SettingsView: View {
 
     private var content: some View {
             Form {
-                Section {
-                    Button { showUsage = true } label: {
-                        HStack {
-                            Label("Usage", systemImage: "gauge.with.dots.needle.50percent")
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                        }
-                    }
-                    .foregroundStyle(Palette.ink)
-                }
+                // The same groups as the web's Settings: App, AI, Access, Devices, then this phone's connection.
                 Section {
                     Button { showBehavior = true } label: {
                         HStack {
@@ -263,8 +253,30 @@ struct SettingsView: View {
                         }
                     }
                     .foregroundStyle(Palette.ink)
-                } footer: {
-                    HelpText("How Taskdesk acts for you: cards, the list, questions, links.")
+                    Button { showNotifications = true } label: {
+                        HStack {
+                            Label("Notifications", systemImage: "bell.badge")
+                            Spacer()
+                            Text(notificationSummary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                    }
+                    .foregroundStyle(Palette.ink)
+                } header: { Text("App") } footer: {
+                    HelpText("How Taskdesk acts for you (cards, the list, voice, links), and which notifications reach this \(Device.name).")
+                }
+                if store.pairing != nil { BugReportsSection() }
+                Section {
+                    Button { showUsage = true } label: {
+                        HStack {
+                            Label("Usage", systemImage: "gauge.with.dots.needle.50percent")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                    }
+                    .foregroundStyle(Palette.ink)
+                } header: { Text("AI") } footer: {
+                    HelpText("Your Claude accounts and other models: how much of each limit is used, and what the work cost.")
                 }
                 if store.multiplayer || store.showProtected {
                 Section {
@@ -287,13 +299,8 @@ struct SettingsView: View {
                 }
                 }
                 Section {
-                    NavigationLink { DevicesView() } label: { Label("Devices and places", systemImage: "desktopcomputer.and.iphone") }
-                } footer: {
-                    HelpText("Your computers and phones on the Taskdesk network: add one with a code, remove one. And the places where agents run.")
-                }
-                // Only with a paired computer: pairing starts on the computer, and without one this page has nothing to do.
-                if Host.isServer, let m = mac, m.paired != nil {
-                    Section {
+                    // Only with a paired computer: pairing starts on the computer, and without one this row has nothing to do.
+                    if Host.isServer, let m = mac, m.paired != nil {
                         NavigationLink { MacView() } label: {
                             HStack {
                                 Label("Your computer", systemImage: "laptopcomputer")
@@ -301,29 +308,11 @@ struct SettingsView: View {
                                 Text(m.online == true ? "Connected" : "Offline").font(.caption).foregroundStyle(.secondary)
                             }
                         }
-                    } footer: {
-                        HelpText("Connection, Run on my computer without asking, and the Computer guard: pairing this phone with your computer and its approvals.")
                     }
+                    NavigationLink { DevicesView() } label: { Label("Devices and places", systemImage: "desktopcomputer.and.iphone") }
+                } header: { Text("Devices") } footer: {
+                    HelpText("Your computer: Run on my computer without asking and the Computer guard. Devices and places: your computers and phones on the Taskdesk network, and where agents run.")
                 }
-                if store.me?.voice != false { Section {
-                    Picker("Live text", selection: $liveText.language) { ForEach(LiveText.languages, id: \.id) { Text($0.name).tag($0.id) } }
-                } header: { Text("Dictation") } footer: {
-                    HelpText("What you say is transcribed and cleaned up \(Host.on). While you speak, this \(Device.name) shows a quick preview in this language; the final text replaces it.")
-                } }
-                Section {
-                    Button { showNotifications = true } label: {
-                        HStack {
-                            Label("Notifications", systemImage: "bell.badge")
-                            Spacer()
-                            Text(notificationSummary).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
-                        }
-                    }
-                    .foregroundStyle(Palette.ink)
-                } footer: {
-                    HelpText("Which notifications reach this \(Device.name): questions, approvals, done, errors and more, each on its own.")
-                }
-                if store.pairing != nil { BugReportsSection() }
                 if store.pairing?.isDemo == true {
                     Section {
                         Text("The demo: sample tasks, nothing runs.")
@@ -448,6 +437,7 @@ struct NotificationsView: View {
 /// Settings › Behavior: every switch of how Taskdesk acts, on one page (they used to fill the Settings list).
 struct BehaviorView: View {
     @EnvironmentObject var store: Store
+    @ObservedObject private var liveText = LiveText.shared
     @AppStorage(Store.autoNextKey) private var autoNext = false
     @AppStorage(Store.chatFullscreenKey) private var chatFullscreen = false
     @AppStorage(LinkOpening.key) private var linksInApp = false
@@ -479,8 +469,11 @@ struct BehaviorView: View {
                 Section {
                     Toggle("Voice input", isOn: Binding(get: { store.me?.voice != false }, set: { on in Task { await setVoice(on: on) } }))
                         .tint(Palette.live)
+                    if store.me?.voice != false {
+                        Picker("Live text", selection: $liveText.language) { ForEach(LiveText.languages, id: \.id) { Text($0.name).tag($0.id) } }
+                    }
                 } header: { Text("Voice") } footer: {
-                    HelpText(voiceError ?? "The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. Wispr Flow or the keyboard's own mic. Your own setting, on all your devices.")
+                    HelpText(voiceError ?? "The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. Wispr Flow or the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this \(Device.name) shows a quick preview in this language; the final text from \(Host.name) replaces it.")
                 }
             }
             if store.me != nil { BugOffersSection() }

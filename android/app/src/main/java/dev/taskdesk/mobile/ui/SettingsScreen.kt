@@ -89,9 +89,9 @@ object SettingsNav {
 }
 
 /**
- * Settings, in the order and with the words of the iPhone's SettingsView (ios/Taskdesk/NewTaskView.swift): Usage,
- * Behavior (with a summary), Access, Devices and places, Your computer, Dictation, Notifications, Bug reports, the paired
- * server and Unpair. Usage, Behavior, Notifications and the reported bugs are pages of their own.
+ * Settings, in the order and with the words of the iPhone's SettingsView (ios/Taskdesk/NewTaskView.swift), in the web's
+ * groups: App (Behavior, Notifications, Bug reports), AI (Usage), Access, Devices, then the paired server and Unpair.
+ * Usage, Behavior (with Live text), Notifications and the reported bugs are pages of their own.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,7 +129,6 @@ fun SettingsScreen(
     val chatFullWidth by dev.taskdesk.mobile.Wide.fullWidth(androidx.compose.ui.platform.LocalContext.current).collectAsState()
     val pushOn by Push.enabled.collectAsState()
     val pushOff by Push.off.collectAsState()
-    val liveLang by LiveText.language.collectAsState()
     val systemOn = rememberSystemNotifications()
     val isServer = me?.multiplayer == true
     Scaffold(
@@ -137,14 +136,23 @@ fun SettingsScreen(
         topBar = { TopAppBar(title = { Text("Settings", fontWeight = FontWeight.SemiBold) }, colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg)) },
     ) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
-            item { Spacer8() }
-            item { SettingsRow("Usage", onClick = { SettingsNav.page = "usage" }) }
+            // The web's groups (and the iPhone's): App, AI, Access, Devices, then the paired Taskdesk.
+            item { Head("App") }
+            item { SettingsRow("Behavior", value = SettingsRules.behaviorSummary(autoNext, me?.workingChip == true, me?.voice == false, linksInApp, chatFullWidth), onClick = { SettingsNav.page = "behavior" }) }
+            item { SettingsRow("Notifications", value = dev.taskdesk.mobile.push.NotifyKinds.summary(TaskdeskApp.pushBuilt, systemOn, pushOn, pushOff), enabled = actions.notifications != null, onClick = { actions.notifications?.invoke() }) }
+            item { SetFoot("How Taskdesk acts for you (cards, the list, voice, links), and which notifications reach this phone.") }
 
-            group(footer = "How Taskdesk acts for you: cards, the list, questions, links.") {
-                item {
-                    SettingsRow("Behavior", value = SettingsRules.behaviorSummary(autoNext, me?.workingChip == true, me?.voice == false, linksInApp, chatFullWidth), onClick = { SettingsNav.page = "behavior" })
-                }
-            }
+            item { Head("Bug reports") }
+            item { SettingsRow("Report a bug", onClick = actions.reportBug) }
+            if (bugReports != null) item { InfoRow("GitHub", BugReports.githubLine(bugReports.github)) }
+            if (bugReports?.sending == false) item { InfoRow("Sending", "Off on your Taskdesk: reports stay there") }
+            val reports = bugReports?.reports.orEmpty()
+            if (reports.isNotEmpty()) item { SettingsRow("Show all reported bugs", value = "${reports.size}", onClick = { SettingsNav.page = "bugs" }) }
+            item { SetFoot("A bug or an idea: best taken to GitHub, where an agent opens the issue and, when it can, the fix. Or sent privately to the Taskdesk team. You see what leaves before it does.") }
+
+            item { Head("AI") }
+            item { SettingsRow("Usage", onClick = { SettingsNav.page = "usage" }) }
+            item { SetFoot("Your Claude accounts and other models: how much of each limit is used, and what the work cost.") }
 
             if (actions.connectors != null || actions.protected != null) {
                 item { Head("Access") }
@@ -160,37 +168,12 @@ fun SettingsScreen(
                 }
             }
 
-            actions.devices?.let { d ->
-                group(footer = "Your computers and phones on the Taskdesk network: add one with a code, remove one. And the places where agents run.") {
-                    item { SettingsRow("Devices and places", onClick = d) }
-                }
+            if (actions.computer != null || actions.devices != null) {
+                item { Head("Devices") }
+                actions.computer?.let { c -> item { SettingsRow("Your computer", value = computerOnline?.let { if (it) "Connected" else "Offline" }, onClick = c) } }
+                actions.devices?.let { d -> item { SettingsRow("Devices and places", onClick = d) } }
+                item { SetFoot("Your computer: Run on my computer without asking and the Computer guard. Devices and places: your computers and phones on the Taskdesk network, and where agents run.") }
             }
-
-            actions.computer?.let { c ->
-                group(footer = "Connection, Run on my computer without asking, and the Computer guard: pairing this phone with your computer and its approvals.") {
-                    item { SettingsRow("Your computer", value = computerOnline?.let { if (it) "Connected" else "Offline" }, onClick = c) }
-                }
-            }
-
-            if (me?.voice != false) {
-                item { Head("Dictation") }
-                item { LanguageRow(liveLang) { LiveText.set(ctx, it) } }
-                item { SetFoot("What you say is transcribed and cleaned up ${if (isServer) "on the server" else "in Taskdesk"}. While you speak, this phone shows a quick preview in this language; the final text replaces it.") }
-            }
-
-            group(footer = "Which notifications reach this phone: questions, approvals, done, errors and more, each on its own.") {
-                item {
-                    SettingsRow("Notifications", value = dev.taskdesk.mobile.push.NotifyKinds.summary(TaskdeskApp.pushBuilt, systemOn, pushOn, pushOff), enabled = actions.notifications != null, onClick = { actions.notifications?.invoke() })
-                }
-            }
-
-            item { Head("Bug reports") }
-            item { SettingsRow("Report a bug", onClick = actions.reportBug) }
-            if (bugReports != null) item { InfoRow("GitHub", BugReports.githubLine(bugReports.github)) }
-            if (bugReports?.sending == false) item { InfoRow("Sending", "Off on your Taskdesk: reports stay there") }
-            val reports = bugReports?.reports.orEmpty()
-            if (reports.isNotEmpty()) item { SettingsRow("Show all reported bugs", value = "${reports.size}", onClick = { SettingsNav.page = "bugs" }) }
-            item { SetFoot("A bug or an idea: best taken to GitHub, where an agent opens the issue and, when it can, the fix. Or sent privately to the Taskdesk team. You see what leaves before it does.") }
 
             if (demo) {
                 item { Head("Demo") }
@@ -228,7 +211,7 @@ fun SettingsScreen(
 
 /** Live text's language: a row that opens the three choices. */
 @Composable
-private fun LanguageRow(current: String, onPick: (String) -> Unit) {
+internal fun LanguageRow(current: String, onPick: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         SettingsRow("Live text", value = LiveText.name(current), onClick = { open = true }, chevron = false)

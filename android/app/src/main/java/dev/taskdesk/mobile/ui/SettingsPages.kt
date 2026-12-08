@@ -87,6 +87,7 @@ internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, bugRepor
     val ctx = LocalContext.current
     val inApp by LinkOpening.inApp.collectAsState()
     val quick by LinkOpening.quickLink.collectAsState()
+    val liveLang by dev.taskdesk.mobile.LiveText.language.collectAsState()
     SettingsPage("Behavior", onBack) { pad ->
         LazyColumn(Modifier.padding(pad).fillMaxSize()) {
             item { Head("After a decision") }
@@ -105,7 +106,8 @@ internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, bugRepor
                 item { SetFoot("On: the list has the chips Needs you and Working. Off (default): one chip, Active, with Working below Needs you. Your own setting, on all your devices.") }
                 item { Head("Voice") }
                 item { SwitchRow("Voice input", null, me.voice != false, !offline, actions.voice) }
-                item { SetFoot("The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. the keyboard's own mic. Your own setting, on all your devices.") }
+                if (me.voice != false) item { LanguageRow(liveLang) { dev.taskdesk.mobile.LiveText.set(ctx, it) } }
+                item { SetFoot("The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this phone shows a quick preview in this language; the final text from ${if (me.multiplayer == true) "the server" else "Taskdesk"} replaces it.") }
                 item { Head("Bug reports") }
                 item { SwitchRow("Offer bug reports on errors", null, bugReports?.offers != false, bugReports != null && !offline, actions.bugOffers) }
                 item { SetFoot("On (default): when a task ends in an error of Taskdesk itself, a card asks whether to send a report to the Taskdesk team. Nothing leaves without your tap. Your own setting, on all your devices.") }
