@@ -2603,7 +2603,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .chat-body { max-width: 760px; gap: 16px; padding-top: 28px; }
 .msg-user { border-radius: var(--radius-bubble); padding: 8px 14px; }
 .msg-user.other { background: transparent; padding: 0; }
-.msg-row.user:has(> .msg-user.other) { align-self: flex-start; align-items: flex-start; max-width: 100%; }
+.msg-row.user:has(> .msg-line > .msg-user.other) { align-self: flex-start; align-items: flex-start; max-width: 100%; }
 .msg-author { font-size: var(--fs-xs); gap: 5px; }
 .card, .dock-card { border-radius: var(--radius-md); box-shadow: none; border: 1px solid var(--line); background: var(--surface); }
 .card.faded { border-color: var(--line); box-shadow: none; }

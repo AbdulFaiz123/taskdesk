@@ -78,6 +78,20 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
     }
   }, []);
 
+  /** Files already uploaded come back into the box (a queued message taken back to edit). The text already names its
+   *  images, so no "[image #n]" goes in; returns how many images were there before, to number the new ones after. */
+  const restore = useCallback((files: { path: string; image: boolean }[]) => {
+    const before = imageCount.current;
+    const now = Date.now();
+    const back: Item[] = files.map((f, i) => {
+      const name = f.path.split('/').pop() || f.path;
+      return { key: `back-${now}-${i}`, name, size: 0, upload: { path: f.path, name, size: 0 }, ...(f.image ? { preview: mediaSrc(f.path) } : {}) };
+    });
+    imageCount.current += back.filter((it) => it.preview).length;
+    setItems((list) => [...list, ...back]);
+    return before;
+  }, []);
+
   /** An element picked without a screenshot (out of view, or a page Taskdesk cannot take a picture of): a chip only. */
   const addPick = useCallback((pick: Picked) => {
     const key = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -202,7 +216,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const chips = items.length ? (
     <div className="attach-row">
       {items.map((it) => {
-        const status = it.error ?? (it.upload ? kb(it.size) : 'Uploading…');
+        const status = it.error ?? (it.upload ? (it.size ? kb(it.size) : '') : 'Uploading…');
         if (it.preview && it.pick) {
           // An element picked in the preview reads as an element (its name), with its screenshot as the thumbnail.
           const n = images.indexOf(it);
@@ -280,7 +294,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
   const previews = images.map((it) => it.preview!);
   // Per image number: the short name of the element it shows, when it is a pick (RefChips draws it as an element).
   const pickNames = images.map((it) => (it.pick ? (it.pick.area ? "area" : pickName(it.pick.selector, 12)) : undefined));
-  return { add, addPick, items, ready, uploading, compose, settled, clear, removeImages, dropProps, onPaste, pick, picker, chips, overlay, previews, pickNames };
+  return { add, addPick, restore, items, ready, uploading, compose, settled, clear, removeImages, dropProps, onPaste, pick, picker, chips, overlay, previews, pickNames };
 }
 
 /**
