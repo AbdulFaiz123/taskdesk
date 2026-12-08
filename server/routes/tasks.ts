@@ -885,12 +885,17 @@ export function register(router: Router) {
         }
         if (action === 'context') {
           // `full`: the model's whole 1M window for this task; `default` (or anything else): back to 400k.
+          // The person's own default (Settings › Behavior › Compact at, fullContext) holds when the task has none.
           const full = body.window === 'full' || body.window === FULL_WINDOW;
-          if (full === !!task.contextWindow) return json(res, 200, { ok: true, contextWindow: task.contextWindow ?? null });
-          updateTask(task.id, { contextWindow: full ? FULL_WINDOW : undefined });
+          const personFull = task.channel !== 'whatsapp' && getSettings(task.owner ?? currentPerson()).fullContext;
+          const isFull = task.contextWindow ? task.contextWindow >= FULL_WINDOW : personFull;
+          if (full === isFull) return json(res, 200, { ok: true, contextWindow: task.contextWindow ?? null });
+          // Back to the default: no window of its own, unless the person's default is 1M (then 400k for this task).
+          const own = full ? (personFull ? undefined : FULL_WINDOW) : personFull ? (compactWindow() ?? 400_000) : undefined;
+          updateTask(task.id, { contextWindow: own });
           const when = isRunning(task.id) ? ' from the next message' : '';
-          activity(task.id, 'provider', full ? `Context window: 1M, compacts only near it${when}` : `Context window: default (${Math.round((task.channel === 'whatsapp' ? CHAT_WINDOW : (compactWindow() ?? 400_000)) / 1000)}k)${when}`, { by: byOf(ctx, task.id) });
-          return json(res, 200, { ok: true, contextWindow: full ? FULL_WINDOW : null });
+          activity(task.id, 'provider', full ? `Context window: 1M, compacts only near it${when}` : `Context window: ${Math.round((task.channel === 'whatsapp' ? CHAT_WINDOW : (compactWindow() ?? 400_000)) / 1000)}k${when}`, { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true, contextWindow: own ?? null });
         }
         if (action === 'clear') {
           // Claude Code's /clear: the next message starts a new session; the chat stays as it is.

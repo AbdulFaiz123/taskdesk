@@ -166,7 +166,9 @@ function firstSentence(text: string) {
   return s.length > 160 ? `${s.slice(0, 157)}…` : s;
 }
 
-type PanelProps = { task: Task; events: ChatEvent[] | undefined; info: GitInfo | null; onConnectors: () => void; onPreview?: (l: Link) => void };
+type PanelProps = { task: Task; events: ChatEvent[] | undefined; info: GitInfo | null; onConnectors: () => void; onPreview?: (l: Link) => void;
+  /** The person's own default (Settings › Behavior › Compact at): 1M instead of 400k. */
+  fullContext?: boolean };
 
 type OutKind = 'artifact' | 'pr' | 'local' | 'link' | 'media' | 'doc' | 'file';
 /** One thing the session made or showed, at the time it first came up. */
@@ -321,17 +323,13 @@ function Env({ task, info, onConnectors }: Omit<PanelProps, 'events'>) {
   );
 }
 
-/** How full the session's context is, and where it compacts (400k or the full 1M, ⇧K). Claude sessions only. */
-function ContextSection({ task }: { task: Task }) {
+/** How full the session's context is. Where it compacts is a setting (Settings › Behavior › Compact at; ⇧K for one
+ *  task), not a control here. Claude sessions only. */
+function ContextSection({ task, fullContext }: { task: Task; fullContext: boolean }) {
   if (task.incognito || (task.provider ?? 'claude') !== 'claude') return null;
-  const full = !!task.contextWindow;
-  const win = full ? 1_000_000 : 400_000;
+  const win = task.contextWindow ?? (fullContext ? 1_000_000 : 400_000);
+  const full = win >= 1_000_000;
   const pct = contextPct(task.contextUsed, win);
-  const mine = isMine(task);
-  const set = (w: 'full' | 'default') => {
-    if (w === (full ? 'full' : 'default')) return;
-    api.setContext(task.id, w).catch(() => {});
-  };
   return (
     <section className="ctx">
       <h3>
@@ -340,26 +338,7 @@ function ContextSection({ task }: { task: Task }) {
       <div className="ctx-bar" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? 0}>
         <span className={pct !== null && pct >= 80 ? 'hot' : ''} style={{ width: `${pct ?? 0}%` }} />
       </div>
-      <div className="ctx-line">{task.contextUsed ? `${kTok(task.contextUsed)} of ${full ? '1M' : '400k'} used` : 'Nothing used yet'}</div>
-      <div className="ctx-row">
-        <span>Compact at</span>
-        <span className="ctx-pick" role="radiogroup" aria-label="Compact at">
-          {(['default', 'full'] as const).map((w) => (
-            <button
-              key={w}
-              type="button"
-              role="radio"
-              aria-checked={(w === 'full') === full}
-              className={(w === 'full') === full ? 'on' : ''}
-              disabled={!mine}
-              data-tip={w === 'full' ? 'Keep the whole 1M window: fewer compactions, each request costs more · ⇧K' : 'Compact at 400k (default): cheaper, faster requests · ⇧K'}
-              onClick={() => set(w)}
-            >
-              {w === 'full' ? '1M' : '400k'}
-            </button>
-          ))}
-        </span>
-      </div>
+      <div className="ctx-line">{task.contextUsed ? `${kTok(task.contextUsed)} of ${full ? '1M' : `${Math.round(win / 1000)}k`} used` : 'Nothing used yet'}</div>
     </section>
   );
 }
@@ -520,7 +499,7 @@ function Movable({ sections }: { sections: Record<SectionId, ReactNode> }) {
 }
 
 /** Running subagents on top in a raised card, then one list of everything the session made, newest first, with filter chips. */
-export function Panel({ task, events, info, onConnectors, onPreview }: PanelProps) {
+export function Panel({ task, events, info, onConnectors, onPreview, fullContext = false }: PanelProps) {
   const outputs = useMemo(() => collectOutputs(events ?? []).reverse(), [events]);
   const steps = useMemo(() => planOf(events ?? []), [events]);
   const linear = useLinear(task.id, events?.length ?? 0);
@@ -566,7 +545,7 @@ export function Panel({ task, events, info, onConnectors, onPreview }: PanelProp
               {more}
             </section>
           ),
-          context: <ContextSection task={task} />,
+          context: <ContextSection task={task} fullContext={fullContext} />,
           env: <Env task={task} info={info} onConnectors={onConnectors} />,
         }}
       />

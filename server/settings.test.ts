@@ -46,3 +46,11 @@ test('requestUrl: a bad request line gives null instead of throwing', () => {
   assert.equal(requestUrl(req('//a:b')), null);
   assert.equal(requestUrl(req('/api/tasks?x=1'))?.pathname, '/api/tasks');
 });
+
+test('fullContext: off by default, each person their own', () => {
+  assert.equal(settings.getSettings('ana').fullContext, false);
+  settings.saveSettings({ fullContext: true }, 'ana');
+  assert.equal(settings.getSettings('ana').fullContext, true);
+  settings.saveSettings({ fullContext: false }, 'ana');
+  assert.equal(settings.getSettings('ana').fullContext, false);
+});

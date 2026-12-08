@@ -95,6 +95,8 @@ export function register(router: Router) {
           if (body.language !== 'en' && body.language !== 'de') return json(res, 400, { error: 'language must be en or de' });
           return json(res, 200, saveSettings({ language: languageOf(body.language) }));
         }
+        // Compact at 400k or 1M (fullContext): each person's own default for their tasks.
+        if (typeof body.fullContext === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ fullContext: body.fullContext }));
         if (typeof body.workingChip === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ workingChip: body.workingChip }));
         if (!isAdmin(ctx)) {
           if (typeof body.onboarded === 'boolean') return json(res, 200, saveSettings({ onboardedAt: body.onboarded ? Date.now() : null }));

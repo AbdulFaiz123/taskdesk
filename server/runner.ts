@@ -49,7 +49,7 @@ import { caps, hubName, isServer } from './mode.ts';
 import { boxFor, incognitoAvailable, INCOGNITO_CONTINUE, INCOGNITO_HOME, INCOGNITO_ONLY_HERE, INCOGNITO_UPLOADS } from './incognito.ts';
 import { privateMacServers, privateMode, privateServers, privateSettings } from './private.ts';
 import { isServerAccount, privateServerLogin, reportServerAccount, serverAccountName } from './privatelogin.ts';
-import { CHAT_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from './env.ts';
+import { CHAT_WINDOW, FULL_WINDOW, cleanEnv, compactEnv, taskCompactEnv } from './env.ts';
 import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
 import { linkedLabels } from './channels.ts';
@@ -706,7 +706,7 @@ const gating = new Set<string>();
 /** The WhatsApp chat task (whatsapp.ts), not incognito. */
 const isChat = (task: Task) => task.channel === 'whatsapp' && !task.incognito;
 /** When the compaction of a task starts: its own window, the chat's smaller one (CHAT_WINDOW), else the default. */
-const windowOf = (task: Task) => task.contextWindow ?? (isChat(task) ? CHAT_WINDOW : null);
+const windowOf = (task: Task) => task.contextWindow ?? (isChat(task) ? CHAT_WINDOW : getSettings(task.owner ?? currentPerson()).fullContext ? FULL_WINDOW : null);
 /** The home folder of a task's owner (its agents' ~/.claude). */
 const homeOf = (task: Task) => {
   const p = task.owner ? getPerson(task.owner) : null;

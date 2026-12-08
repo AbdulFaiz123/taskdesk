@@ -99,6 +99,7 @@ export const DE: Record<string, string> = {
   'Channel': 'Kanal',
   'Connection': 'Verbindung',
   'Copy a connected vault in': 'Verbundenen Tresor hineinkopieren',
+  'Compact at': 'Komprimieren bei',
   'Follow-ups in the same task': 'Folgeaufgaben in derselben Aufgabe',
   'How': 'Wie',
   'How agents remember': 'Wie Agenten sich erinnern',

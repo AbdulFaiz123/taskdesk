@@ -522,6 +522,8 @@ export function App() {
   const [sameTask, setSameTask] = useState(false);
   // Task names in the app's language (the person's own; off: the language the task is written in).
   const [namesInAppLang, setNamesInAppLang] = useState(false);
+  // Compact at (Settings › Behavior): the person's tasks compact at 400k (default) or only near Claude's 1M.
+  const [fullContext, setFullContext] = useState(false);
   // "Open the next task after Archive or a reminder" (this device, off by default): when a task is put away (Archive, a
   // merge, a reminder) the task in Needs you that waits longest opens at once. A task that goes on (an option, a next
   // step, a reply) stays open.
@@ -598,6 +600,7 @@ export function App() {
         setOnlyMine(!!s.onlyMine);
         setSameTask(!!s.sameTask);
         setNamesInAppLang(!!s.namesInAppLanguage);
+        setFullContext(s.fullContext === true);
         setBringToFront(s.bringToFront !== false);
         setVoiceOn(s.voice !== false);
         setShowBots(s.bots !== false);
@@ -1338,6 +1341,21 @@ export function App() {
       });
   }, [sameTask, flash]);
 
+  const pickFullContext = useCallback(
+    (on: boolean) => {
+      if (on === fullContext) return;
+      setFullContext(on);
+      api
+        .saveSettings({ fullContext: on })
+        .then(() => flash(on ? "Tasks compact only near 1M from their next message: more context, uses more of the limits." : "Tasks compact at 400k again from their next message."))
+        .catch((e) => {
+          setFullContext(!on);
+          flash((e as Error).message);
+        });
+    },
+    [fullContext, flash],
+  );
+
   const toggleBringToFront = useCallback(() => {
     const on = !bringToFront;
     record(`Bring Taskdesk to the front ${on ? "on" : "off"}`, () => togglesRef.current.toggleBringToFront());
@@ -1416,13 +1434,13 @@ export function App() {
   const toggleContext = useCallback(
     (t: Task) => {
       if (t.incognito || (t.provider ?? "claude") !== "claude" || denied(t, "model")) return Promise.resolve();
-      const full = !t.contextWindow;
+      const full = !(t.contextWindow ? t.contextWindow >= 1_000_000 : fullContext);
       return api
         .setContext(t.id, full ? "full" : "default")
         .then(() => flash(full ? `Context window 1M${t.busy ? " from the next message" : ""}: compacts only near 1M, uses more of the limits.` : "Context window back to 400k."))
         .catch((e) => flash((e as Error).message));
     },
-    [flash, denied],
+    [flash, denied, fullContext],
   );
   // ⇧X: priority on or off (web/priority.ts): pinned at the top, its questions pop up over other tasks (Peek.tsx), its
   // pushes get through Focus. ⌘K has the timed choices.
@@ -2511,6 +2529,8 @@ export function App() {
   }, [showPreview, browserDocked, preview, closedPreview, task, events, flash, setPreviewFor]);
 
   const commands = useMemo(() => {
+    // The open task's window: its own (⇧K), else the person's Compact at.
+    const taskFull = task?.contextWindow ? task.contextWindow >= 1_000_000 : fullContext;
     const c: (PaletteCommand & { run: () => void; when?: boolean })[] = [
       {
         id: "new",
@@ -2656,10 +2676,10 @@ export function App() {
       },
       {
         id: "context",
-        label: task?.contextWindow ? "Context window: back to 400k" : "Context window: 1M for this task",
+        label: taskFull ? "Context window: 400k for this task" : "Context window: 1M for this task",
         group: "This task",
         keys: "⇧ K",
-        hint: task?.contextWindow ? "Compacts at 400k again, uses less of the limits" : "Compacts only near 1M: more context, uses more of the limits",
+        hint: taskFull ? "Compacts at 400k, uses less of the limits" : "Compacts only near 1M: more context, uses more of the limits",
         when: !!task && !task.incognito && (task.provider ?? "claude") === "claude",
         run: () => task && void toggleContext(task),
       },
@@ -3432,6 +3452,7 @@ export function App() {
     ];
     return c.filter((x) => x.when !== false);
   }, [
+    fullContext,
     sideOff,
     toggleSide,
     navGo,
@@ -4065,6 +4086,15 @@ export function App() {
               <SetSwitch label="Voice input" tip="The mic and ⌃⌥R (voice messages), hold fn in the desktop app (dictation), the phone's mic; off when you dictate with another tool; all your devices" on={voiceOn} onChange={toggleVoice} />
               <SetSwitch label="Show Bots" tip="Bots: tasks with a job that wake up on their own (docs/bots.md); off hides them for you, your Bots keep waking up" on={showBots} onChange={toggleShowBots} />
               <SetSwitch label="Task names in the app's language" tip="New tasks get their name and summary in the app's language; off: in the language the task is written in" on={namesInAppLang} onChange={toggleNamesInAppLang} />
+              <SetRow label="Compact at" tip="When a task's conversation gets compacted: 400k is cheaper and faster per request, 1M keeps more context and uses more of the limits; for all your tasks, ⇧K changes one task">
+                <span className="ctx-pick" role="radiogroup" aria-label="Compact at">
+                  {([false, true] as const).map((on) => (
+                    <button key={String(on)} type="button" role="radio" aria-checked={on === fullContext} className={on === fullContext ? "on" : ""} onClick={() => pickFullContext(on)}>
+                      {on ? "1M" : "400k"}
+                    </button>
+                  ))}
+                </span>
+              </SetRow>
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
               {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
               {server && (
@@ -5097,6 +5127,7 @@ export function App() {
         <Panel
           task={task}
           events={events[task.id]}
+          fullContext={fullContext}
           info={info[task.id] ?? null}
           onConnectors={() => setConnectors(true)}
           onPreview={(l) => {

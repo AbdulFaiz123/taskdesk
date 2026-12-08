@@ -76,6 +76,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "behavior", label: "Voice input", words: "mic microphone dictation speech voice messages transcribe fn" },
   { section: "behavior", label: "Show Bots", words: "bots agents hide" },
   { section: "behavior", label: "Task names in the app's language", words: "task title name language english german deutsch rename" },
+  { section: "behavior", label: "Compact at", words: "context window compaction 400k 1m tokens compact summary" },
   { section: "behavior", label: "Follow-ups in the same task", words: "split new task same thread" },
   { section: "behavior", label: "Only my tasks", words: "mine everyone filter team", only: ["mp"] },
   { section: "behavior", label: "Open links in", words: "links browser server browser this device ask", only: ["server"] },
