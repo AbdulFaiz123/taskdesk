@@ -32,3 +32,11 @@ test('time left', () => {
   assert.equal(priorityLeft({ priority: { at: NOW, until: NOW + 125 * MIN } }, NOW), '2 h 5 min');
   assert.equal(priorityLeft({ priority: { at: NOW, until: NOW + 120 * MIN } }, NOW), '2 h');
 });
+
+import { rankFirst } from './priority.ts';
+test('rankFirst: ranked tasks by rank, the rest keep their order, priority sort still wins on top', () => {
+  const l = [{ id: 'a' }, { id: 'b', rank: 2 }, { id: 'c', rank: 1 }, { id: 'd' }];
+  assert.deepEqual(rankFirst(l).map((t) => t.id), ['c', 'b', 'a', 'd']);
+  const withPrio = priorityFirst([{ id: 'x', rank: 1 }, { id: 'p', priority: { at: 0, until: null } }]);
+  assert.deepEqual(withPrio.map((t) => t.id), ['p', 'x']);
+});

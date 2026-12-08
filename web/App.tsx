@@ -3564,6 +3564,17 @@ export function App() {
           }))
         : []),
       {
+        id: "smart-order",
+        label: smartOrder ? "Smart order of Needs you: off" : "Smart order of Needs you: on",
+        group: "Taskdesk",
+        hint: "Quietly puts the most important tasks at the top",
+        run: () => {
+          const on = !smartOrder;
+          setSmartOrder(on);
+          api.saveSettings({ smartOrder: on }).then(() => flash(`Smart order ${on ? "on" : "off"}.`)).catch((e) => { setSmartOrder(!on); flash((e as Error).message); });
+        },
+      },
+      {
         id: "names-app-language",
         label: namesInAppLang ? "Task names in the app's language: off" : "Task names in the app's language: on",
         group: "Taskdesk",
