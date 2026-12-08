@@ -690,6 +690,22 @@ function setServer(url) {
   app.exit(0);
 }
 
+// Taskdesk is a normal app with a Dock icon and the menu bar. Should anything turn it into a UIElement (Electron does
+// that for setVisibleOnAllWorkspaces with visibleOnFullScreen unless told to skip it, dictation.cjs), its windows stay
+// on screen but the app is never in front: no Dock dot, the other app's menu bar, clicks that do not activate it.
+// The Dock icon comes back at start and whenever a window of ours is shown or focused.
+function keepDockIcon() {
+  const dock = MAC ? app.dock : null;
+  if (!dock) return;
+  const fix = () => {
+    if (!dock.isVisible()) dock.show().catch(() => {});
+  };
+  fix();
+  app.on('browser-window-focus', fix);
+  app.on('browser-window-created', (_e, w) => w.on('show', fix));
+  setInterval(fix, 30_000).unref?.();
+}
+
 function createWindow() {
   win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs')));
   taskbarDetails(win);
@@ -1588,6 +1604,7 @@ app.whenReady().then(() => {
   if (LINUX && SELF_SERVICE) session.defaultSession.webRequest.onBeforeRequest({ urls: [`${URL}/*`] }, (details, done) => done({ cancel: details.resourceType === 'mainFrame' && !verifyLocalOwner() }));
   menu();
   createWindow();
+  keepDockIcon();
   // taskdesk:// links (join codes) open with this app on every platform (the Mac also needs its Info.plist entry,
   // install.sh; Linux the .desktop entry, linux.cjs). Windows: the registry entry names this executable, so it is set
   // again on every start (an update moves the app to a new folder).
