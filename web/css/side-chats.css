@@ -1,0 +1,17 @@
+/* Side chats (web/SideTabs.tsx): the tab strip under the chat's header, like Conductor's chat tabs. */
+.side-tabs { flex: none; display: flex; align-items: stretch; gap: 2px; padding: 0 10px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
+.side-tabs::-webkit-scrollbar { display: none; }
+.side-tab { display: flex; align-items: center; flex: none; max-width: 220px; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.side-tab.on { border-bottom-color: var(--ink); }
+.side-tab-open { display: flex; align-items: center; gap: 6px; min-width: 0; border: 0; background: none; padding: 9px 8px; font-size: var(--fs-sm); color: var(--ink-muted); }
+.side-tab.on .side-tab-open { color: var(--ink); font-weight: 500; }
+.side-tab-open:hover { color: var(--ink); }
+.side-tab-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-tab-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--prio); }
+.side-tab-x { border: 0; background: none; padding: 0 6px 0 0; color: var(--ink-faint); font-size: var(--fs-md); line-height: 1; opacity: 0; }
+.side-tab:hover .side-tab-x, .side-tab.on .side-tab-x, .side-tab-x:focus-visible { opacity: 1; }
+.side-tab-x:hover { color: var(--ink); }
+.side-tab-new { flex: none; border: 0; background: none; padding: 0 10px; color: var(--ink-faint); font-size: var(--fs-lg); }
+.side-tab-new:hover { color: var(--ink); }
+/* The sidebar row of a task with side chats: how many chats it holds. */
+.srow-sides { flex: none; margin-left: 6px; font-size: var(--fs-2xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; }

@@ -165,6 +165,8 @@ export type Task = {
   accountPin?: string | null;
   /** The task that started this one (an agent's mail or a workflow run). */
   parentTaskId?: string | null;
+  /** A side chat (sidechats.ts): the main task it belongs to. It shows as a tab of that task, not in the lists. */
+  sideOf?: string | null;
   /** How many agent mails led to this task; limits mail loops between agents. */
   mailHop?: number;
   /** The last entry of the session's conversation Taskdesk saw (a Claude Code message uuid): the parent of the next message. */
@@ -398,7 +400,7 @@ export const isTaskId = (id: unknown): id is string => typeof id === 'string' &&
 
 type TaskOrigin = Pick<Task, 'owner' | 'createdBy' | 'account' | 'accountPin' | 'parentTaskId' | 'mailHop'>;
 
-export function createTask(input: { id?: string; prompt: string; cwd: string; model: string; provider?: string; place?: string; title?: string; incognito?: boolean; channel?: 'whatsapp' | 'inbox'; route?: Route; systemFix?: boolean } & TaskOrigin): Task {
+export function createTask(input: { id?: string; prompt: string; cwd: string; model: string; provider?: string; place?: string; title?: string; incognito?: boolean; channel?: 'whatsapp' | 'inbox'; route?: Route; systemFix?: boolean; sideOf?: string } & TaskOrigin): Task {
   const now = Date.now();
   const task: Task = {
     // The app may pick the id itself (it shows the task before the service has it); never one that is taken.
@@ -425,6 +427,7 @@ export function createTask(input: { id?: string; prompt: string; cwd: string; mo
   if (input.route) task.route = input.route;
   if (input.channel) task.channel = input.channel;
   if (input.systemFix) task.systemFix = true;
+  if (input.sideOf) task.sideOf = input.sideOf;
   // Multiplayer fields only when given: a single-user task stays exactly as before.
   for (const key of ['owner', 'createdBy', 'account', 'accountPin', 'parentTaskId', 'mailHop'] as const) {
     if (input[key] !== undefined) Object.assign(task, { [key]: input[key] });

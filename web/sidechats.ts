@@ -1,0 +1,44 @@
+/**
+ * Side chats (like Conductor's chat tabs): a task can hold more chats, each a session of its own in the same folder
+ * (server routes/tasks.ts openSideChat, the agent tool `open_side_chat`). A side chat is a task with `sideOf` set to
+ * its main task. The lists show only the main task, with what its side chats need rolled up into its row; the chat
+ * shows them as tabs above it (SideTabs in App.tsx), N opens one, ⇧← / ⇧→ move between them.
+ */
+import { needsYou, type ViewTask } from './view.ts';
+
+export type SideTask = ViewTask & { id: string; createdAt: number; sideOf?: string | null };
+
+/** The main task of a side chat whose main task is still there, else the task itself. */
+export function mainOf<T extends SideTask>(t: T, all: readonly T[]): T {
+  return (t.sideOf && all.find((x) => x.id === t.sideOf)) || t;
+}
+
+/** The side chats a main task shows as tabs, oldest first: the open ones; when the main task is archived, the ones
+ *  archived with it too. */
+export function sideChatsOf<T extends SideTask>(main: T, all: readonly T[]): T[] {
+  return all.filter((x) => x.sideOf === main.id && (x.status !== 'archived' || main.status === 'archived')).sort((a, b) => a.createdAt - b.createdAt);
+}
+
+/** The main task's row: it needs the person when one of its open side chats does, and works while one works. */
+export function rollUp<T extends SideTask>(main: T, sides: readonly T[]): T {
+  if (main.status === 'archived' || !sides.length) return main;
+  if (!main.asking && sides.some(needsYou)) return { ...main, asking: true };
+  if (!needsYou(main) && !main.busy && sides.some((s) => s.busy)) return { ...main, busy: true };
+  return main;
+}
+
+/** The tasks the lists show: no side chat of a main task that is still there, and each main task rolled up. */
+export function forLists<T extends SideTask>(all: readonly T[]): T[] {
+  const ids = new Set(all.map((t) => t.id));
+  const byMain = new Map<string, T[]>();
+  for (const t of all) if (t.sideOf && ids.has(t.sideOf) && t.status !== 'archived') byMain.set(t.sideOf, [...(byMain.get(t.sideOf) ?? []), t]);
+  return all.filter((t) => !(t.sideOf && ids.has(t.sideOf))).map((t) => rollUp(t, byMain.get(t.id) ?? []));
+}
+
+/** The chat ⇧← / ⇧→ move to: the main chat and its side chats in tab order, wrapping around. */
+export function stepChat<T extends SideTask>(current: T, all: readonly T[], delta: number): T {
+  const main = mainOf(current, all);
+  const tabs = [main, ...sideChatsOf(main, all)];
+  const i = Math.max(0, tabs.findIndex((x) => x.id === current.id));
+  return tabs[(((i + delta) % tabs.length) + tabs.length) % tabs.length];
+}

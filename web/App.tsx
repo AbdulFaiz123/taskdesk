@@ -58,6 +58,8 @@ import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { needsPerson } from "./view.ts";
 import { isPriority, priorityFirst, priorityLeft, PRIORITY_CHOICES } from "./priority.ts";
 import { isPinned, pinSections, PINNED_HEAD, REST_HEAD, withPins } from "./pins.ts";
+import { forLists, mainOf, sideChatsOf, stepChat } from "./sidechats.ts";
+import { SideTabs } from "./SideTabs.tsx";
 import { Peek } from "./Peek.tsx";
 import { RESYNC_MS, loadRetryMs, mergeLoaded } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
@@ -255,7 +257,8 @@ export function App() {
   // The newest toggle functions: Z on a settings switch flips it back with today's state, not the click's.
   const togglesRef = useRef<Record<string, () => unknown>>({});
   // The WhatsApp chat (the Personal Assistant) opens from Bots only: never in the lists, Needs you or counts.
-  const tasks = useMemo(() => tasksAll.filter((t) => !t.channel), [tasksAll]);
+  // Side chats (web/sidechats.ts) are tabs of their main task: its row stands for them.
+  const tasks = useMemo(() => forLists(tasksAll.filter((t) => !t.channel)), [tasksAll]);
   const [loaded, setLoaded] = useState(false);
   // Tab and open task survive a reload (a new UI build reloads the page): the person stays where they were.
   const [tab, setTab] = useState<View>(() => {
@@ -1871,6 +1874,20 @@ export function App() {
   const inboxSession = inboxSessionId ? tasksAll.find((t) => t.id === inboxSessionId) ?? null : null;
   // An open conversation never borrows the last selected task: without a session of its own it shows InboxNoSession.
   const task = inboxThread ? inboxSession : tasksAll.find((t) => t.id === selected) ?? null;
+  // Side chats (web/sidechats.ts): the open chat's main task has the sidebar row; its tabs are the main chat and these.
+  const mainTask = task ? mainOf(task, tasksAll) : null;
+  const sideTabs = useMemo(() => (mainTask && !mainTask.channel ? sideChatsOf(mainTask, tasksAll) : []), [mainTask, tasksAll]);
+  const rowSel = mainTask?.id ?? selected;
+  // A task opens on the chat that was open in it last (like Conductor's tabs).
+  const lastChat = useRef<Record<string, string>>({});
+  if (task && mainTask) lastChat.current[mainTask.id] = task.id;
+  const chatOf = useCallback(
+    (id: string) => {
+      const c = lastChat.current[id];
+      return c && tasksAll.some((t) => t.id === c && t.sideOf === id && t.status !== "archived") ? c : id;
+    },
+    [tasksAll],
+  );
   // Bots (web/Bots.tsx): their stats from GET /api/bots, the All Bots board (G B), Hire (⇧N) and a Bot's settings (⇧G).
   const [bots, setBots] = useState<BotStats[]>([]);
   const botsBoard = route.page === "bots";
@@ -2060,10 +2077,11 @@ export function App() {
     // A search shows only its matches: the open task does not keep a row there.
     // A task the person just decided on (now in Working, Archive or Later) stays open in the chat, without a row here.
     // The WhatsApp chat opens from Bots only: it never gets a row.
-    if (!task || task.channel || query.trim() || base.some((t) => t.id === task.id) || task.id === leftId) return base;
+    const row = mainTask && (tasks.find((t) => t.id === mainTask.id) ?? mainTask);
+    if (!row || row.channel || query.trim() || base.some((t) => t.id === row.id) || row.id === leftId) return base;
     const at = Math.min(lastIndex.current, base.length);
-    return [...base.slice(0, at), task, ...base.slice(at)];
-  }, [byTab, tab, task, query, leftId]);
+    return [...base.slice(0, at), row, ...base.slice(at)];
+  }, [byTab, tab, mainTask, tasks, query, leftId]);
   // How the sidebar sorts (the filter next to the views, web/SideSort.tsx): one list by default; the person's own setting.
   const [sidebarSort, setSidebarSort] = useState<Sidebar>(DEFAULT_SIDEBAR);
   const saveSidebar = useCallback(
@@ -2081,7 +2099,7 @@ export function App() {
 
   useEffect(() => {
     if (!loaded) return; // keep the saved selection until the tasks are there
-    const i = list.findIndex((t) => t.id === selected);
+    const i = list.findIndex((t) => t.id === rowSel);
     if (i !== -1) {
       lastIndex.current = i;
       return;
@@ -2089,7 +2107,7 @@ export function App() {
     if (selected && tasksAll.some((t) => t.id === selected)) return;
     const next = list[Math.min(lastIndex.current, list.length - 1)];
     setSelected(next?.id ?? null);
-  }, [list, selected, tasksAll, loaded]);
+  }, [list, selected, rowSel, tasksAll, loaded]);
 
   // Keep the selected row in view: after a reload (it may be far down the list) and when j/k or the arrow keys
   // move the selection past the visible part of the list.
@@ -2172,7 +2190,7 @@ export function App() {
   const move = useCallback(
     (delta: number) => {
       if (!list.length) return;
-      const i = list.findIndex((t) => t.id === selected);
+      const i = list.findIndex((t) => t.id === rowSel);
       const from = i === -1 ? lastIndex.current - (delta > 0 ? 1 : 0) : i;
       // Wrap around: j on the last task goes to the first, k on the first to the last.
       const n = list.length;
@@ -2180,13 +2198,13 @@ export function App() {
       if (tab === "input") {
         for (let s = 1; s <= n; s++) {
           const t = at(from + delta * s);
-          if (viewOf(t, now) === "input") return setSelected(t.id);
+          if (viewOf(t, now) === "input") return setSelected(chatOf(t.id));
         }
         return;
       }
-      setSelected(at(from + delta).id);
+      setSelected(chatOf(at(from + delta).id));
     },
-    [list, selected, tab, now],
+    [list, rowSel, tab, now, chatOf],
   );
   // The next task that needs the person, for the "Next" button: below the open one first, then above it.
   const nextInput = useMemo(() => {
@@ -2353,6 +2371,13 @@ export function App() {
     const un = task.status === "archived";
     // Archive never asks about a workflow: its runs go on. "End workflow" (⌘K, panel) stops them.
     remember(task, un ? "Unarchived" : task.workflow?.jobs.length ? "Put back in Workflows" : "Archived");
+    // A side chat goes away as a tab: its main chat opens (Z brings the tab back).
+    if (!un && task.sideOf && mainTask && mainTask.id !== task.id) {
+      setSelected(mainTask.id);
+      flash("Side chat archived", { undo: true });
+      await mutate(task.id, patches.archive(), () => api.action(task.id, "archive")).catch((e) => flash((e as Error).message));
+      return;
+    }
     if (!un) {
       // The task stays open; Undo and Next task in the toast.
       decided(task, task.workflow?.jobs.length ? "Back in Workflows" : "Archived", true, true);
@@ -2365,7 +2390,26 @@ export function App() {
     setSelected(next?.id ?? null);
     flash("Moved back to Needs you", { undo: true });
     await mutate(task.id, patches.unarchive(), () => api.action(task.id, "unarchive")).catch((e) => flash((e as Error).message));
-  }, [task, list, flash, remember, mutate, denied, decided]);
+  }, [task, mainTask, list, flash, remember, mutate, denied, decided]);
+  // N: a new side chat in the open task (web/sidechats.ts). It opens empty, with the reply box ready.
+  const newSideChat = useCallback(async () => {
+    if (!mainTask || mainTask.channel || mainTask.incognito || mainTask.status === "archived") return;
+    try {
+      const r = await api.openSideChat(mainTask.id);
+      setTasks((l) => (l.some((x) => x.id === r.task.id) ? l : [r.task, ...l]));
+      setEvents((all) => (all[r.task.id] ? all : { ...all, [r.task.id]: [] }));
+      setSelected(r.task.id);
+      setPhoneChat(true);
+    } catch (e) {
+      flash((e as Error).message);
+    }
+  }, [mainTask, flash]);
+  const stepSideChat = useCallback(
+    (delta: number) => {
+      if (task && sideTabs.length) setSelected(stepChat(task, tasksAll, delta).id);
+    },
+    [task, sideTabs, tasksAll],
+  );
   const setReminder = useCallback(
     async (until: number | null, from?: RemindFrom) => {
       if (!task) return;
@@ -2744,6 +2788,32 @@ export function App() {
         hint: taskFull ? "Compacts at 400k, uses less of the limits" : "Compacts only near 1M: more context, uses more of the limits",
         when: !!task && !task.incognito && (task.provider ?? "claude") === "claude",
         run: () => task && void toggleContext(task),
+      },
+      {
+        id: "side-chat",
+        label: "New side chat",
+        group: "This task",
+        keys: "N",
+        hint: "Another chat in this task, as a tab: the sidebar keeps one row",
+        when: !!mainTask && !mainTask.channel && !mainTask.incognito && mainTask.status !== "archived",
+        run: () => void newSideChat(),
+      },
+      {
+        id: "side-next",
+        label: "Next side chat",
+        group: "This task",
+        keys: "⇧ →",
+        hint: "The tabs of this task, wrapping around",
+        when: sideTabs.length > 0,
+        run: () => stepSideChat(1),
+      },
+      {
+        id: "side-prev",
+        label: "Previous side chat",
+        group: "This task",
+        keys: "⇧ ←",
+        when: sideTabs.length > 0,
+        run: () => stepSideChat(-1),
       },
       {
         id: "pin",
@@ -3896,6 +3966,8 @@ export function App() {
       else if (k === "q" && task) act(() => window.dispatchEvent(new Event("taskdesk:ask")));
       else if (k === "a" && task) act(() => window.dispatchEvent(new Event(QUOTE_MSG)));
       else if (k === "z") act(() => void undo());
+      else if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && sideTabs.length) act(() => stepSideChat(e.key === "ArrowLeft" ? -1 : 1));
+      else if (k === "n" && mainTask && !creating) act(() => void newSideChat());
       else if (e.key === "ArrowRight" && toastRef.current?.next) act(toastNext);
       else if (k === "h" && task && task.status !== "archived")
         act(() => !denied(task, "remind") && setRemind(true));
@@ -4543,9 +4615,20 @@ export function App() {
       onSwitchAccount={() => setAccounts(true)}
       top={(() => {
         const b = task.bot || task.channel ? bots.find((x) => x.id === task.id) : undefined;
-        return b ? (
+        const tabs = mainTask && sideTabs.length > 0 && (
+          <SideTabs
+            main={mainTask}
+            sides={sideTabs}
+            current={task.id}
+            onOpen={(id) => setSelected(id)}
+            onNew={mainTask.status !== "archived" ? () => void newSideChat() : undefined}
+            onClose={(t) => (t.id === task.id ? void archive() : void mutate(t.id, patches.archive(), () => api.action(t.id, "archive")).catch((e) => flash((e as Error).message)))}
+          />
+        );
+        return b || tabs ? (
           <>
-            <BotTiles b={b} now={now} onSettings={() => (b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />
+            {b && <BotTiles b={b} now={now} onSettings={() => (b.channel ? setSettings(assistantSection()) : setBotEdit(task.id))} />}
+            {tabs}
           </>
         ) : undefined;
       })()}
@@ -4885,13 +4968,13 @@ export function App() {
                         }
                       : undefined
                   }
-                  className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === selected && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab && !isPinned(t) ? "moved" : ""}`}
+                  className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === rowSel && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab && !isPinned(t) ? "moved" : ""}`}
                   data-k={rowKind(t, v, needsYou(t))}
                   onClick={() => {
                     setCreating(false);
                     setBotsBoard(false);
                     leaveListPage();
-                    setSelected(t.id);
+                    setSelected(chatOf(t.id));
                     setPhoneChat(true);
                   }}
                 >
@@ -4917,6 +5000,10 @@ export function App() {
                       ) : null;
                     })()}
                   </span>
+                  {(() => {
+                    const n = sideChatsOf(t, tasksAll).length;
+                    return n > 0 ? <span className="srow-sides" title={`${n + 1} chats: open one with ⇧← / ⇧→`}>{n + 1} chats</span> : null;
+                  })()}
                   {t.status !== "archived" && !t.channel && (
                     // Pin or unpin (web/pins.ts, I): shows on hover, stays visible on a pinned row.
                     <span

@@ -113,6 +113,8 @@ export type Task = {
   accountPin?: string | null;
   /** The task that started this one. */
   parentTaskId?: string | null;
+  /** A side chat (web/sidechats.ts): the main task it belongs to; it shows as a tab of that task, not in the lists. */
+  sideOf?: string | null;
   /** How many agent mails led to this task. */
   mailHop?: number;
 };
@@ -404,6 +406,8 @@ const rawApi = {
   use: (provider: string, model: string) => call<{ ok: boolean; use: Use; resumed: number }>('POST', '/api/use', { provider, model }),
   setModel: (id: string, provider: string, model: string) => call('POST', `/api/tasks/${id}/model`, { provider, model }),
   /** The task's context window (⇧K): `full` = the model's 1M (compacts only near it), `default` = 400k. From the next turn. */
+  /** A side chat in the task (web/sidechats.ts, N): a tab with a session of its own; `brief` starts its agent at once. */
+  openSideChat: (id: string, p: { title?: string; brief?: string } = {}) => call<{ ok: boolean; newTaskId: string; task: Task }>('POST', `/api/tasks/${id}/side`, p),
   setPinned: (id: string, on: boolean) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/pin`, { on }),
   setPriority: (id: string, on: boolean, minutes?: number) => call<{ ok: boolean; priority: Priority | null }>('POST', `/api/tasks/${id}/priority`, { on, ...(minutes ? { minutes } : {}) }),
   setContext: (id: string, window: 'full' | 'default') => call<{ ok: boolean; contextWindow: number | null }>('POST', `/api/tasks/${id}/context`, { window }),

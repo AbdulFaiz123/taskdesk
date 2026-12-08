@@ -671,6 +671,20 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         return text(r.text, !r.ok);
       },
     ),
+    def(
+      'open_side_chat',
+      `Open a side chat in this task: a new agent session in the same folder that shows as a tab of this task (like Conductor's chat tabs), so the sidebar keeps one row. Only when ${n} asks for side chats (or for parallel chats or agents inside this task); for meaningfully different work propose_split instead. With a brief its agent starts on it at once; it hears that it is a side chat of this task. Tell ${n} here which side chats you opened. Read one's chat with \`api\` GET /api/tasks/<id>/events, write to it with task_action reply.`,
+      {
+        title: z.string().min(1).max(90).describe('Title of the tab, 2-4 words, e.g. "Phase 5: Test calls"'),
+        brief: z.string().optional().describe("The side chat's first message, standing on its own: goal, files, what done means. Leave out to open an empty chat for the person."),
+      },
+      async (args) => {
+        const r = await callApi(ctx(), 'POST', `/api/tasks/${taskId}/side`, args);
+        const id = (r.body as { newTaskId?: string } | null)?.newTaskId;
+        if (r.status >= 400 || !id) return text(`${r.status}: ${JSON.stringify(r.body)}`, true);
+        return text(`Opened the side chat “${args.title}” (${id}) as a tab of this task${args.brief ? '; its agent started on the brief' : ''}.`);
+      },
+    ),
     def('list_accounts', 'List the Claude accounts and the other providers (OpenRouter, Codex, Google Antigravity, local models) you can switch to, as in the account switcher.', {}, async () => {
       const [a, p] = await Promise.all([callApi(ctx(), 'GET', '/api/accounts'), callApi(ctx(), 'GET', '/api/providers')]);
       return text(JSON.stringify({ claudeAccounts: a.body, providers: p.body }, null, 1));

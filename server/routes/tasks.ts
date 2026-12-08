@@ -101,6 +101,52 @@ async function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remin
   return {};
 }
 
+/** The provider and model for a task started from `task` (a split, a reminder, a side chat): the same as far as it
+ *  still exists. A part of an automatic task is automatic too: the router picks for it. */
+async function sameModel(task: Task): Promise<{ want: string; routed: boolean; model: string } | { error: string }> {
+  const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
+  const routed = !!task.route && want === 'claude';
+  const model = routed ? ROUTE_START : await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
+  if (model === null) return { error: `Pick a model for ${getProvider(want).name} first.` };
+  return { want, routed, model };
+}
+
+/**
+ * A side chat (web/sidechats.ts): a session of its own in the same folder that shows as a tab of the main task, not
+ * as a row of its own in the lists. A side chat of a side chat belongs to the same main task. With a `brief` its agent
+ * starts on it at once; without one (the person's "+") it waits for the first message.
+ */
+export async function openSideChat(ctx: Ctx, task: Task, p: { title?: string; brief?: string }): Promise<{ newTaskId: string } | { error: string }> {
+  const main = (task.sideOf && getTask(task.sideOf)) || task;
+  if (main.channel || main.incognito) return { error: 'Only a normal task has side chats (not an incognito task or a chat of the Inbox or WhatsApp).' };
+  if (!fs.existsSync(main.cwd)) return { error: 'The folder of this task does not exist any more.' };
+  const m = await sameModel(main);
+  if ('error' in m) return m;
+  const brief = p.brief?.trim() ?? '';
+  const count = listTasks().filter((t) => t.sideOf === main.id).length;
+  const title = p.title?.trim().slice(0, 90) || (brief ? '' : `Side chat ${count + 1}`);
+  const next = createTask({ prompt: brief, cwd: main.cwd, provider: m.want, model: m.model, title, place: main.place, sideOf: main.id, ...(m.routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, main.owner) });
+  // The agent hears what it is with its first message, also when the person writes that one.
+  updateTask(next.id, { notes: [`[Taskdesk: this is a side chat of the task “${main.title}” (${main.id}), in the same folder. Its chat has the background: read it with the Taskdesk API (api GET /api/tasks/${main.id}/events) when you need it. Do only this side chat's part; other side chats and the main chat may work in the same checkout at the same time.]`] });
+  if (brief) void sendAs(ctx, next.id, brief, 'continue');
+  else updateTask(next.id, { status: 'input', pending: null });
+  activity(main.id, 'split', 'Side chat opened', { ref: refOf(next.id) });
+  return { newTaskId: next.id };
+}
+
+/** Archive puts a task's open side chats away with it; unarchive (or undo) brings back the ones it put away. */
+export function archiveSideChats(main: Task, on: boolean) {
+  for (const s of listTasks()) {
+    if (s.sideOf !== main.id) continue;
+    if (on && s.status !== 'archived') {
+      stop(s.id);
+      updateTask(s.id, { status: 'archived', pending: null, remindAt: null });
+    } else if (!on && s.status === 'archived' && main.archivedAt && (s.archivedAt ?? 0) >= main.archivedAt) {
+      updateTask(s.id, { status: 'input', pending: null });
+    }
+  }
+}
+
 /** The first message of a task split off for a reminder: the follow-up, where it comes from, and its due time. */
 export function reminderPrompt(from: Pick<Task, 'id' | 'title' | 'brief'>, reply: string, until: number): string {
   return `${reply}
@@ -115,10 +161,9 @@ export function reminderPrompt(from: Pick<Task, 'id' | 'title' | 'brief'>, reply
  */
 async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNullable<Task['remindThen']>, title?: string): Promise<{ newTaskId?: string; error?: string }> {
   if (!fs.existsSync(task.cwd)) return { error: 'The folder of this task does not exist any more.' };
-  const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
-  const routed = !!task.route && want === 'claude';
-  const model = routed ? ROUTE_START : await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
-  if (model === null) return { error: `Pick a model for ${getProvider(want).name} first.` };
+  const m = await sameModel(task);
+  if ('error' in m) return m;
+  const { want, routed, model } = m;
   const prompt = reminderPrompt(task, then.reply, until);
   const next = createTask({ prompt, cwd: task.cwd, provider: want, model, title: title || then.reply.split('\n')[0].slice(0, 80), place: task.place, parentTaskId: task.id, ...(routed ? { route: { pick: 'pending' } as const } : {}), ...origin(ctx, task.owner) });
   // No turn now: it waits in Later, and when it is due its first message starts the session (fireReminders).
@@ -200,6 +245,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return action;
     case 'pin': // pinned in the sidebar: like a reminder (where the task shows)
       return 'remind';
+    case 'side': // a side chat: a new session in the task, like a message into it
+      return 'reply';
     case 'priority': // how the task reaches its person (pinned, pop-up, push): like a reminder
       return 'remind';
     case 'context': // the task's context window: like a model change
@@ -515,11 +562,9 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
   if (!can(ctx, task, 'archive')) return { status: 403, body: { error: deniedMessage(task, 'archive') } };
   if (!fs.existsSync(task.cwd)) return { status: 400, body: { error: 'The folder of this task does not exist any more.' } };
   patchEvent(task.id, card.id, { answered: true });
-  const want = listProviders().some((x) => x.id === (task.provider ?? 'claude')) ? (task.provider ?? 'claude') : defaultProvider(task.owner ?? currentPerson()).provider;
-  // A split of an automatic task is automatic too: the router picks for the new part.
-  const routed = !!task.route && want === 'claude';
-  const model = routed ? ROUTE_START : await modelFor(getProvider(want), want === (task.provider ?? 'claude') ? task.model : undefined);
-  if (model === null) return { status: 400, body: { error: `Pick a model for ${getProvider(want).name} first.` } };
+  const m = await sameModel(task);
+  if ('error' in m) return { status: 400, body: { error: m.error } };
+  const { want, routed, model } = m;
   const prompt = `${p.brief}
 
 (Split off from the Taskdesk task “${task.title}” (${task.id}), which keeps the rest.)`;
@@ -926,6 +971,10 @@ export function register(router: Router) {
           activity(task.id, 'priority', on ? `Priority${left}: pinned at the top, its questions pop up` : 'Priority off', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true, priority: value });
         }
+        if (action === 'side') {
+          const r = await openSideChat(ctx, task, { title: typeof body.title === 'string' ? body.title : undefined, brief: typeof body.brief === 'string' ? body.brief : undefined });
+          return 'error' in r ? json(res, 400, r) : json(res, 200, { ok: true, ...r, task: getTask(r.newTaskId) });
+        }
         if (action === 'pin') {
           // Pinned on or off: a Pinned group on top of the sidebar's lists (web/pins.ts), like Claude desktop. A view setting,
           // so no activity row in the chat.
@@ -1017,10 +1066,12 @@ export function register(router: Router) {
         if (action === 'archive') {
           stop(task.id);
           updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
+          archiveSideChats(task, true);
           activity(task.id, 'archive', 'Archived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
         }
         if (action === 'unarchive') {
+          archiveSideChats(task, false);
           updateTask(task.id, { status: 'input', pending: 'reply', remindAt: null });
           activity(task.id, 'unarchive', 'Unarchived', { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });
@@ -1041,7 +1092,9 @@ export function register(router: Router) {
           const remindAt = Number.isFinite(Number(body.remindAt)) && Number(body.remindAt) > Date.now() ? Number(body.remindAt) : null;
           // The state before the undo, read before updateTask changes the task.
           const was = { status: task.status, remindAt: task.remindAt };
+          if (was.status === 'archived' && body.status !== 'archived') archiveSideChats(task, false);
           updateTask(task.id, { status: body.status as Task['status'], pending, remindAt });
+          if (body.status === 'archived' && was.status !== 'archived') archiveSideChats(task, true);
           if (was.status === 'archived' && body.status !== 'archived') activity(task.id, 'unarchive', 'Unarchived (undo)', { by: byOf(ctx, task.id) });
           else if (body.status === 'archived' && was.status !== 'archived') activity(task.id, 'archive', 'Archived again (undo)', { by: byOf(ctx, task.id) });
           else if (was.remindAt && !remindAt) activity(task.id, 'unremind', 'Reminder removed (undo)', { by: byOf(ctx, task.id) });
