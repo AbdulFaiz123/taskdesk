@@ -72,15 +72,6 @@ the screen while the person talked about something else. Cards that stay open ar
 open", `stillOpen`). Older chats may still have a side question stamped `asks` that the card stayed open for:
 `cardAnswers` skips it and reads the pick after it as the answer.
 
-### Fold and close
-
-The web's open card has two buttons top right (`OpenCards` in `web/Dock.tsx`): **fold** (M, the minus) puts the card
-down to one line ("Needs you · <question>", "Done · <summary>"); a click on that line or M opens it again. A folded card
-stays folded on this device across a reload (local storage, by card id); a new card comes in open. **Close** (W, the ×,
-question cards only, not proposals or the done card) closes the card without an answer (`POST /api/tasks/<id>/close-card`,
-`closeAsk` with "<name> closed it."): the task waits for a reply, and the agent hears it with the next turn (a note in
-`Task.notes`) and decides whether to put the card up again. The iPhone's dock has its own fold (↓ in the card's head).
-
 ## 1. The dock
 
 On the iPhone, the one place in a task that needs the person: pinned between the chat and the reply box (on the web the open card is the last thing in the chat instead, see above). It shows, in this order:

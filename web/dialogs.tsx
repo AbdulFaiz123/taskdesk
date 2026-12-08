@@ -87,8 +87,6 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['1 – 9', 'Pick an option, next step or command'],
     ['⇧1 – ⇧9, then ⇧↵', 'Tick several, then send them'],
     ['⌥1 – ⌥9', 'Ask the agent to explain an option'],
-    ['M', 'Fold the card to one line, or open it again'],
-    ['W', 'Close the question card without an answer (the agent decides whether it still needs it)'],
     ['→  (Next task)', 'After a decision: open the next task that needs you'],
     ['#This task', ''],
     ['⌘F', 'Find in this task: ↵ older match, ⇧↵ newer'],

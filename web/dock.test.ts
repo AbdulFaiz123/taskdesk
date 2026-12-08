@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './api.ts';
-import { proposalButtons, withNote, belowCardFrom, cardAnswers, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, voiceAnswered, wantsText, withNoteLabel } from './dock.ts';
+import { proposalButtons, withNote, belowCardFrom, cardAnswers, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel } from './dock.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
@@ -158,15 +158,30 @@ test('a past done card knows the message that picked its step and the note with 
 test('a voice message on its way answers the card before it at once: it leaves the dock (the transcript comes later)', () => {
   const a = ask('Region?');
   const pending = user('', { voice: { id: 'v', seconds: 4, state: 'pending' } });
-  assert.deepEqual([...voiceAnswered([user('a'), a, pending])], [a.id]);
+  assert.deepEqual([...answeredBelow([user('a'), a, pending])], [a.id]);
   assert.deepEqual(dockOf([user('a'), a, pending], true).asks, []);
   // Transcribed: the service marked the card (or nothing was said and it stays open).
   assert.equal(dockOf([user('a'), a, user('EU', { voice: { id: 'v', seconds: 4, state: 'empty' } })], true).asks[0].id, a.id);
   // A card after the voice message, a proposal and an Explain click are not answered by it.
   const later = ask('Name?');
   assert.equal(dockOf([user('a'), a, pending, later], true).asks[0].id, later.id);
-  assert.deepEqual([...voiceAnswered([ask('Merge?', { proposal: { kind: 'merge' } }), pending])], []);
-  assert.deepEqual([...voiceAnswered([a, user('', { explain: true, voice: { id: 'w', seconds: 1, state: 'pending' } })])], []);
+  assert.deepEqual([...answeredBelow([ask('Merge?', { proposal: { kind: 'merge' } }), pending])], []);
+  assert.deepEqual([...answeredBelow([a, user('', { explain: true, voice: { id: 'w', seconds: 1, state: 'pending' } })])], []);
+});
+
+test('any message of the person below an open card takes the card off the screen at once (also Q and side questions)', () => {
+  const a = ask('Hosting: what next?', { options: [{ label: 'Hetzner' }, { label: 'OVH' }] });
+  // Sent without the card's id (a question with Q, no focused card), the service has not marked it yet.
+  for (const m of [user('What does OVH cost?', { mode: 'wait' }), user('Something else first'), user('typed', { local: true })]) {
+    assert.deepEqual(dockOf([a, m], true).asks, [], m.id);
+    assert.deepEqual([...answeredBelow([a, m])], [a.id]);
+  }
+  // Taskdesk's own messages, an agent's, and an Explain click keep it.
+  for (const m of [user('run', { by: 'system' }), user('go on', { by: 'orchestrator' }), user('from a Bot', { by: 'agent' }), user('?', { explain: true })])
+    assert.equal(dockOf([a, m], true).asks[0]?.id, a.id, m.id);
+  // A card the agent puts up again after the message is open.
+  const again = ask('Hosting: what next?');
+  assert.equal(dockOf([a, user('Side question'), again], true).asks[0].id, again.id);
 });
 
 test('a side question while a choice card is open answers nothing; a pick, a plain reply or a text card does', () => {

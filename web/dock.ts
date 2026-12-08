@@ -38,15 +38,16 @@ export function openDoneOf(events: ChatEvent[]): DoneEv | null {
   return null;
 }
 
-/** A person's voice message whose transcript is not ready yet: the service marks the card it answers only then
- *  (server runner.ts `send`). Until then the card already counts as answered, so it moves into the chat above it. */
-const voiceOnItsWay = (e: ChatEvent): boolean =>
-  e.kind === 'user' && !e.hidden && !e.explain && e.by !== 'system' && e.by !== 'orchestrator' && e.voice?.state === 'pending';
+/** A person's message below an open card: it closes the card (server runner.ts `markAnswered`, any message, also a
+ *  question with Q or a voice message whose transcript is not ready yet). The card goes off the screen at once, before
+ *  the service's copy says `answered`. Not an Explain, not Taskdesk's or an agent's messages, not a voice message in
+ *  which nothing was said (the service gives it to nobody). */
+const closesCard = (e: ChatEvent): boolean => e.kind === 'user' && !e.hidden && !e.explain && e.by === 'person' && e.voice?.state !== 'empty';
 
-/** The open question cards a voice message on its way answers: every one before such a message. */
-export function voiceAnswered(events: ChatEvent[]): Set<string> {
+/** The open question cards a person's message below them answers: every one before the newest such message. */
+export function answeredBelow(events: ChatEvent[]): Set<string> {
   const out = new Set<string>();
-  const last = events.findLastIndex(voiceOnItsWay);
+  const last = events.findLastIndex(closesCard);
   for (let i = 0; i < last; i++) if (isOpenAsk(events[i]) && !(events[i] as AskEv).proposal) out.add(events[i].id);
   return out;
 }
@@ -54,8 +55,8 @@ export function voiceAnswered(events: ChatEvent[]): Set<string> {
 /** The open cards. `live`: the task is not archived (an archived task has none). */
 export function dockOf(events: ChatEvent[], live: boolean): Dock {
   if (!live) return { asks: [], proposal: null, done: null };
-  const byVoice = voiceAnswered(events);
-  const open = events.filter((e): e is AskEv => isOpenAsk(e) && !byVoice.has(e.id));
+  const byMsg = answeredBelow(events);
+  const open = events.filter((e): e is AskEv => isOpenAsk(e) && !byMsg.has(e.id));
   const asks = open.filter((a) => !a.proposal);
   if (asks.length) return { asks: asks.slice(-1), proposal: null, done: null };
   const proposal = open.findLast((a) => !!a.proposal) ?? null;

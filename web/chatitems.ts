@@ -4,7 +4,7 @@
 // Only tool calls are grouped (one line per run of calls, with a chevron to open them); no rule here drops or folds
 // the agent's text. The phone apps show every text too (TaskDetailView.swift, ChatScreen.kt).
 import type { ChatEvent } from './api.ts';
-import { voiceAnswered } from './dock.ts';
+import { answeredBelow } from './dock.ts';
 
 export type Ev<K extends ChatEvent['kind']> = Extract<ChatEvent, { kind: K }>;
 export type Tool = Ev<'tool'> | Ev<'command'>;
@@ -21,7 +21,7 @@ export function toItems(events: ChatEvent[]): Item[] {
   const isReply = (e: ChatEvent) => e.kind === 'user' && e.by !== 'orchestrator' && !e.hidden;
   const held: Item[] = [];
   const hasReplyAfter = (i: number) => events.slice(i + 1).some(isReply);
-  const byVoice = voiceAnswered(events);
+  const byMsg = answeredBelow(events);
   for (const [i, ev] of events.entries()) {
     if (ev.hidden) continue;
     if (isReply(ev) && held.length) items.push(...held.splice(0));
@@ -31,7 +31,7 @@ export function toItems(events: ChatEvent[]): Item[] {
       const last = items[items.length - 1];
       if (last?.type === 'tools') last.tools.push(ev);
       else items.push({ type: 'tools', id: ev.id, tools: [ev] });
-    } else if (ev.kind === 'ask' && (ev.answered || byVoice.has(ev.id)) && hasReplyAfter(i)) held.push({ type: 'event', ev });
+    } else if (ev.kind === 'ask' && (ev.answered || byMsg.has(ev.id)) && hasReplyAfter(i)) held.push({ type: 'event', ev });
     else items.push({ type: 'event', ev });
   }
   return [...items, ...held];

@@ -139,7 +139,7 @@ const macUpdater = () => desktopUpdater()?.updateNow;
 // When this browser asked the server for an update (ms), kept across a reload: the panel follows it to the end.
 const SRV_ASKED_KEY = "srv-update-asked";
 import { withNote } from "./dock.ts";
-import { CARD_CLOSE, CARD_FOLD, DOCK_KEY } from "./Dock.tsx";
+import { DOCK_KEY } from "./Dock.tsx";
 import { behindLabel, updateLabel } from "./serverinfo.ts";
 
 // A view is where a task shows. Status is the service's; a reminder or a workflow waiting for its next run hides a task from Needs you.
@@ -2849,23 +2849,6 @@ export function App() {
         run: () => window.dispatchEvent(new Event("taskdesk:ask")),
       },
       {
-        id: "card-fold",
-        label: "Fold or open the card",
-        group: "This task",
-        keys: "M",
-        when: !!task,
-        run: () => window.dispatchEvent(new Event(CARD_FOLD)),
-      },
-      {
-        id: "card-close",
-        label: "Close the question card",
-        group: "This task",
-        keys: "W",
-        hint: "Without an answer; the agent decides whether it still needs it",
-        when: !!task,
-        run: () => window.dispatchEvent(new Event(CARD_CLOSE)),
-      },
-      {
         id: "quote",
         label: "Reply to a message",
         group: "This task",
@@ -4143,8 +4126,6 @@ export function App() {
       else if (k === "e") act(() => void archive());
       else if (k === "q" && task) act(() => window.dispatchEvent(new Event("taskdesk:ask")));
       else if (k === "a" && task) act(() => window.dispatchEvent(new Event(QUOTE_MSG)));
-      else if (k === "m" && task && !creating) act(() => window.dispatchEvent(new Event(CARD_FOLD)));
-      else if (k === "w" && task && !creating) act(() => window.dispatchEvent(new Event(CARD_CLOSE)));
       else if (k === "z") act(() => void undo());
       else if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && sideTabs.length) act(() => stepSideChat(e.key === "ArrowLeft" ? -1 : 1));
       else if (k === "n" && mainTask && !creating) act(() => void newSideChat());

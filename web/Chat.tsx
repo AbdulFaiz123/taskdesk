@@ -35,7 +35,7 @@ import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { Avatar } from "./Team.tsx";
-import { askIsOpen, belowCardFrom, cardAnswers, dockOf, doneAnswers, replyArchiveOf, voiceAnswered, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
+import { askIsOpen, belowCardFrom, cardAnswers, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
 import { archiveLabel } from "./view.ts";
 import { OpenCards } from "./Dock.tsx";
 import { closeAnswered } from "./approval.ts";
@@ -1605,8 +1605,8 @@ export function Chat(props: {
   useEffect(() => closeAnswered(events ?? []), [events]);
   // The same for done cards: the step picked (with its note) shows on the folded card, not again as a bubble.
   const dones = useMemo(() => doneAnswers(events ?? []), [events]);
-  // Cards a voice message on its way answers: already in the chat above it (dock.ts voiceAnswered).
-  const byVoice = useMemo(() => voiceAnswered(events ?? []), [events]);
+  // Cards a message of the person below them answers (before the service marks them): in the chat above it (dock.ts answeredBelow).
+  const byMsg = useMemo(() => answeredBelow(events ?? []), [events]);
   const picks = useMemo(
     () => new Set([...Object.values(answers).filter((a) => a.picked.length).map((a) => a.evId), ...Object.values(dones).map((a) => a.evId)]),
     [answers, dones],
@@ -2235,7 +2235,7 @@ export function Chat(props: {
       );
     case "ask":
       // An open card shows at the end of the chat (OpenCards); a past one stays here, whole.
-      if (live && askIsOpen(ev) && !byVoice.has(ev.id)) return null;
+      if (live && askIsOpen(ev) && !byMsg.has(ev.id)) return null;
       return <AskCard key={ev.id} ev={ev} task={task} by={isMultiplayer() ? answeredBy(events ?? [], ev.id, task) : undefined} runs={cardRuns(events ?? [], ev)} answer={answers[ev.id]} />;
     case "done":
       return ev.id === dock.done?.id ? null : <DoneCard key={ev.id} ev={ev} answer={dones[ev.id]} />;
