@@ -15,6 +15,36 @@ concurrency:
 # Runners: GitHub's own (free for a public repository, also for forks). The job names are the required checks: keep
 # them as they are.
 jobs:
+  # Which parts a PR touches: the desktop app jobs (7 to 11 min each) run on a PR only when it changes what they build
+  # or test. A push to master runs every job, so a change the list misses still shows there. A skipped job counts as
+  # passed for the merge (branch protection and kit/hooks/merge-needs-green.mjs). Keep DESKTOP in step with what
+  # `scripts/build-desktop.mjs --fingerprint` reads and the scripts the desktop jobs run.
+  changes:
+    name: Changed parts
+    runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      desktop: ${{ steps.files.outputs.desktop }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          DESKTOP: '^(electron/|assets/|mesh/|deploy/linux/|scripts/(build-desktop|desktop-linux|windows-|linux-|mesh-|install-headscale)|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.nvmrc$|\.github/workflows/ci\.yml$)'
+        run: |
+          if [ -z "$PR" ]; then echo "desktop=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename, (.[].previous_filename // empty)')"
+          echo "$files"
+          # GitHub lists at most 3000 files of a PR: a bigger one runs everything.
+          if [ "$(printf '%s\n' "$files" | wc -l)" -ge 3000 ] || printf '%s\n' "$files" | grep -qE "$DESKTOP"; then
+            echo "desktop=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "desktop=false" >> "$GITHUB_OUTPUT"; echo "No desktop app file changed: the desktop app jobs skip."
+          fi
+
   check:
     name: Typecheck, test, build
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-ubuntu-24.04' || 'ubuntu-24.04' }}
@@ -61,6 +91,8 @@ jobs:
 
   windows:
     name: Desktop app (Windows)
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-windows-2025' || 'windows-2025' }}
     timeout-minutes: 30
     steps:
@@ -143,6 +175,8 @@ jobs:
     # in the packaged app (scripts/linux-computer-check.mjs), installs the .rpm on Fedora, and installs and upgrades
     # through signed apt and dnf repositories made with a throwaway key (scripts/linux-repo-check.sh).
     name: Desktop app (Linux${{ matrix.arch == 'arm64' && ', arm64' || '' }})
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && format('depot-{0}', matrix.runner) || matrix.runner }}
     timeout-minutes: 30
     strategy:
