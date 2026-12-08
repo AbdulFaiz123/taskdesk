@@ -370,3 +370,19 @@ test('the mirror: what the person does goes to Gmail and Slack, and the Gmail in
   inbox.applyMirror(null, src.id, { inbox: ['a', 'b'], unread: [], complete: true }, now + 1000);
   assert.equal(th('b').state, 'done');
 });
+
+test('backlog: open conversations without an agent get a turn, newest first, FYI as triage, within MAX_SESSIONS', async () => {
+  for (const t of inbox.readInbox(null).threads) if (t.state !== 'done' || t.researching) inbox.updateThread(null, t.id, { state: 'done', researching: false }, 'person');
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'backlog@example.com', connector: 'google-backlog' })).body.source;
+  const T = 9e12;
+  const mk = (ext: string, at: number, state?: string) => inbox.upsertThread(null, { source: src.id, ext, people: ['A'], ...(state ? { state } : {}), messages: [{ id: ext, from: 'A', fromMe: false, at, text: 'x' }] });
+  const ids = Array.from({ length: sync.MAX_SESSIONS + 2 }, (_, i) => mk(`b${i}`, T + i).id);
+  const fyi = mk('bf', T + 500, 'fyi').id;
+  mk('bd', T + 600, 'done');
+  const out = sync.backlogOf(null, 1);
+  assert.equal(out.length, sync.MAX_SESSIONS - 1);
+  assert.deepEqual(out[0], { id: fyi, triage: true });
+  assert.deepEqual(out[1], { id: ids.at(-1) });
+  inbox.markResearching(null, ids[0], true);
+  assert.equal(sync.backlogOf(null, 0).length, sync.MAX_SESSIONS - 1, 'a turn still researching takes a place');
+});

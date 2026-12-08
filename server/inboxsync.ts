@@ -7,7 +7,7 @@
 // starts nothing. TASKDESK_INBOX_SYNC=off turns it off; TASKDESK_INBOX_SYNC_MS sets the interval (default 2 minutes).
 import { mirrorAction, readable, runSync, sendReply, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
 import { slackReplyTarget, type InboxThread } from '../web/inbox-rules.ts';
-import { applyMirror, markMirrored, readInbox, retireAgent, rulesOf, setSourceSync, upsertThread } from './inbox.ts';
+import { applyMirror, autoOf, markMirrored, readInbox, retireAgent, rulesOf, setSourceSync, upsertThread } from './inbox.ts';
 import { getTask } from './store.ts';
 import { send } from './runner.ts';
 import { kitJson } from './kit.ts';
@@ -171,7 +171,7 @@ export function applyResults(person: string | null, results: SyncResult[], now =
           // last waits on the others: Handled.
           ...(t.auto ? { state: before ? before.state : 'fyi' } : !before && t.mine ? { state: 'handled' } : {}),
         });
-        // A catch-up (first run, an outage) is history: it waits in Needs you without a session ("Draft it for me").
+        // A catch-up (first run, an outage) is history: no turn now; the backlog (backlogOf) gives it one later.
         if (up.incoming && t.auto && before?.state === 'done') {
           // Recurring automatic mail already sorted to Done: Gmail put it in the inbox again, so out it goes again.
           archive.push({ id: up.id, archive: true });
@@ -199,6 +199,26 @@ export function applyResults(person: string | null, results: SyncResult[], now =
   return [...research, ...sorted, ...archive];
 }
 
+/**
+ * The backlog: open conversations that never had their agent (a catch-up, mail mirrored in from the Gmail inbox, a run
+ * that was full). Each sync gives the newest of them a turn in the room left, so every open conversation gets sorted
+ * (archived by the person's rules, FYI, or researched and drafted) within the hour. FYI ones only get sorted (triage).
+ * At most MAX_SESSIONS turns run at a time (a turn still researching counts, up to BUSY_FOR).
+ */
+const BUSY_FOR = 30 * 60_000;
+export function backlogOf(person: string | null, started: number, now = Date.now()): { id: string; triage?: boolean }[] {
+  const d = readInbox(person);
+  const busy = d.threads.filter((t) => t.researching && now - t.researching < BUSY_FOR).length;
+  const room = MAX_SESSIONS - busy - started;
+  if (room <= 0) return [];
+  const level = new Map(d.sources.map((s) => [s.id, s.level]));
+  return d.threads
+    .filter((t) => t.state !== 'done' && !(t.snoozeUntil && t.snoozeUntil > now) && !t.task && !t.researching && t.draft?.state !== 'sending' && level.get(t.source) !== 0)
+    .sort((a, b) => (b.lastAt ?? b.updatedAt) - (a.lastAt ?? a.updatedAt))
+    .slice(0, room)
+    .map((t) => (t.state === 'fyi' ? { id: t.id, triage: true } : { id: t.id }));
+}
+
 const running = new Set<string>();
 
 /** One run for one person: read every channel, write the threads, start the sessions of new messages. */
@@ -210,7 +230,9 @@ export async function syncPerson(person: string | null, research: (person: strin
   running.add(k);
   try {
     const out = (await kit(person, { sources })) as { results?: SyncResult[] };
-    for (const r of applyResults(person, out.results ?? [])) {
+    const jobs = applyResults(person, out.results ?? []);
+    if (autoOf(person).on) jobs.push(...backlogOf(person, jobs.filter((j) => !j.archive).length));
+    for (const r of jobs) {
       if (r.archive) {
         const t = readInbox(person).threads.find((x) => x.id === r.id);
         const s = t && readInbox(person).sources.find((x) => x.id === t.source);
