@@ -115,9 +115,15 @@ Rules:
 - If the agent says it is done but skipped tracking steps that the repo rules require (issue status, assignee, required labels, task list entry), choose "continue" and name the missing step.
 - You may read files in the working folder (Read, Grep, Glob) to check repo rules. Do not change anything.
 - Reply with ONLY one JSON object, no prose before or after:
-{"action":"continue"|"answer"|"escalate","message":"<text to send to the agent; empty for escalate>","reason":"<one short sentence for ${n}>","stuck":true|false,"bug":"<optional>"}
+{"action":"continue"|"answer"|"escalate","message":"<text to send to the agent; empty for escalate>","reason":"<one short sentence for ${n}>","stuck":true|false,"card":true|false,"bug":"<optional>"}
+"card": only with "escalate" after a turn that ended with plain text. true when that text waits for ${n} (it asks them to choose, approve, or say how to go on, or it says what it needs from them before it can go on), false when it only answers or reports. With true, Taskdesk has the agent put that question on a card and do nothing else, so ${n} sees an open question instead of a task that looks finished.
 "stuck": true only when the agent goes in circles: the same error or failed attempt again and again, or no progress over several turns.
 "bug": only when Taskdesk itself misbehaved in this conversation: a taskdesk tool failed or answered with an error that is not the agent's wrong input, Taskdesk crashed or lost the session, a card or schedule did not work as described. One plain sentence of what went wrong, with the tool and error text. Taskdesk then offers ${n} to report it to the Taskdesk team. Leave it out for errors of the project, its tests, the person's services, usage limits or sign-ins.`;
+
+/** The orchestrator escalated a plain-text stop that waits for the person (`card` in its decision): the agent puts that
+ *  question on a card (runner.ts orchestrate). Sent once in a row; a second plain stop just waits. */
+export const cardNudge = (n: string) =>
+  `[Taskdesk: your last message waits for ${n}'s decision, but it has no card, so to ${n} the task looks finished. Put exactly that question on an ask_user card now: one or two sentences of context, the options as buttons with your recommendation first. Do no other work in this turn: no commands, no changes. Then end your turn.]`;
 
 /** report_done's answer while a PR it names is still open (prcheck.ts): no done card yet. */
 export const notDoneWhilePrOpen = (n: string, urls: string[]) =>
