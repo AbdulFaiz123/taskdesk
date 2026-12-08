@@ -20,7 +20,7 @@ export function InfoTip({ children, label = "More info", side = "start" }: { chi
 /** A note is short when it fits one line next to the title; longer ones go behind an ⓘ. */
 export const shortNote = (note: ReactNode) => typeof note === "string" && note.length <= 90;
 
-export type SelectOption = { value: string; label: ReactNode; /** shorter text for the closed button */ short?: string; disabled?: boolean };
+export type SelectOption = { value: string; label: ReactNode; /** shorter text for the closed button */ short?: string; disabled?: boolean; /** its sign in the list (a status icon, an avatar, a group's colour): every row of a list with signs keeps the same room for it */ icon?: ReactNode };
 
 /** Our dropdown (docs/ui.md rule 2): a button with the current choice and a chevron, a list in a small card below.
  *  Keys: Enter, Space or ↓ open it; ↑ ↓ move, Enter picks, Esc closes; typing a letter jumps to the next match. */
@@ -30,6 +30,7 @@ export function Select({ value, options, onChange, ariaLabel, className = "", di
   const box = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const cur = options.find((o) => o.value === value);
+  const signs = options.some((o) => o.icon);
   const enabled = options.map((o, i) => (o.disabled ? -1 : i)).filter((i) => i >= 0);
   useEffect(() => {
     if (!open) return;
@@ -91,6 +92,7 @@ export function Select({ value, options, onChange, ariaLabel, className = "", di
           {options.map((o, i) => (
             <li key={o.value} role="option" aria-selected={o.value === value} aria-disabled={o.disabled || undefined} className={`${i === hi ? "hi" : ""} ${o.disabled ? "off" : ""}`} onMouseEnter={() => !o.disabled && setHi(i)} onMouseDown={(e) => { e.preventDefault(); pick(i); }}>
               <span className="select-check">{o.value === value && <I.check />}</span>
+              {signs && <span className="select-ico">{o.icon}</span>}
               {o.label}
             </li>
           ))}

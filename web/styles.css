@@ -3672,3 +3672,13 @@ a.ib-at:hover { text-decoration: underline; }
 .side-sort-input:focus { border-color: var(--accent); }
 .side-list > .side-group.drop { color: var(--accent); }
 .phone .seg-row { margin: 4px 16px 0; justify-content: flex-end; }
+
+/* A dropdown row's sign (web/ui.tsx Select `icon`): status icon, avatar or a group's colour, in one column. */
+.select-ico { flex: none; width: 18px; display: grid; place-items: center; color: var(--ink-muted); }
+.select-ico > .is-av { width: 18px; height: 18px; font-size: 9px; }
+.select-ico > .is-av.agent svg { width: 11px; height: 11px; }
+.select-ico > .is-gdot { width: 9px; height: 9px; }
+.is-gdot.none { background: none; border: 1.5px dashed var(--ink-faint); }
+.select-ico svg { width: 14px; height: 14px; }
+.tag-pick { position: relative; display: inline-flex; }
+.tag-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; }

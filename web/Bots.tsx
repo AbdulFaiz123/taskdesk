@@ -9,6 +9,7 @@ import { t as tr } from "./i18n.ts";
 import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
+import { Avatar } from "./Team.tsx";
 import { InfoTip, Select } from "./ui.tsx";
 import { Page } from "./Page.tsx";
 import { whenText } from "./when.ts";
@@ -570,7 +571,7 @@ function Team({ owner, team, setTeam, manager, setManager, notify, setNotify }: 
             <button type="button" role="radio" aria-checked={notify === "manager"} className={notify === "manager" ? "on" : ""} onClick={() => setNotify("manager")}>
               Ask the manager
             </button>
-            <Select value={manager} onChange={setManager} disabled={notify !== "manager"} ariaLabel="Manager" options={crew.map((id) => ({ value: id, label: personName(id) }))} />
+            <Select value={manager} onChange={setManager} disabled={notify !== "manager"} ariaLabel="Manager" options={crew.map((id) => ({ value: id, label: personName(id), icon: <Avatar person={id} size={18} /> }))} />
             <button type="button" role="radio" aria-checked={notify === "team"} className={notify === "team" ? "on" : ""} onClick={() => setNotify("team")}>
               Ask everyone
             </button>

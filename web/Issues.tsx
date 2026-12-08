@@ -78,6 +78,52 @@ export function StatusIcon({ s, size = 14 }: { s: IssueStatus; size?: number }) 
   );
 }
 
+/** "+ tag" in a to-do's details: type to filter the tags, ↑ ↓ and Enter or a click pick one; a new name makes the tag.
+ *  Our own list (no browser datalist), each tag with its colour. */
+function TagPick({ value, onChange, tags, onPick }: { value: string; onChange: (v: string) => void; tags: { name: string; color: string }[]; onPick: (t: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [hi, setHi] = useState(0);
+  const q = value.trim().toLowerCase();
+  const shown = tags.filter((t) => t.name.toLowerCase().includes(q)).slice(0, 12);
+  const fresh = q && !tags.some((t) => t.name.toLowerCase() === q) ? value.trim() : null;
+  const rows: { name: string; color?: string; fresh?: boolean }[] = [...shown, ...(fresh ? [{ name: fresh, fresh: true }] : [])];
+  const pick = (n: string) => {
+    onPick(n);
+    setHi(0);
+  };
+  return (
+    <span className={`select tag-pick ${open && rows.length ? "open" : ""}`}>
+      <input
+        className="is-inline-input small"
+        value={value}
+        placeholder="+ tag"
+        role="combobox"
+        aria-expanded={open && rows.length > 0}
+        aria-label="Add a tag"
+        onFocus={() => setOpen(true)}
+        onBlur={() => (setOpen(false), value.trim() && pick(value.trim()))}
+        onChange={(e) => (onChange(e.target.value), setHi(0), setOpen(true))}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown") (e.preventDefault(), setHi((h) => Math.min(rows.length - 1, h + 1)));
+          else if (e.key === "ArrowUp") (e.preventDefault(), setHi((h) => Math.max(0, h - 1)));
+          else if (e.key === "Enter") (e.preventDefault(), rows[hi] ? pick(rows[hi].name) : value.trim() && pick(value.trim()));
+          else if (e.key === "Escape") (e.stopPropagation(), onChange(""), (e.target as HTMLInputElement).blur());
+        }}
+      />
+      {open && rows.length > 0 && (
+        <ul className="select-list" role="listbox" aria-label="Tags">
+          {rows.map((r, k) => (
+            <li key={r.name + (r.fresh ? "+" : "")} role="option" aria-selected={k === hi} className={k === hi ? "hi" : ""} onMouseEnter={() => setHi(k)} onMouseDown={(e) => (e.preventDefault(), pick(r.name))}>
+              <span className="select-ico">{r.fresh ? <I.plus /> : <i className="tag-dot" style={{ background: r.color }} />}</span>
+              {r.fresh ? `Make the tag “${r.name}”` : r.name}
+            </li>
+          ))}
+        </ul>
+      )}
+    </span>
+  );
+}
+
 export function PriorityIcon({ p }: { p: number }) {
   if (p === 1)
     return (
@@ -1217,11 +1263,6 @@ function Detail({
     if (!t) return setTitle(i.text);
     if (t !== i.text) void onEdit({ title: t });
   };
-  const addLabel = () => {
-    const l = label.trim();
-    setLabel("");
-    if (l && !i.labels.includes(l)) void onEdit({ labels: [...i.labels, l] });
-  };
   const live = task && task.status !== "archived";
   return (
     <aside className="is-detail" aria-label="To-do">
@@ -1263,7 +1304,7 @@ function Detail({
           <Prop label="Status">
             <span className="is-pick">
             <StatusIcon s={i.status} />
-            <Select value={i.status} onChange={(v) => void onEdit({ status: v as IssueStatus })} ariaLabel="Status" options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_NAMES[s] }))} />
+            <Select value={i.status} onChange={(v) => void onEdit({ status: v as IssueStatus })} ariaLabel="Status" options={STATUS_ORDER.map((s) => ({ value: s, label: STATUS_NAMES[s], icon: <StatusIcon s={s} /> }))} />
             </span>
           </Prop>
           <Prop label="Who">
@@ -1276,14 +1317,14 @@ function Detail({
                 void onEdit({ assignee: v || null, ...(v && i.status === "backlog" ? { status: "todo" as const } : {}) });
               }}
               ariaLabel="Who does it"
-              options={[{ value: "", label: "Nobody yet" }, ...data.people.map((p) => ({ value: p.id, label: p.id === data.me ? "You" : p.name })), { value: "agent", label: "An agent" }]}
+              options={[{ value: "", label: "Nobody yet", icon: <Avatar who={null} people={data.people} /> }, ...data.people.map((p) => ({ value: p.id, label: p.id === data.me ? "You" : p.name, icon: <Avatar who={p.id} people={data.people} /> })), { value: "agent", label: "An agent", icon: <Avatar who="agent" people={data.people} /> }]}
             />
             </span>
           </Prop>
           <Prop label="Priority">
             <span className="is-pick">
             <PriorityIcon p={i.priority} />
-            <Select value={String(i.priority)} onChange={(v) => void onEdit({ priority: Number(v) })} ariaLabel="Priority" options={[1, 2, 3, 4, 0].map((p) => ({ value: String(p), label: PRIORITY_NAMES[p] }))} />
+            <Select value={String(i.priority)} onChange={(v) => void onEdit({ priority: Number(v) })} ariaLabel="Priority" options={[1, 2, 3, 4, 0].map((p) => ({ value: String(p), label: PRIORITY_NAMES[p], icon: <PriorityIcon p={p} /> }))} />
             </span>
           </Prop>
           <Prop label="Group">
@@ -1322,7 +1363,7 @@ function Detail({
                   void onEdit({ group: v || null });
                 }}
                 ariaLabel="Group"
-                options={[{ value: "", label: "No group" }, ...data.groups.map((x) => ({ value: x.id, label: x.name })), { value: "+new", label: "New group…" }]}
+                options={[{ value: "", label: "No group", icon: <span className="is-gdot none" /> }, ...data.groups.map((x) => ({ value: x.id, label: x.name, icon: <span className="is-gdot" style={{ background: x.color }} /> })), { value: "+new", label: "New group…", icon: <I.plus /> }]}
               />
             )}
             </span>
@@ -1337,28 +1378,15 @@ function Detail({
                 </button>
               </span>
             ))}
-            <input
-              className="is-inline-input small"
-              list="is-labels"
+            <TagPick
               value={label}
-              placeholder="+ tag"
-              onChange={(e) => setLabel(e.target.value)}
-              onBlur={addLabel}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") addLabel();
-                if (e.key === "Escape") {
-                  e.stopPropagation();
-                  setLabel("");
-                  (e.target as HTMLInputElement).blur();
-                }
+              onChange={setLabel}
+              tags={data.labels.filter((l) => !i.labels.includes(l.name))}
+              onPick={(l) => {
+                setLabel("");
+                if (l && !i.labels.includes(l)) void onEdit({ labels: [...i.labels, l] });
               }}
-              aria-label="Add a tag"
             />
-            <datalist id="is-labels">
-              {data.labels.filter((l) => !i.labels.includes(l.name)).map((l) => (
-                <option key={l.name} value={l.name} />
-              ))}
-            </datalist>
           </Prop>
           <Prop label="Due">
             <input type="date" className="is-inline-input" value={dueDay} onChange={(e) => setDue(e.target.value, dueTime)} aria-label="Due day" />
