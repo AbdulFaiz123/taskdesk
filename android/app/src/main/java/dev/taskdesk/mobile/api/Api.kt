@@ -142,6 +142,10 @@ class Api(private val pairing: Pairing) {
     suspend fun removePlace(id: String) { send("/api/places/${enc(id)}/remove", "POST", emptyMap()) }
     suspend fun defaultPlace(id: String) { send("/api/places/default", "POST", mapOf("place" to id)) }
 
+    // Settings › Care (routes/care.ts): the status, and the person's own care settings (`repair`, `reports`, `nightly`).
+    suspend fun care(): CareStatus = json.decodeFromString(CareStatus.serializer(), send("/api/care"))
+    suspend fun setCare(body: Map<String, Any?>): CareStatus = json.decodeFromString(CareStatus.serializer(), send("/api/care/settings", "POST", body))
+
     // Settings › Server: the version (both modes) and, on a server, its updates (routes/update.ts).
     suspend fun version(): VersionInfo = json.decodeFromString(VersionInfo.serializer(), send("/api/version"))
     suspend fun serverUpdate(): ServerUpdate = json.decodeFromString(ServerUpdate.serializer(), send("/api/server-update"))

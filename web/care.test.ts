@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import fs from "node:fs";
 import { failureState, kindLabel, nightlyLine, REPORT_CHOICES, updateLine, type CareFailure } from "./care.ts";
 
 const base: CareFailure = { id: "f_1", at: 1, last: 1, count: 1, kind: "run-failed", task: "t", title: "Mail", text: "Failed: x" };
@@ -35,3 +36,11 @@ test("nightlyLine: off, not run yet, the last summary", () => {
 test("the report choices: issue first (the default)", () => {
   assert.deepEqual(REPORT_CHOICES.map((c) => c.id), ["issue", "issue+pr", "off"]);
 });
+
+// The shared cases: the phone apps run the same file (ios CareTests, Android CareTest). Change them together.
+const cases = JSON.parse(fs.readFileSync(new URL("./care.cases.json", import.meta.url), "utf8"));
+for (const c of cases.state) test(`failureState (cases): ${c.name}`, () => assert.deepEqual(failureState({ ...base, ...c.in }), c.out));
+for (const c of cases.kind) test(`kindLabel (cases): ${c.in}`, () => assert.equal(kindLabel(c.in), c.out));
+for (const c of cases.update) test(`updateLine (cases): ${c.name}`, () => assert.deepEqual(updateLine(c.in), c.out));
+for (const c of cases.nightly) test(`nightlyLine (cases): ${c.name}`, () => assert.equal(nightlyLine(c.in, c.now), c.out));
+test("the report choices (cases)", () => assert.deepEqual(REPORT_CHOICES.map((c) => ({ id: c.id, label: c.label })), cases.reports));

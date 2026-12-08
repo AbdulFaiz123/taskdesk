@@ -455,3 +455,62 @@ data class ChatEvent(
 ) {
     @Serializable data class Behind(val commits: Int = 0, val days: Double? = null, val latest: String? = null, val stale: Boolean? = null)
 }
+
+/** GET /api/care (server/routes/care.ts `careStatus`): Settings › Care's one status; the web's `CareStatus`
+ *  (web/care.ts) and the iPhone's CareStatus. */
+@Serializable data class CareStatus(
+    val settings: Settings = Settings(),
+    val nightly: Nightly = Nightly(),
+    val update: Update = Update(),
+    val summary: Summary = Summary(),
+    val failures: List<CareFailure> = emptyList(),
+    val repo: String = "",
+    val github: String? = null,
+    val sending: Boolean = false,
+) {
+    @Serializable data class Settings(val repair: Boolean = true, val reports: String = "issue")
+    @Serializable data class Nightly(
+        val available: Boolean = false,
+        val on: Boolean = false,
+        val taskId: String? = null,
+        val cron: String? = null,
+        val nextRunAt: Double? = null,
+        val lastRunAt: Double? = null,
+        val last: String? = null,
+        val why: String? = null,
+        val summary: String? = null,
+        val summaryAt: Double? = null,
+    )
+    @Serializable data class Update(
+        val mode: String = "server",
+        val installed: Boolean? = null,
+        val auto: Boolean? = null,
+        val state: String? = null,
+        val channel: String? = null,
+        val message: String? = null,
+        val version: VersionInfo? = null,
+    )
+    @Serializable data class Summary(val total: Int = 0, val open: Int = 0, val fixed: Int = 0, val repairs: Int = 0, val reported: Int = 0, val taskdesk: Int = 0)
+}
+
+/** One entry of the failure log (server/care.ts `Failure`). */
+@Serializable data class CareFailure(
+    val id: String,
+    val at: Double = 0.0,
+    val last: Double = 0.0,
+    val count: Int = 1,
+    val kind: String = "",
+    val task: String = "",
+    val title: String = "",
+    val job: String? = null,
+    val cron: String? = null,
+    val text: String = "",
+    val repair: Repair? = null,
+    val cause: String? = null,
+    val note: String? = null,
+    val fixedAt: Double? = null,
+    val report: Report? = null,
+) {
+    @Serializable data class Repair(val state: String, val at: Double = 0.0, val why: String? = null)
+    @Serializable data class Report(val at: Double = 0.0, val via: String = "", val url: String? = null, val status: String? = null)
+}

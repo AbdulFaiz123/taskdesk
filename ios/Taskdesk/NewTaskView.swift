@@ -281,7 +281,16 @@ struct SettingsView: View {
                 } header: { Text("App") } footer: {
                     Text("How Taskdesk acts for you (cards, the list, voice, links), and which notifications reach this \(Device.name).")
                 }
-                if store.pairing != nil { BugReportsSection() }
+                // Settings › Care, as on the web: updates, repairs, the nightly care run, bug reports and what failed lately.
+                if store.pairing != nil, store.pairing?.isDemo != true {
+                    Section {
+                        NavigationLink { CareView() } label: { Label("Care", systemImage: "stethoscope") }
+                    } footer: {
+                        Text("How Taskdesk keeps itself healthy: updates, repairs at once, the nightly care run, bug reports and what failed lately.")
+                    }
+                } else if store.pairing != nil {
+                    BugReportsSection()
+                }
                 Section {
                     Button { showUsage = true } label: {
                         HStack {

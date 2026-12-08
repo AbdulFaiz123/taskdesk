@@ -1,0 +1,50 @@
+{
+  "state": [
+    { "name": "open", "in": {}, "out": { "text": "Open", "tone": "warn" } },
+    { "name": "fixed", "in": { "fixedAt": 2 }, "out": { "text": "Fixed", "tone": "ok" } },
+    { "name": "fixed and reported", "in": { "fixedAt": 2, "report": { "at": 3, "via": "github" } }, "out": { "text": "Fixed · reported", "tone": "ok" } },
+    { "name": "a repair works on it", "in": { "repair": { "state": "started", "at": 2 } }, "out": { "text": "Repairing", "tone": "now" } },
+    { "name": "a repair waits", "in": { "repair": { "state": "queued", "at": 2 } }, "out": { "text": "Repair waits", "tone": "now" } },
+    { "name": "a dropped repair is open again", "in": { "repair": { "state": "dropped", "at": 2 } }, "out": { "text": "Open", "tone": "warn" } },
+    { "name": "reported upstream", "in": { "report": { "at": 3, "via": "private" } }, "out": { "text": "Reported", "tone": "muted" } },
+    { "name": "a repair beats the report", "in": { "repair": { "state": "started", "at": 2 }, "report": { "at": 3, "via": "github" } }, "out": { "text": "Repairing", "tone": "now" } }
+  ],
+  "kind": [
+    { "in": "run-failed", "out": "Run failed" },
+    { "in": "gate-error", "out": "Gate failed" },
+    { "in": "gate-timeout", "out": "Gate too slow" },
+    { "in": "paused", "out": "Job paused" },
+    { "in": "stuck", "out": "Bot stuck" },
+    { "in": "turn-error", "out": "Error" },
+    { "in": "something-new", "out": "something-new" }
+  ],
+  "update": [
+    { "name": "server: not set up", "in": { "mode": "server", "installed": false }, "out": { "text": "Not set up on this server (one root command, see General)", "warn": true } },
+    { "name": "server: the last update failed", "in": { "mode": "server", "installed": true, "auto": true, "state": "failed", "message": "git fetch" }, "out": { "text": "The last update failed: git fetch", "warn": true } },
+    { "name": "failed without a message", "in": { "mode": "server", "installed": true, "auto": true, "state": "failed" }, "out": { "text": "The last update failed", "warn": true } },
+    { "name": "server: automatic updates off", "in": { "mode": "server", "installed": true, "auto": false }, "out": { "text": "Automatic updates are off", "warn": true } },
+    { "name": "server: behind", "in": { "mode": "server", "installed": true, "auto": true, "version": { "behind": { "commits": 3, "stale": false } } }, "out": { "text": "3 changes behind", "warn": false } },
+    { "name": "server: far behind", "in": { "mode": "server", "installed": true, "auto": true, "version": { "behind": { "commits": 1, "stale": true } } }, "out": { "text": "1 change behind", "warn": true } },
+    { "name": "server: up to date on stable", "in": { "mode": "server", "installed": true, "auto": true, "channel": "stable", "state": "current" }, "out": { "text": "Up to date · automatic · stable", "warn": false } },
+    { "name": "server: trunk reads edge", "in": { "mode": "server", "installed": true, "auto": true, "channel": "trunk", "state": "current" }, "out": { "text": "Up to date · automatic · edge", "warn": false } },
+    { "name": "server: no channel known", "in": { "mode": "server", "installed": true, "auto": true }, "out": { "text": "Up to date · automatic", "warn": false } },
+    { "name": "computer: behind", "in": { "mode": "computer", "version": { "behind": { "commits": 1, "stale": false } } }, "out": { "text": "1 change behind; this computer updates within 5 minutes", "warn": false } },
+    { "name": "computer: up to date", "in": { "mode": "computer", "version": { "behind": { "commits": 0, "stale": false } } }, "out": { "text": "Up to date · automatic", "warn": false } }
+  ],
+  "nightly": [
+    { "name": "not here, with the reason", "in": { "available": false, "on": false, "taskId": null, "why": "Your server runs it" }, "now": 0, "out": "Your server runs it" },
+    { "name": "not here", "in": { "available": false, "on": false, "taskId": null }, "now": 0, "out": "Not on this install" },
+    { "name": "off", "in": { "available": true, "on": false, "taskId": null }, "now": 0, "out": "Off" },
+    { "name": "not run yet", "in": { "available": true, "on": true, "taskId": "t" }, "now": 0, "out": "Not run yet; every night at 03:30" },
+    { "name": "its summary, hours ago", "in": { "available": true, "on": true, "taskId": "t", "summary": "Up to date; 1 repaired.", "summaryAt": 18000000 }, "now": 36000000, "out": "5 h ago: Up to date; 1 repaired." },
+    { "name": "its summary, just now", "in": { "available": true, "on": true, "taskId": "t", "summary": "All good.", "summaryAt": 35000000 }, "now": 36000000, "out": "less than an hour ago: All good." },
+    { "name": "its summary, days ago", "in": { "available": true, "on": true, "taskId": "t", "summary": "All good.", "summaryAt": 1000 }, "now": 259201000, "out": "3 days ago: All good." },
+    { "name": "the last run without a summary", "in": { "available": true, "on": true, "taskId": "t", "lastRunAt": 1000, "last": "ok" }, "now": 7201000, "out": "2 h ago: ok" },
+    { "name": "the last run, nothing said", "in": { "available": true, "on": true, "taskId": "t", "lastRunAt": 1000 }, "now": 7201000, "out": "2 h ago" }
+  ],
+  "reports": [
+    { "id": "issue", "label": "Issue" },
+    { "id": "issue+pr", "label": "Issue and fix" },
+    { "id": "off", "label": "Off" }
+  ]
+}

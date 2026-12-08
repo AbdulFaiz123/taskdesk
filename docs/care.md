@@ -88,6 +88,14 @@ agent writes the issue from it and leaves out what does not help. **Masked** bef
 users, this machine's host and tailnet names (`mask` in `server/bugreport.ts`). **Switch it off:** Settings › Care ›
 Report problems in Taskdesk › Off.
 
+## On the phone
+
+The iPhone and Android apps have the same page, Settings › Care (`ios/Taskdesk/CareView.swift`, Android
+`ui/CarePage.kt`): the update line (a tap opens the Server page with Update now), Repair failures at once, Nightly care,
+Report problems in Taskdesk, the last nightly run (a tap opens its task), Bug reports and the failures of the last 7 days
+(a tap opens the task, a long press the upstream report). Their words come from the same rules as the web's
+(`web/care.ts`), checked by the shared cases in `web/care.cases.json`.
+
 ## API (`server/routes/care.ts`; the phone listener allows the status and the settings)
 
 | Call | Body / answer |

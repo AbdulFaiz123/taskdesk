@@ -86,16 +86,21 @@ class SettingsActions(
     val server: (() -> Unit)? = null,
     /** Loads the Server row's short state (ServerInfo.summary). */
     val loadServer: (suspend () -> ServerState?)? = null,
+    /** Settings › Care (CarePage): its status and the person's own care settings; null: no Care row (the demo). */
+    val loadCare: (suspend () -> dev.taskdesk.mobile.api.CareStatus)? = null,
+    val setCare: (suspend (Map<String, Any?>) -> dev.taskdesk.mobile.api.CareStatus)? = null,
+    /** Opens a link (a failure's upstream report). */
+    val openUrl: (String) -> Unit = {},
 )
 
-/** Which page of Settings is open (Usage, Behavior, Notifications, Bug reports); it stays while another tab is open. */
+/** Which page of Settings is open (Usage, Behavior, Care, the reported bugs); it stays while another tab is open. */
 object SettingsNav {
     var page by mutableStateOf<String?>(null)
 }
 
 /**
  * Settings, in the order and with the words of the iPhone's SettingsView (ios/Taskdesk/NewTaskView.swift), in the web's
- * groups: App (Behavior, Notifications, Bug reports), AI (Usage), Access, Devices, then the Server row (ServerPage).
+ * groups: App (Behavior, Notifications, Care), AI (Usage), Access, Devices, then the Server row (ServerPage).
  * Usage, Behavior (with Live text), Notifications and the reported bugs are pages of their own.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -122,6 +127,15 @@ fun SettingsScreen(
             "usage" -> UsagePage(me, accounts, providers, offline, usageRefreshing, actions, close)
             "behavior" -> BehaviorPage(me, autoNext, offline, bugReports, actions, close)
             "bugs" -> BugReportsListPage(bugReports?.reports.orEmpty(), actions.openTask, close)
+            "care" -> if (actions.loadCare != null && actions.setCare != null) CarePage(
+                actions.loadCare, actions.setCare, offline, bugReports, actions.reportBug,
+                showBugs = { SettingsNav.page = "care/bugs" },
+                openTask = { id -> close(); actions.openTask(id) },
+                openServer = actions.server,
+                openUrl = actions.openUrl,
+                onBack = close,
+            ) else close()
+            "care/bugs" -> BugReportsListPage(bugReports?.reports.orEmpty(), actions.openTask) { SettingsNav.page = "care" }
             else -> close()
         }
         return
@@ -148,13 +162,20 @@ fun SettingsScreen(
             item { SettingsRow("Notifications", value = dev.taskdesk.mobile.push.NotifyKinds.summary(TaskdeskApp.pushBuilt, systemOn, pushOn, pushOff), enabled = actions.notifications != null, onClick = { actions.notifications?.invoke() }) }
             item { SetFoot("How Taskdesk acts for you (cards, the list, voice, links), and which notifications reach this phone.") }
 
-            item { Head("Bug reports") }
-            item { SettingsRow("Report a bug", onClick = actions.reportBug) }
-            if (bugReports != null) item { InfoRow("GitHub", BugReports.githubLine(bugReports.github)) }
-            if (bugReports?.sending == false) item { InfoRow("Sending", "Off on your Taskdesk: reports stay there") }
-            val reports = bugReports?.reports.orEmpty()
-            if (reports.isNotEmpty()) item { SettingsRow("Show all reported bugs", value = "${reports.size}", onClick = { SettingsNav.page = "bugs" }) }
-            item { SetFoot("A bug or an idea: best taken to GitHub, where an agent opens the issue and, when it can, the fix. Or sent privately to the Taskdesk team. You see what leaves before it does.") }
+            if (actions.loadCare != null && !demo) {
+                // Settings › Care, as on the web: updates, repairs, the nightly care run, bug reports and what failed lately.
+                item { Spacer8() }
+                item { SettingsRow("Care", onClick = { SettingsNav.page = "care" }) }
+                item { SetFoot("How Taskdesk keeps itself healthy: updates, repairs at once, the nightly care run, bug reports and what failed lately.") }
+            } else {
+                item { Head("Bug reports") }
+                item { SettingsRow("Report a bug", onClick = actions.reportBug) }
+                if (bugReports != null) item { InfoRow("GitHub", BugReports.githubLine(bugReports.github)) }
+                if (bugReports?.sending == false) item { InfoRow("Sending", "Off on your Taskdesk: reports stay there") }
+                val reports = bugReports?.reports.orEmpty()
+                if (reports.isNotEmpty()) item { SettingsRow("Show all reported bugs", value = "${reports.size}", onClick = { SettingsNav.page = "bugs" }) }
+                item { SetFoot("A bug or an idea: best taken to GitHub, where an agent opens the issue and, when it can, the fix. Or sent privately to the Taskdesk team. You see what leaves before it does.") }
+            }
 
             item { Head("AI") }
             item { SettingsRow("Usage", onClick = { SettingsNav.page = "usage" }) }

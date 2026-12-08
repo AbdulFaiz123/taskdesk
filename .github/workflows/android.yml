@@ -21,6 +21,7 @@ on:
       - 'web/plan.cases.json'
       - 'web/quote.cases.json'
       - 'web/serverinfo.cases.json'
+      - 'web/care.cases.json'
       - '.github/workflows/android.yml'
   push:
     branches: [master]
@@ -33,6 +34,7 @@ on:
       - 'web/plan.cases.json'
       - 'web/quote.cases.json'
       - 'web/serverinfo.cases.json'
+      - 'web/care.cases.json'
       - 'server/vaultops.cjs'
       - 'server/pwstore.cases.json'
       - '.github/workflows/android.yml'
