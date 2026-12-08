@@ -9,7 +9,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-gate-'));
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 fs.mkdirSync(process.env.TASKDESK_DATA, { recursive: true });
 
-const { gateDecision, runGate, isQuietEnd, workflowEnd, quietNote } = await import('./schedgate.ts');
+const { gateDecision, runGate, isQuietEnd, workflowEnd, quietNote, doneBackToWorkflows } = await import('./schedgate.ts');
 const store = await import('./store.ts');
 const { tick } = await import('./runner.ts');
 
@@ -181,4 +181,12 @@ test('two jobs due at the same time both run: the second waits for the next free
   assert.ok(jobs.find((j) => j.id === 'b')!.nextRunAt > Date.now(), 'then the second ran');
   assert.equal(jobs.find((j) => j.id === 'a')!.tally?.checks, 1, 'each gate check counts');
   assert.equal(jobs.find((j) => j.id === 'a')!.tally?.runs ?? 0, 0, 'a skipped check is no run');
+});
+
+test('a workflow done card with nothing to decide goes back to Workflows by itself', () => {
+  assert.equal(doneBackToWorkflows(1, {}), true);
+  assert.equal(doneBackToWorkflows(2, { nextSteps: [], todos: [] }), true);
+  assert.equal(doneBackToWorkflows(1, { nextSteps: [{ label: 'Send it' }] }), false);
+  assert.equal(doneBackToWorkflows(1, { todos: [{ text: 'Sign the form' }] }), false);
+  assert.equal(doneBackToWorkflows(0, {}), false);
 });

@@ -23,7 +23,7 @@ import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, 
 import { markResearching, readInbox, threadOfTask } from './inbox.ts';
 import { combinePicks, earlyCheckDue, earlyPrompt, earlySystem, judgeModel, parseEarly, parsePickIn, pickText, routeCalls, routeModeOf, routePrompt, routeSystemFor, runModelOf, sessionOptions, upgradeReason, upText } from './modelroute.ts';
 import { logRoute } from './routelog.ts';
-import { afterRun, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
+import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, isQuietEnd, jobConnectors, limitServers, quietNote, runGate, statePath, workflowEnd } from './schedgate.ts';
 import { jobLast } from './worklist.ts';
 import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
@@ -2862,6 +2862,14 @@ async function settleTurn(taskId: string, run: Run) {
   }
   // The orchestrator already sent these to the person inside the tool call.
   if (outcome.ask || outcome.done) {
+    // A workflow's done card with nothing to pick or do goes back to Workflows by itself (the "Back to Workflows"
+    // click), so the person hears from it again only when there is something to decide. An open card still waits.
+    const jobs = getTask(taskId)?.workflow?.jobs.length ?? 0;
+    if (outcome.done && !outcome.ask && !openAsks(taskId).length && doneBackToWorkflows(jobs, outcome.done)) {
+      updateTask(taskId, { status: 'archived', pending: null, remindAt: null });
+      activity(taskId, 'archive', 'Back to Workflows: nothing left to decide');
+      return;
+    }
     updateTask(taskId, { status: 'input', pending: outcome.done ? 'done' : 'ask' });
     return;
   }

@@ -130,6 +130,15 @@ export function isQuietEnd(lastText: string): boolean {
 type Pending = 'ask' | 'done' | 'reply' | 'stopped' | 'error' | 'limit' | null;
 
 /**
+ * A done report in a workflow task (a scheduled run, or the turn after the person answered its card) with nothing left
+ * to decide: no next steps and no to-dos. It goes back to Workflows by itself, as if the person clicked "Back to
+ * Workflows"; the summary stays in the chat. Only a done card with something to pick or do shows under Needs you.
+ */
+export function doneBackToWorkflows(jobs: number, done: { nextSteps?: unknown[]; todos?: unknown[] }): boolean {
+  return jobs > 0 && !done.nextSteps?.length && !done.todos?.length;
+}
+
+/**
  * Where a workflow task goes after a scheduled run (or the turn that set the schedule up) that ended in plain text:
  * the pending it gets. Every end with something for the person shows the task under Needs you ('reply'); only the
  * quiet end puts it back into Workflows. A quiet run keeps what was waiting for the person before it (a reply or a

@@ -398,7 +398,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ...(computer ? [runOnMacTool(taskId, n, outcome, computer)] : []),
     def(
       'report_done',
-      `Report that the task is finished and verified ("Done means finished" in your Taskdesk instructions; its card has Archive on it). End your turn right after this call. When new problems, follow-ups or obvious next steps came up, list them in next_steps: ${n} then acts on them with one click instead of only archiving. Anything left that only ${n} can do goes into open_todos (not only into the summary): they stay on ${n}'s to-do list, also after the task is archived.`,
+      `Report that the task is finished and verified ("Done means finished" in your Taskdesk instructions; its card has Archive on it). End your turn right after this call. When new problems, follow-ups or obvious next steps came up, list them in next_steps: ${n} then acts on them with one click instead of only archiving. Anything left that only ${n} can do goes into open_todos (not only into the summary): they stay on ${n}'s to-do list, also after the task is archived. In a workflow task (one with a schedule) a report without next_steps and open_todos goes straight back to Workflows and does not show under Needs you: give it next steps or to-dos only when ${n} really has something to decide or do.`,
       {
         summary: z.string().describe('What is now true, what you verified and how, what is not done. Markdown.'),
         links: z.array(linkSchema).optional().describe(`PR, pages, deploys to look at. ${PREVIEW_LINKS(n)}`),
