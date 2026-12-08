@@ -3655,8 +3655,12 @@ a.ib-at:hover { text-decoration: underline; }
 /* The sidebar's filter next to the views (web/SideSort.tsx) and its menu. */
 .seg-row { display: flex; align-items: center; gap: 4px; margin: 4px 10px 6px; }
 .seg-row > .seg { flex: 1 1 auto; margin: 0; min-width: 0; }
+/* Cramped with the filter button: tighter segments, a button as small as the segment bar is tall. */
+.seg-row { margin: 4px 6px 6px 10px; gap: 2px; }
+.seg-row > .seg button { padding: 0 5px; gap: 3px; }
+.seg-row > .seg .count { min-width: 14px; height: 14px; padding: 0 3px; }
 .side-sort { position: relative; flex: none; }
-.side-sort-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border: 0; border-radius: 8px; background: none; color: var(--ink-muted); cursor: pointer; }
+.side-sort-btn { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border: 0; border-radius: 7px; background: none; color: var(--ink-muted); cursor: pointer; }
 .side-sort-btn:hover { background: var(--sidebar-hover); color: var(--ink); }
 .side-sort-btn.on { color: var(--accent); }
 .side-sort-menu { position: absolute; top: calc(100% + 4px); right: 0; z-index: 40; display: flex; flex-direction: column; min-width: 220px; padding: 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.16); }
