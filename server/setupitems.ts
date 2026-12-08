@@ -181,11 +181,11 @@ export const SETUP_ITEMS: SetupItem[] = [
     id: 'cua',
     title: 'Computer use (Cua Driver)',
     optional: true,
-    about: 'Agents use the apps on this Mac in the background, without taking your mouse. (On a Windows PC the desktop app installs it by itself.)',
+    about: 'Only if you want it: agents use apps on this computer in the background, without taking your mouse. Off in Settings › Features › Computer use. (On a Windows PC the desktop app installs it by itself.)',
     only: 'mac',
     manual: { label: 'Show steps', steps: ['Cua Driver comes with Taskdesk\'s install. If it is missing, run ./scripts/install.sh again.', 'In a terminal: cua-driver permissions grant. It walks you through Accessibility and Screen Recording for Cua Driver in System Settings › Privacy & Security.', 'Then: taskdesk add cua-driver.'] },
     agent: {
-      how: 'Cua Driver is installed by Taskdesk\'s install.sh (CuaDriver.app in /Applications). If `cua-driver` is missing, run install.sh again, or the official installer (`/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)" -- --no-connect --no-test`). Add its connector (`taskdesk add cua-driver`). Read the two permissions with `cua-driver permissions status --json`; when one is off, run `cua-driver permissions grant` (opens a guide window).',
+      how: 'Ask first, in one card, whether agents should use apps on this computer at all (for apps without a website; most tasks need none). A no: turn computer use off (`POST /api/settings` with `{features: {computerUse: false}}`), decline this item and ask for no permission. A yes: before each macOS prompt, say in one sentence what it is for (Accessibility: Cua Driver presses buttons and types; Screen Recording: it sees the app). Cua Driver is installed by Taskdesk\'s install.sh (CuaDriver.app in /Applications). If `cua-driver` is missing, run install.sh again, or the official installer (`/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)" -- --no-connect --no-test`). Add its connector (`taskdesk add cua-driver`). Read the two permissions with `cua-driver permissions status --json`; when one is off, run `cua-driver permissions grant` (opens a guide window).',
       you: 'Switch on Accessibility and Screen Recording for Cua Driver once in System Settings',
       check: '`GET /api/mac-permissions`: accessibility and screenRecording are true; `GET /api/setup-items`: cua done',
     },

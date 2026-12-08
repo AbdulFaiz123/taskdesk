@@ -40,7 +40,8 @@ import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
 import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
-import { CUA_CONNECTORS } from './computercua.ts';
+import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES } from './computercua.ts';
+import { computerUseOn } from '../web/features.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import { browserExpected, browserFor, browserReady, macOnline, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
@@ -1531,6 +1532,14 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
     if (mcp.servers) Object.assign(mcp.servers, mac);
     if (dropped.length && !task.sessionId) addEvent(task.id, { kind: 'status', text: `Private session: without the server's connectors (${dropped.join(', ')})` });
   }
+  // Computer use turned off (Settings › Features, the first-start question): no Cua Driver, so nothing asks the computer
+  // for its permissions (CUA_OFF_TOOLS also keeps a session that reads its own connector list away from it).
+  if (!computerUseOn(getSettings(owner?.id ?? null).features)) {
+    for (const name of CUA_SERVER_NAMES) {
+      delete servers[name];
+      if (mcp.servers) delete mcp.servers[name];
+    }
+  }
   updateTask(task.id, { mcp: { rule: mcp.rule, limited: !!mcp.servers, servers: mcp.servers ? Object.keys(mcp.servers).map((name) => ({ name, status: 'pending' })) : [] } });
   return { servers, mcp, personMcp, only, priv };
 }
@@ -1647,7 +1656,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       ...(remote || onMac ? { mcpServersDelivery: 'argv' as const } : {}),
       // On the Mac its own MCP servers (~/.claude.json, the project's) come in too.
       strictMcpConfig: incog ? true : onMac ? false : only ? true : personMcp ? personMcp.strict : true,
-      disallowedTools: ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup'],
+      disallowedTools: ['AskUserQuestion', 'EnterPlanMode', 'ExitPlanMode', 'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', ...(computerUseOn(getSettings(owner?.id ?? null).features) ? [] : CUA_OFF_TOOLS)],
       // Claude in Chrome needs the extension next to Claude Code; on another place chrome-devtools (from this Mac) drives the browser.
       // Server mode has no Chrome next to it: no --chrome (agents use headless Playwright there).
       extraArgs: !onMac && (remote || !caps.chromeLocal) ? { 'replay-user-messages': null } : { chrome: null, 'replay-user-messages': null },

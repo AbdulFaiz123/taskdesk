@@ -560,6 +560,7 @@ export function App() {
     inbox: !!inbox && (inbox.threads.length > 0 || inbox.sources.length > 0),
     assistant: !!wa?.linked || [tg, sl, dc, em].some((c) => c?.linked) || tasksAll.some((t) => t.channel === "whatsapp"),
     passwords: pwCount > 0,
+    computerUse: true, // on until the person says no (computerUseOn)
   };
   const featOn = (f: Feature) => featureOn(f, featureSet, featureUse);
   const inboxOn = featOn("inbox");
@@ -4568,7 +4569,7 @@ export function App() {
                 <SetSwitch
                   key={f.id}
                   label={f.label}
-                  tip={`${f.about}. ${typeof featureSet[f.id] === "boolean" ? "Set by you" : featureUse[f.id] ? (f.id === "developer" ? "On by itself: a task ran in a git folder" : "On by itself: in use") : f.id === "developer" ? "Off until a task runs in a git folder" : "Off until you use it"}`}
+                  tip={`${f.about}. ${typeof featureSet[f.id] === "boolean" ? "Set by you" : featureUse[f.id] ? (f.id === "developer" ? "On by itself: a task ran in a git folder" : f.id === "computerUse" ? "On until you turn it off" : "On by itself: in use") : f.id === "developer" ? "Off until a task runs in a git folder" : "Off until you use it"}`}
                   on={featOn(f.id)}
                   onChange={(on) => setFeature(f.id, on)}
                 />

@@ -35,6 +35,7 @@ import type { RelayRequest } from './passkey.ts';
 import { type GuardScope, scopeOf } from './macguardsig.ts';
 import { type CuaConnector, cuaConnector, spawnAllowed } from './computercua.ts';
 import { getSettings, saveSettings, userName } from './settings.ts';
+import { computerUseOn } from '../web/features.ts';
 import { accountsForMac, loginForMac, macAccountReport } from './accounts.ts';
 
 const FILE = path.join(DATA_DIR, 'mac.json');
@@ -1501,6 +1502,7 @@ export function computerCua(person: string | null): CuaConnector | null {
     online,
     caps: online ? c!.info.caps : [],
     auto: macAuto(person).on,
+    allowed: computerUseOn(getSettings(person).features),
   });
 }
 /** Ready, and it runs processes for the server (a Mac, a Linux desktop; a Windows PC runs commands only). */

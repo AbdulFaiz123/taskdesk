@@ -332,6 +332,11 @@ ipcMain.handle('permissions:ask', async (e, kind) => {
   const url = perms.paneUrl(String(kind));
   if (process.platform !== 'darwin' || !url) return false;
   if (kind === 'accessibility') systemPreferences.isTrustedAccessibilityClient(true); // macOS' own prompt, once
+  if (kind === 'inputMonitoring' && dict) {
+    dict.askListen(); // macOS' own prompt through the fn helper, once (it never asks by itself)
+    await new Promise((r) => setTimeout(r, 1500));
+    if (dict.status().helper === 'ready') return true;
+  }
   if (kind === 'microphone' && systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') {
     if (await systemPreferences.askForMediaAccess('microphone')) return true;
   }

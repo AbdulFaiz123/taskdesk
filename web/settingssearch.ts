@@ -61,6 +61,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "features", label: "Inbox", group: "Features", words: "mail triage chats drafts" },
   { section: "features", label: "Personal assistant", group: "Features", words: "whatsapp telegram slack discord email messenger chat" },
   { section: "features", label: "Passwords", group: "Features", words: "vaults logins passkeys password manager autofill", only: ["server"] },
+  { section: "features", label: "Computer use", group: "Features", words: "cua driver apps mac computer click type accessibility screen recording permissions" },
   { section: "care", label: "Server updates", words: "update upgrade server deploy", only: ["server"] },
   { section: "care", label: "This server", group: "Server updates", words: "commit version server", only: ["server"] },
   { section: "care", label: "Update now", group: "Server updates", words: "upgrade deploy install", only: ["server"] },
