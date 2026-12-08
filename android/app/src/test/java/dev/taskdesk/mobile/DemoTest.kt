@@ -19,12 +19,15 @@ class DemoTest {
 
     @Test fun samplesDecodeLikeTheServersJson() {
         val list = tasks()
-        assertEquals(13, list.size)
+        assertEquals(14, list.size)
         // A task that waits for room (Start now) and a reply with a quote (web/quote.ts).
         assertEquals("the server is busy and your computer is offline", list.first { it.id == "t10" }.placeWait?.reason)
         assertEquals("No, admin keys stay unlimited.", Quotes.split(events("t5").last().text.orEmpty()).second)
         // The sign-in card opens the demo's server browser on its page.
         assertEquals(DemoLive.SIGN_IN, events("t9").first { it.kind == "ask" }.browser)
+        // The bank's ID page: a step only a person can do, in the same live view.
+        assertEquals(DemoLive.IDENTITY, events("t13").first { it.kind == "ask" }.browser)
+        assertEquals("identity", DemoLive.page(DemoLive.IDENTITY).picture)
         assertTrue(Demo.handle("/api/browser", "GET", null).contains("\"enabled\":true"))
         assertEquals("ask", list.first { it.id == "t1" }.pending)
         assertTrue(events("t1").any { it.kind == "ask" })

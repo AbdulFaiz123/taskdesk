@@ -1,7 +1,7 @@
 package dev.taskdesk.mobile
 
 /**
- * The demo's server browser (Demo.kt): two sample tabs with pictures from the app's assets (`demo/live-*.jpg`), so the
+ * The demo's server browser (Demo.kt): two sample tabs (and the bank's ID page, opened from its card) with pictures from the app's assets (`demo/live-*.jpg`), so the
  * live view can be tried and reviewed without a Taskdesk. Tabs, the address bar, Back and Reload answer as on a real
  * one; taps on the sign-in page's fields bring up the keyboard. Nothing leaves the phone.
  */
@@ -70,6 +70,7 @@ class DemoLive(startUrl: String?, private val emit: (LiveMsg) -> Unit, private v
     companion object {
         const val SIGN_IN = "https://stats.example.com"
         const val DOCS = "https://docs.example.com/guides/getting-started"
+        const val IDENTITY = "https://bank.example"
         /** The pictures are 412 × 700 CSS pixels (made at 2× from the pages in android/demo-live). */
         const val W = 412.0
         const val H = 700.0
@@ -77,6 +78,7 @@ class DemoLive(startUrl: String?, private val emit: (LiveMsg) -> Unit, private v
         fun page(url: String): Page = when {
             url.contains("stats.example.com") -> Page(url, "Sign in · Analytics", "signin")
             url.contains("docs.example.com") -> Page(url, "Getting started · Docs", "docs")
+            url.contains("bank.example") -> Page(url, "Verify your ID · Northbank", "identity")
             url.isBlank() || url == "about:blank" -> Page("about:blank", "New tab", "blank")
             else -> Page(if (url.contains("://")) url else "https://$url", url.substringAfter("://").substringBefore('/'), "blank")
         }

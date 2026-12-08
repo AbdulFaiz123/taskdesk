@@ -43,10 +43,10 @@ object Demo {
         val events = mutableMapOf<String, MutableList<Obj>>()
         val todos = mutableListOf<Obj>()
         val issues = mutableListOf<Obj>()
-        val issueGroups = listOf<Obj>(mutableMapOf("id" to "ig1", "name" to "Web app", "color" to "#2b6cb0", "key" to "WEB"), mutableMapOf("id" to "ig2", "name" to "API", "color" to "#9f7aea", "key" to "API"))
+        val issueGroups = listOf<Obj>(mutableMapOf("id" to "ig1", "name" to "Company", "color" to "#2b6cb0", "key" to "CO"), mutableMapOf("id" to "ig2", "name" to "API", "color" to "#9f7aea", "key" to "API"))
         val issueLabels = listOf<Obj>(mutableMapOf("name" to "bug", "color" to "#e5484d"), mutableMapOf("name" to "ui", "color" to "#8b5cf6"),
-            mutableMapOf("name" to "docs", "color" to "#10b981"), mutableMapOf("name" to "infra", "color" to "#f59e0b"))
-        val issueSeq = mutableMapOf("WEB" to 9, "API" to 10, "I" to 0)
+            mutableMapOf("name" to "in person", "color" to "#10b981"), mutableMapOf("name" to "post", "color" to "#f59e0b"), mutableMapOf("name" to "infra", "color" to "#0ea5e9"))
+        val issueSeq = mutableMapOf("CO" to 14, "API" to 13, "I" to 0)
         val groups = mutableListOf<Obj>(mutableMapOf("id" to "g1", "name" to "Home", "color" to "#2f855a"), mutableMapOf("id" to "g2", "name" to "Work", "color" to "#2b6cb0"))
         val me: Obj = mutableMapOf("person" to "demo", "name" to "Alice", "multiplayer" to false, "workingChip" to false, "voice" to false, "incognito" to true)
         /** The demo Bot's settings (GET /api/bots reads them; the Bot sheet changes them). */
@@ -68,7 +68,8 @@ object Demo {
                 tasks.add(mutableMapOf("id" to id, "title" to title, "cwd" to S + dir, "status" to "input", "busy" to false, "pending" to null, "updatedAt" to now - ago, *extra))
             task("t1", "Upgrade to Postgres 17", "api", 2 * 60_000L, "preview" to "Where should the new database run?", "pending" to "ask", "asking" to true)
             task("t9", "Weekly signups report", "docs", 5 * 60_000L, "preview" to "Sign in to Analytics in the server browser.", "pending" to "ask", "asking" to true)
-            task("t2", "Move billing to Stripe", "web-app", 9 * 60_000L, "preview" to "Checkout runs on Stripe now. 14 tests pass.", "pending" to "done")
+            task("t2", "Register for VAT", "admin", 9 * 60_000L, "preview" to "Filed. The VAT ID comes by letter.", "pending" to "done")
+            task("t13", "Open the business bank account", "admin", 3 * 60_000L, "preview" to "The bank wants a photo of your ID.", "pending" to "ask", "asking" to true)
             task("t3", "Translate the pricing page", "docs", 21 * 60_000L, "preview" to "Which languages first?", "pending" to "ask", "asking" to true)
             task("t12", "Renew the domain", "infra", 15 * 60_000L, "preview" to "Pay the registrar once you approve.", "pending" to "ask", "asking" to true)
             task("t4", "Fix the flaky login test", "web-app", 30_000L, "status" to "working", "busy" to true, "now" to mutableMapOf("text" to "Running the login suite", "step" to 3, "of" to 5))
@@ -86,10 +87,10 @@ object Demo {
                 said("a2", "The upgrade runs cleanly on a copy of production. All 312 migrations pass and the slow report query is 4x faster.\n\nOne decision is left before I switch over."),
                 mutableMapOf(
                     "id" to "a3", "at" to 5, "kind" to "ask", "question" to "Where should the new database run?",
-                    "context" to "Most of your customers are in Europe. Both regions cost the same.",
+                    "context" to "Most of your customers are in the US. Both regions cost the same.",
                     "options" to listOf(
-                        option("EU · Frankfurt (Recommended)", "reply" to "EU", "description" to "Lowest latency for most customers"),
-                        option("US · Virginia", "reply" to "US", "description" to "Next to the analytics jobs"),
+                        option("US · Virginia (Recommended)", "reply" to "US", "description" to "Closest to most customers"),
+                        option("EU · Frankfurt", "reply" to "EU", "description" to "Next to the analytics jobs"),
                         option("Ask me tomorrow", "kind" to "remind", "at" to "tomorrow 9:00"),
                     ),
                     "links" to listOf<Any>(), "commands" to listOf<Any>(),
@@ -106,16 +107,26 @@ object Demo {
                 ),
             )
             events["t2"] = mutableListOf(
-                user("c1", "Move billing to Stripe Checkout."),
+                user("c1", "Register the company for VAT."),
                 mutableMapOf(
                     "id" to "c3", "at" to 4, "kind" to "done",
-                    "summary" to "**Checkout runs on Stripe now.** 14 tests pass, and the old billing page redirects to Checkout.",
-                    "links" to listOf<Any>(), "todos" to mutableListOf<Obj>(mutableMapOf("text" to "Turn on live mode in Stripe")),
+                    "summary" to "**Filed with the tax office.** The VAT ID comes by letter in about two weeks.",
+                    "links" to listOf<Any>(), "todos" to mutableListOf<Obj>(mutableMapOf("text" to "Wait for the tax office's letter")),
                     "nextSteps" to listOf(
-                        option("Open a pull request", "kind" to "here", "description" to "With the test run and a short migration note"),
-                        option("Remove the old billing code", "kind" to "here"),
-                        option("Check the first payments", "kind" to "remind", "at" to "+1w"),
+                        option("Add the VAT ID to invoices", "kind" to "here", "description" to "As soon as the letter is here"),
+                        option("Draft the first VAT return", "kind" to "here"),
+                        option("Check for the letter", "kind" to "remind", "at" to "+2w"),
                     ),
+                ),
+            )
+            events["t13"] = mutableListOf(
+                user("m1", "Open a business account at Northbank for the company."),
+                said("m2", "The forms are filled in and the company papers are uploaded. The last step is a photo of your ID card, front and back."),
+                mutableMapOf(
+                    "id" to "m3", "at" to 4, "kind" to "ask", "question" to "Upload a photo of your ID at Northbank?",
+                    "context" to "The bank's page is open. Tap Upload and pick the photos from your phone; I'll send the application after.",
+                    "options" to listOf(option("Uploaded", "reply" to "Uploaded, go on"), option("Do it tomorrow", "kind" to "remind", "at" to "tomorrow 9:00")),
+                    "browser" to DemoLive.IDENTITY, "links" to listOf<Any>(), "commands" to listOf<Any>(),
                 ),
             )
             events["t12"] = mutableListOf(
@@ -152,43 +163,43 @@ object Demo {
             events["t7"] = mutableListOf(said("g1", "Staging keys rotated. Production next week."))
             events["t8"] = mutableListOf(said("h1", "Five emails drafted, waiting for a read."))
             val day = java.time.LocalDate.now()
-            todos.add(mutableMapOf("id" to "o1", "text" to "Send the invoice to Acme", "at" to now - 9000, "group" to "g2", "due" to day.toString() + "T17:00", "remind" to listOf(60)))
+            todos.add(mutableMapOf("id" to "o1", "text" to "Post the signed contract to Acme", "at" to now - 9000, "group" to "g2", "due" to day.toString() + "T17:00", "remind" to listOf(60)))
             todos.add(mutableMapOf("id" to "o2", "text" to "Sign the lease", "at" to now - 8000, "group" to "g1", "due" to day.plusDays(1).toString() + "T10:00", "remind" to listOf(1440, 60)))
-            todos.add(mutableMapOf("id" to "o3", "text" to "Review the Q1 plan", "at" to now - 7000, "group" to "g2", "due" to day.plusDays(2).toString()))
-            todos.add(mutableMapOf("id" to "o7", "text" to "Order new business cards", "at" to now - 6000, "group" to "g2"))
-            todos.add(mutableMapOf("id" to "o5", "text" to "Call the bank", "at" to now - 5000))
-            todos.add(mutableMapOf("id" to "o6", "text" to "Book flights", "at" to now - 4000, "notes" to "Lisbon in March"))
+            todos.add(mutableMapOf("id" to "o3", "text" to "Meet the tax advisor", "at" to now - 7000, "group" to "g2", "due" to day.plusDays(2).toString()))
+            todos.add(mutableMapOf("id" to "o7", "text" to "Get new passport photos taken", "at" to now - 6000, "group" to "g2"))
+            todos.add(mutableMapOf("id" to "o5", "text" to "Pick up the parcel at the post office", "at" to now - 5000))
+            todos.add(mutableMapOf("id" to "o6", "text" to "Water the neighbours' plants", "at" to now - 4000, "notes" to "Until Sunday"))
             for (id in listOf("t4", "t5")) workUntil[id] = now + 20_000
-            (tasks.first { it["id"] == "t2" })["previews"] = listOf(
-                mutableMapOf("url" to "/preview/demo/checkout.html", "label" to "Checkout page", "at" to now - 4 * 60_000),
-                mutableMapOf("url" to "http://localhost:5173/billing", "label" to "Billing dev server", "at" to now - 50 * 60_000),
+            (tasks.first { it["id"] == "t3" })["previews"] = listOf(
+                mutableMapOf("url" to "/preview/demo/checkout.html", "label" to "Pricing page", "at" to now - 4 * 60_000),
+                mutableMapOf("url" to "http://localhost:5173/pricing", "label" to "Pricing dev server", "at" to now - 50 * 60_000),
             )
             // The Issues tab: a small product's tracker, with agents on some issues (their tasks above).
             val today = java.time.LocalDate.now()
             var order = 0
             fun issue(key: String, text: String, status: String, priority: Int, assignee: String?, labels: List<String>, ago: Long, vararg extra: Pair<String, Any?>) =
                 issues.add(mutableMapOf("id" to "i-$key", "key" to key, "text" to text, "status" to status, "priority" to priority, "assignee" to assignee,
-                    "labels" to labels, "group" to if (key.startsWith("WEB")) "ig1" else "ig2", "creator" to "me", "order" to (order++).toDouble(),
+                    "labels" to labels, "group" to if (key.startsWith("CO")) "ig1" else "ig2", "creator" to "me", "order" to (order++).toDouble(),
                     "at" to now - ago, "updatedAt" to now - ago, "done" to (status == "done"), *extra))
-            issue("WEB-9", "Checkout shows the wrong currency for EU customers", "todo", 1, "me", listOf("bug"), 3_600_000L, "due" to today.toString(), "remind" to listOf(60))
-            issue("WEB-7", "Translate the pricing page", "todo", 4, "me", listOf("docs"), 26 * 3_600_000L, "due" to today.plusDays(3).toString(), "notes" to "German and French first.")
-            issue("WEB-10", "Approve the new pricing copy", "todo", 2, "me", listOf("docs"), 5 * 3_600_000L, "due" to today.plusDays(1).toString())
-            issue("API-11", "Renew the API certificate", "todo", 2, "me", listOf("infra"), 8 * 3_600_000L, "due" to today.plusDays(2).toString(), "remind" to listOf(60))
-            issue("WEB-11", "Answer the accessibility audit", "progress", 3, "me", emptyList(), 20 * 3_600_000L)
-            issue("API-12", "Decide on the EU data region", "todo", 3, "me", listOf("infra"), 30 * 3_600_000L)
-            issue("WEB-12", "Test the new checkout on a phone", "todo", 4, "me", listOf("ui"), 2 * 86_400_000L)
+            issue("CO-9", "Wait for the VAT ID letter from the tax office", "todo", 1, "me", listOf("post"), 3_600_000L, "due" to today.toString(), "remind" to listOf(60))
+            issue("CO-7", "Pick up the new SIM cards at the shop", "todo", 4, "me", listOf("in person"), 26 * 3_600_000L, "due" to today.plusDays(3).toString(), "notes" to "Bring your ID.")
+            issue("CO-10", "Sign the office lease at the landlord's", "todo", 2, "me", listOf("in person"), 5 * 3_600_000L, "due" to today.plusDays(1).toString())
+            issue("CO-11", "Show your passport at the bank branch", "todo", 2, "me", listOf("in person"), 8 * 3_600_000L, "due" to today.plusDays(2).toString(), "remind" to listOf(60))
+            issue("CO-12", "Meet the tax advisor", "progress", 3, "me", emptyList(), 20 * 3_600_000L)
+            issue("CO-13", "Post the signed contract to Acme", "todo", 3, "me", listOf("post"), 30 * 3_600_000L)
+            issue("CO-14", "Collect the registered letter at the post office", "todo", 4, "me", listOf("post"), 2 * 86_400_000L)
             issue("API-10", "Upgrade to Postgres 17", "review", 2, "agent", listOf("infra"), 2 * 3_600_000L, "agentTask" to "t1")
-            issue("WEB-8", "Fix the flaky login test", "progress", 2, "agent", listOf("bug"), 40 * 60_000L, "agentTask" to "t4")
+            issue("API-12", "Fix the flaky login test", "progress", 2, "agent", listOf("bug"), 40 * 60_000L, "agentTask" to "t4")
             issue("API-9", "Rate limit the public API", "progress", 3, "agent", emptyList(), 50 * 60_000L, "agentTask" to "t5")
-            issue("WEB-6", "Dark mode for the settings page", "backlog", 3, null, listOf("ui"), 3 * 86_400_000L)
+            issue("API-11", "Dark mode for the settings page", "backlog", 3, null, listOf("ui"), 3 * 86_400_000L)
             issue("API-8", "Retry webhooks with backoff", "backlog", 0, null, emptyList(), 5 * 86_400_000L)
             issue("API-7", "Export invoices as CSV", "backlog", 4, null, emptyList(), 6 * 86_400_000L)
-            issue("WEB-5", "Move billing to Stripe Checkout", "done", 2, "agent", emptyList(), 86_400_000L, "agentTask" to "t2", "doneAt" to now - 3_600_000L)
+            issue("CO-8", "Register the company for VAT", "done", 2, "agent", emptyList(), 86_400_000L, "agentTask" to "t2", "doneAt" to now - 3_600_000L)
             issue("API-6", "Rotate the staging keys", "done", 3, "me", listOf("infra"), 3 * 86_400_000L, "doneAt" to now - 2 * 86_400_000L)
-            issue("WEB-4", "New landing page copy", "done", 0, "me", listOf("docs"), 40 * 86_400_000L, "doneAt" to now - 30 * 86_400_000L)
+            issue("CO-4", "Sign the bank's account forms", "done", 0, "me", listOf("in person"), 40 * 86_400_000L, "doneAt" to now - 30 * 86_400_000L)
             issue("API-5", "Drop the v1 endpoints", "canceled", 4, null, emptyList(), 30 * 86_400_000L, "doneAt" to now - 20 * 86_400_000L)
-            (tasks.first { it["id"] == "t2" })["openTodos"] = listOf(mutableMapOf("i" to 0, "text" to "Turn on live mode in Stripe"))
-            (tasks.first { it["id"] == "t2" })["doneTodos"] = listOf(mutableMapOf("i" to 1, "text" to "Add the Stripe keys to staging", "at" to now - 600_000))
+            (tasks.first { it["id"] == "t2" })["openTodos"] = listOf(mutableMapOf("i" to 0, "text" to "Wait for the tax office's letter"))
+            (tasks.first { it["id"] == "t2" })["doneTodos"] = listOf(mutableMapOf("i" to 1, "text" to "Sign the VAT form", "at" to now - 600_000))
             todos.add(mutableMapOf("id" to "o4", "text" to "Renew the passport", "at" to now - 9000, "group" to "g1", "done" to true, "doneAt" to now - 86_400_000))
             // A Bot with two routines and a work list (the Bot sheet).
             task("b1", "🔭 Scout", "docs", 40 * 60_000L, "preview" to "Two new threads worth a reply.", "bot" to mutableMapOf("name" to "Scout"),
@@ -258,7 +269,7 @@ object Demo {
                 url == "/api/logins/summary" -> encode(mapOf("broken" to if (s.stripeKeyOk) 0 else 1))
                 url == "/api/providers" -> encode(mapOf("providers" to listOf(mapOf("id" to "claude", "kind" to "claude", "name" to "Claude", "ready" to true, "status" to "ok"))))
                 url == "/api/usage" -> usage(now)
-                url == "/api/folders" -> encode(listOf("api", "web-app", "infra", "docs").mapIndexed { i, d -> mapOf("path" to S + d, "recent" to (i < 2)) })
+                url == "/api/folders" -> encode(listOf("api", "web-app", "admin", "infra", "docs").mapIndexed { i, d -> mapOf("path" to S + d, "recent" to (i < 2)) })
                 url == "/api/places" -> encode(listOf(mapOf("id" to "auto", "name" to "Auto", "default" to true), mapOf("id" to "mac", "name" to "This server", "default" to false, "tasks" to 3, "status" to mapOf("ok" to true, "memAvailableMb" to 41000, "memTotalMb" to 64000)), mapOf("id" to "laptop", "name" to "Your computer", "default" to false, "tasks" to 0, "status" to mapOf("ok" to true, "memAvailableMb" to 9000, "memTotalMb" to 16000))))
                 url == "/api/mesh" -> encode(mapOf("on" to true, "devices" to listOf(mapOf("id" to "1", "name" to "work-laptop", "ip" to "100.64.0.2", "online" to true), mapOf("id" to "2", "name" to "phone", "ip" to "100.64.0.3", "online" to false, "lastSeen" to "2026-12-01T09:00:00Z"))))
                 p.size == 4 && p[1] == "tasks" && p[3] == "events" -> { if (p[2] == "t12") askToPay(s, now); encode(s.events[p[2]] ?: emptyList<Any>()) }

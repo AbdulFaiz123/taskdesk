@@ -154,7 +154,7 @@ cat > "$DATA/events/demo-dock.jsonl" <<JSON
 {"id":"k2","at":$((NOW - 100000)),"kind":"tool","name":"Bash","summary":"Created the team"}
 {"id":"k3","at":$((NOW - 90000)),"kind":"tool","name":"Bash","summary":"Created the default inbox"}
 {"id":"k4","at":$((NOW - 80000)),"kind":"assistant","text":"I created the team and the default inbox. One thing only you can decide:"}
-{"id":"k5","at":$((NOW - 70000)),"kind":"ask","question":"Should the workspace use the EU region?","context":"EU keeps the data in Frankfurt; US is 20 % cheaper. Moving later takes a maintenance window of about an hour.","options":[{"label":"EU","reply":"Use the EU region"},{"label":"US","reply":"Use the US region"},{"label":"Tomorrow 9:00","kind":"remind","at":"+18h","reply":"Ask me about the region again."}],"links":[],"commands":[{"label":"Check the regions","command":"fly regions list"}]}
+{"id":"k5","at":$((NOW - 70000)),"kind":"ask","question":"Should the workspace use the US region?","context":"Most customers are in the US, and Virginia is closest to them. Moving later takes a maintenance window of about an hour.","options":[{"label":"EU","reply":"Use the EU region"},{"label":"US","reply":"Use the US region"},{"label":"Tomorrow 9:00","kind":"remind","at":"+18h","reply":"Ask me about the region again."}],"links":[],"commands":[{"label":"Check the regions","command":"fly regions list"}]}
 JSON
 cat > "$DATA/events/demo-name.jsonl" <<JSON
 {"id":"n1","at":$((NOW - 120000)),"kind":"user","by":"person","text":"Set up the new workspace for the support team."}

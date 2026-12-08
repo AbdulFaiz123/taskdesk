@@ -19,8 +19,8 @@ enum Demo {
         var events: [String: [Obj]] = [:]
         var todos: [Obj] = []
         var issues: [Obj] = []
-        let issueGroups: [Obj] = [["id": "ig1", "name": "Web app", "color": "#2b6cb0", "key": "WA", "shared": true], ["id": "ig2", "name": "Infra", "color": "#c05621", "key": "INF", "shared": true]]
-        let issueLabels: [Obj] = [["name": "bug", "color": "#e53e3e"], ["name": "ui", "color": "#2b6cb0"], ["name": "ios", "color": "#d69e2e"]]
+        let issueGroups: [Obj] = [["id": "ig1", "name": "Web app", "color": "#2b6cb0", "key": "WA", "shared": true], ["id": "ig2", "name": "Infra", "color": "#c05621", "key": "INF", "shared": true], ["id": "ig3", "name": "Company", "color": "#2f855a", "key": "CO", "shared": true]]
+        let issueLabels: [Obj] = [["name": "bug", "color": "#e53e3e"], ["name": "ui", "color": "#2b6cb0"], ["name": "ios", "color": "#d69e2e"], ["name": "in person", "color": "#10b981"], ["name": "post", "color": "#f59e0b"]]
         let groups: [Obj] = [["id": "g1", "name": "Home", "color": "#2f855a"], ["id": "g2", "name": "Work", "color": "#2b6cb0"]]
         var me: Obj = ["person": "demo", "name": "Alice", "multiplayer": false, "workingChip": false, "voice": false,
                        "caps": ["vault": false, "logins": false, "bots": false]]
@@ -38,8 +38,8 @@ enum Demo {
                 tasks.append(t)
             }
             task("t1", "Upgrade to Postgres 17", "api", 2 * 60_000, ["preview": "Where should the new database run?", "pending": "ask", "asking": true])
-            task("t2", "Move billing to Stripe Checkout", "web-app", 9 * 60_000, ["preview": "Checkout runs on Stripe now. 14 tests pass.", "pending": "done",
-                                                                                   "openTodos": [["i": 0, "text": "Turn on live mode in Stripe"]]])
+            task("t2", "Register for VAT", "admin", 9 * 60_000, ["preview": "Filed. The VAT ID comes by letter.", "pending": "done",
+                                                                                "openTodos": [["i": 0, "text": "Wait for the tax office's letter"]]])
             task("t3", "Translate the pricing page", "docs", 21 * 60_000, ["preview": "Which languages first?", "pending": "ask", "asking": true])
             task("t4", "Fix the flaky login test", "web-app", 30_000, ["status": "working", "busy": true, "now": ["text": "Running the login suite", "step": 3, "of": 5]])
             task("t5", "Add rate limiting to the public API", "api", 70_000, ["status": "working", "busy": true, "now": ["text": "Writing the middleware"]])
@@ -53,21 +53,21 @@ enum Demo {
                 user("a1", "Upgrade the database to Postgres 17 and move it to managed hosting."),
                 said("a2", "The upgrade runs cleanly on a copy of production. All 312 migrations pass and the slow report query is 4x faster.\n\nOne decision is left before I switch over."),
                 ["id": "a3", "at": 5, "kind": "ask", "question": "Where should the new database run?",
-                 "context": "Most of your customers are in Europe. Both regions cost the same.",
-                 "options": [option("EU · Frankfurt (Recommended)", ["reply": "EU", "description": "Lowest latency for most customers"]),
-                             option("US · Virginia", ["reply": "US", "description": "Next to the analytics jobs"]),
+                 "context": "Most of your customers are in the US. Both regions cost the same.",
+                 "options": [option("US · Virginia (Recommended)", ["reply": "US", "description": "Closest to most customers"]),
+                             option("EU · Frankfurt", ["reply": "EU", "description": "Next to the analytics jobs"]),
                              option("Ask me tomorrow", ["kind": "remind", "at": "tomorrow 9:00"])],
                  "links": [Any](), "commands": [Any]()],
             ]
             events["t2"] = [
-                user("c1", "Move billing to Stripe Checkout and remove the old card form."),
-                said("c2", "Checkout, the customer portal and the webhooks are wired up. I ran the full payment flow against Stripe test mode."),
+                user("c1", "Register the company for VAT."),
+                said("c2", "The registration form is filled in with the company's details and filed online. The tax office confirmed the receipt."),
                 ["id": "c3", "at": 4, "kind": "done",
-                 "summary": "**Checkout runs on Stripe now.** 14 tests pass, and the old billing page redirects to Checkout.",
-                 "links": [Any](), "todos": [["text": "Turn on live mode in Stripe"]],
-                 "nextSteps": [option("Open a pull request", ["kind": "here", "description": "With the test run and a short migration note"]),
-                               option("Remove the old billing code", ["kind": "here"]),
-                               option("Check the first payments", ["kind": "remind", "at": "+1w"])]],
+                 "summary": "**Filed with the tax office.** The VAT ID comes by letter in about two weeks.",
+                 "links": [Any](), "todos": [["text": "Wait for the tax office's letter"]],
+                 "nextSteps": [option("Add the VAT ID to invoices", ["kind": "here", "description": "As soon as the letter is here"]),
+                               option("Draft the first VAT return", ["kind": "here"]),
+                               option("Check for the letter", ["kind": "remind", "at": "+2w"])]],
             ]
             events["t3"] = [
                 user("b1", "Translate the pricing page"),
@@ -99,8 +99,8 @@ enum Demo {
             events["t7"] = [said("g1", "Staging keys rotated. Production next week.")]
             events["t8"] = [said("h1", "Five emails drafted, waiting for a read.")]
             todos = [["id": "o1", "text": "Sign the lease", "at": now - 5000, "group": "g1"],
-                     ["id": "o2", "text": "Call the bank", "at": now - 4000],
-                     ["id": "o3", "text": "Book flights", "at": now - 3000, "notes": "Lisbon in March"]]
+                     ["id": "o2", "text": "Pick up the parcel at the post office", "at": now - 4000],
+                     ["id": "o3", "text": "Water the neighbours' plants", "at": now - 3000, "notes": "Until Sunday"]]
             func issue(_ id: String, _ key: String, _ text: String, _ status: String, _ priority: Int, _ group: String, _ assignee: Any, _ labels: [String], _ ago: Double, _ extra: Obj = [:]) {
                 var i: Obj = ["id": id, "key": key, "text": text, "status": status, "priority": priority, "group": group, "assignee": assignee, "labels": labels, "creator": "demo", "at": now - ago, "updatedAt": now - ago, "order": -ago]
                 i.merge(extra) { _, x in x }
@@ -108,13 +108,13 @@ enum Demo {
             }
             issue("i1", "WA-12", "The login test fails about once in ten runs", "progress", 1, "ig1", "agent", ["bug"], 9000, ["agentTask": "t4"])
             issue("i2", "INF-4", "Rate limiting for the public API", "progress", 2, "ig2", "agent", [], 8000, ["agentTask": "t5"])
-            issue("i3", "WA-11", "Dark mode for the settings page", "review", 3, "ig1", "demo", ["ui"], 7000)
-            issue("i4", "WA-10", "Translate the pricing page", "todo", 2, "ig1", "demo", ["ui"], 6000, ["due": TodoRules.dayString(Date(timeIntervalSince1970: (now + 86_400_000) / 1000))])
-            issue("i5", "INF-3", "Move backups to the new bucket", "todo", 4, "ig2", "demo", [], 5000)
+            issue("i3", "WA-11", "Dark mode for the settings page", "backlog", 3, "ig1", NSNull(), ["ui"], 7000)
+            issue("i4", "CO-3", "Show your passport at the bank branch", "todo", 2, "ig3", "demo", ["in person"], 6000, ["due": TodoRules.dayString(Date(timeIntervalSince1970: (now + 86_400_000) / 1000))])
+            issue("i5", "CO-4", "Wait for the VAT ID letter from the tax office", "todo", 4, "ig3", "demo", ["post"], 5000)
             issue("i6", "WA-9", "Share button on the phone app", "backlog", 0, "ig1", NSNull(), ["ios"], 4000)
             issue("i8", "INF-5", "Upgrade to Postgres 17", "progress", 2, "ig2", "agent", [], 8500, ["agentTask": "t1"])
             issue("i7", "INF-2", "Rotate the staging keys", "done", 3, "ig2", "agent", [], 3000, ["doneAt": now - 3000])
-            issue("i9", "WA-7", "Fix the broken footer links", "done", 4, "ig1", "demo", [], 20 * 86_400_000, ["doneAt": now - 20 * 86_400_000])
+            issue("i9", "CO-2", "Sign the bank's account forms", "done", 4, "ig3", "demo", ["in person"], 20 * 86_400_000, ["doneAt": now - 20 * 86_400_000])
             for id in ["t4", "t5"] { workUntil[id] = now + 20_000 }
         }
 
@@ -154,7 +154,7 @@ enum Demo {
                                                   "usage": ["fiveHour": ["pct": 42, "resetsAt": now + 2 * 3_600_000], "sevenDay": ["pct": 71, "resetsAt": now + 3 * 86_400_000]]]])
             case "/api/providers": return encode(["providers": [["id": "claude", "kind": "claude", "name": "Claude", "ready": true, "status": "ok"]]])
             case "/api/usage": return usage(now)
-            case "/api/folders": return encode(["api", "web-app", "infra", "docs"].enumerated().map { ["path": dir + $1, "recent": $0 < 2] })
+            case "/api/folders": return encode(["api", "web-app", "admin", "infra", "docs"].enumerated().map { ["path": dir + $1, "recent": $0 < 2] })
             case "/api/places": return encode([["id": "auto", "name": "Auto", "default": true], ["id": "server", "name": "This server", "default": false, "tasks": 3, "status": ["ok": true, "memAvailableMb": 41_000, "memTotalMb": 64_000]]])
             case "/api/mesh": return encode(["on": true, "devices": [["id": "1", "name": "work-laptop", "ip": "100.64.0.2", "online": true], ["id": "2", "name": "phone", "ip": "100.64.0.3", "online": false, "lastSeen": "2026-12-01T09:00:00Z"]]])
             default:
