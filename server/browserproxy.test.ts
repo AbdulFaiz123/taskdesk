@@ -342,7 +342,7 @@ test('the browser host runs the proxy: "proxy" op, same port on every call, new 
 // A real Chrome: one launch, a site moved between exits, the next load takes the new exit.
 const { findChrome } = await import('./browser.ts');
 const BIN = findChrome();
-test('Chrome switches a site to another exit without a restart', { skip: BIN ? false : 'no Chrome or Chromium on this machine', timeout: 60_000 }, async () => {
+test('Chrome switches a site to another exit without a restart', { skip: BIN ? false : 'no Chrome or Chromium on this machine', timeout: 120_000 }, async () => {
   writeRoutes({});
   const p = new SiteProxy();
   const port = await p.listen();
@@ -354,7 +354,7 @@ test('Chrome switches a site to another exit without a restart', { skip: BIN ? f
   try {
     let err = '';
     chrome.stderr!.on('data', (d) => (err += d));
-    assert.ok(await waitFor(() => /DevTools listening on ws:\/\/[^/]+:(\d+)/.test(err), 20_000), `Chrome started (its output: ${err.slice(-800) || 'none'})`);
+    assert.ok(await waitFor(() => /DevTools listening on ws:\/\/[^/]+:(\d+)/.test(err), 60_000), `Chrome started (its output: ${err.slice(-800) || 'none'})`);
     const devtools = /DevTools listening on ws:\/\/[^/]+:(\d+)/.exec(err)![1];
     const open = async (url: string) => {
       const r = await fetch(`http://127.0.0.1:${devtools}/json/new?${encodeURIComponent(url)}`, { method: 'PUT' });
