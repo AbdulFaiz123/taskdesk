@@ -9,7 +9,7 @@ import dev.taskdesk.mobile.api.TaskItem
  */
 object IssueRules {
     val STATUSES = listOf("backlog", "todo", "progress", "review", "done", "canceled")
-    private val NAMES = mapOf("backlog" to "Inbox", "todo" to "To do", "progress" to "Doing", "review" to "To check", "done" to "Done", "canceled" to "Won't do")
+    private val NAMES = mapOf("backlog" to "Todo", "todo" to "To do", "progress" to "Doing", "review" to "To check", "done" to "Done", "canceled" to "Won't do")
     val PRIORITIES = listOf("No priority", "Urgent", "High", "Medium", "Low")
     /** The list's sections by status: active work first (web/issues.ts LIST_ORDER); Done and Canceled fold below. */
     val LIST_ORDER = listOf("progress", "review", "todo", "backlog", "done", "canceled")
@@ -21,7 +21,7 @@ object IssueRules {
     fun closed(i: Issue) = i.status == "done" || i.status == "canceled"
 
     /** The board's lanes; the phone shows one at a time (segments Backlog · You · Agents · Done). */
-    enum class Lane(val label: String) { BACKLOG("Inbox"), PEOPLE("I do it"), AGENTS("Agent does it"), DONE("Done") }
+    enum class Lane(val label: String) { BACKLOG("Todo"), PEOPLE("I do it"), AGENTS("Agent does it"), DONE("Done") }
 
     /** web/issues.ts laneOf: Done (also canceled), Agents (an agent does it), Backlog (nobody does it yet), else the
      *  people's lane (a person does it). */

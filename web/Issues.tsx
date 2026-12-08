@@ -556,7 +556,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   const laneTitle: Record<LaneId, ReactNode> = {
     backlog: (
       <>
-        <StatusIcon s="backlog" /> Inbox
+        <StatusIcon s="backlog" /> Todo
       </>
     ),
     people: (
@@ -1010,8 +1010,8 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
       />
       {v.trim() ? (
         <span className="is-add-acts">
-          <button type="button" onClick={() => go("backlog")} data-tip="To the inbox · ↵">
-            Inbox <kbd>↵</kbd>
+          <button type="button" onClick={() => go("backlog")} data-tip="To Todo · ↵">
+            Todo <kbd>↵</kbd>
           </button>
           <button type="button" onClick={() => go("me")} data-tip="I do it · ⇧↵">
             I do it <kbd>⇧↵</kbd>

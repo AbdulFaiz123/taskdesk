@@ -7,7 +7,7 @@ import SwiftUI
 /// it. Same words and rules as web/issues.ts.
 enum IssueRules {
     static let statuses = ["backlog", "todo", "progress", "review", "done", "canceled"]
-    static let names = ["backlog": "Inbox", "todo": "To do", "progress": "Doing", "review": "To check", "done": "Done", "canceled": "Won't do"]
+    static let names = ["backlog": "Todo", "todo": "To do", "progress": "Doing", "review": "To check", "done": "Done", "canceled": "Won't do"]
     static let priorities = ["No priority", "Urgent", "High", "Medium", "Low"]
     /// The list's sections: active work first (web/issues.ts LIST_ORDER); Done and Canceled fold below.
     static let open = ["progress", "review", "todo", "backlog"]
@@ -30,11 +30,11 @@ enum IssueRules {
         return words.allSatisfy { hay.contains($0) }
     }
 
-    /// The board's lanes (web/issues.ts LANES): Inbox, I do it, Agent does it, Done.
+    /// The board's lanes (web/issues.ts LANES): Todo, I do it, Agent does it, Done.
     enum Lane: String, CaseIterable, Identifiable {
         case backlog, people, agents, done
         var id: String { rawValue }
-        var name: String { switch self { case .backlog: "Inbox"; case .people: "I do it"; case .agents: "Agent does it"; case .done: "Done" } }
+        var name: String { switch self { case .backlog: "Todo"; case .people: "I do it"; case .agents: "Agent does it"; case .done: "Done" } }
     }
 
     /// The board's lane of an issue (web/issues.ts laneOf): Done (also canceled), Agents (an agent does it), Backlog

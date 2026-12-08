@@ -3,7 +3,7 @@ import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
 import { KeyHint } from "./KeyHint.tsx";
 import { OFF_KEY as KEY_HINTS_OFF } from "./keyhints.ts";
-import { cloneElement, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { cloneElement, Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { runNextNow, runJobNow, toggleAllJobs, toggleJob } from "./jobs.tsx";
 import {
   api,
@@ -2007,6 +2007,36 @@ export function App() {
     () => [...byTab.workflows, ...byTab.input, ...byTab.working].filter((t, i, all) => !!t.workflow?.jobs.length && !t.bot && all.indexOf(t) === i),
     [byTab],
   );
+  // The sidebar groups its rows by the person's groups (Personal and the companies): a Bot by its company, any other
+  // task by the group of its issue; a task without either goes to Personal (else the first group).
+  const [issueGroups, setIssueGroups] = useState<{ names: string[]; byTask: Record<string, string> }>({ names: [], byTask: {} });
+  useEffect(() => {
+    const load = () =>
+      api.issues().then(
+        (d) => {
+          const name = new Map(d.groups.map((g) => [g.id, g.name]));
+          const byTask: Record<string, string> = {};
+          for (const i of d.issues) if (i.agentTask && i.group && name.get(i.group)) byTask[i.agentTask] = name.get(i.group)!;
+          setIssueGroups({ names: d.groups.map((g) => g.name), byTask });
+        },
+        () => {},
+      );
+    load();
+    const timer = setInterval(load, 60_000);
+    window.addEventListener(TODOS_EVENT, load);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener(TODOS_EVENT, load);
+    };
+  }, []);
+  const groupOfTask = useCallback(
+    (t: Task) => {
+      const names = issueGroups.names;
+      const own = t.bot?.company && names.includes(t.bot.company) ? t.bot.company : issueGroups.byTask[t.id];
+      return own ?? (names.includes("Personal") ? "Personal" : names[0] ?? "");
+    },
+    [issueGroups],
+  );
   const list = useMemo(() => {
     const base = byTab[tab];
     // A search shows only its matches: the open task does not keep a row there.
@@ -2016,6 +2046,12 @@ export function App() {
     const at = Math.min(lastIndex.current, base.length);
     return [...base.slice(0, at), task, ...base.slice(at)];
   }, [byTab, tab, task, query, leftId]);
+  const groupedList = useMemo(() => {
+    const names = issueGroups.names;
+    if (names.length < 2) return list;
+    const rank = (t: Task) => Math.max(0, names.indexOf(groupOfTask(t)));
+    return list.map((t, i) => ({ t, i })).sort((a, b) => rank(a.t) - rank(b.t) || a.i - b.i).map((x) => x.t);
+  }, [list, issueGroups, groupOfTask]);
 
   useEffect(() => {
     if (!loaded) return; // keep the saved selection until the tasks are there
@@ -4757,7 +4793,9 @@ export function App() {
               {query ? tr("No task here matches “{q}”.", { q: query.trim() }) : tr(EMPTY[tab][0])}
             </div>
           ) : (
-            list.map((t) => {
+            groupedList.map((t, idx) => {
+              const grp = issueGroups.names.length > 1 ? groupOfTask(t) : "";
+              const head = grp && (idx === 0 || groupOfTask(groupedList[idx - 1]) !== grp);
               const v = viewOf(t, now);
               const run = nextRun(t);
               const theirs = mp && !isMine(t);
@@ -4766,9 +4804,10 @@ export function App() {
               const face = t.bot?.face?.trim();
               const title = face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title;
               return (
+                <Fragment key={t.id}>
+                {head && <div className="side-group">{grp}</div>}
                 <button
                   type="button"
-                  key={t.id}
                   className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === selected && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab ? "moved" : ""}`}
                   onClick={() => {
                     setCreating(false);
@@ -4854,6 +4893,7 @@ export function App() {
                     {ago(t.status === "archived" ? archivedTime(t) : t.updatedAt)}
                   </span>
                 </button>
+                </Fragment>
               );
             })
           )}
