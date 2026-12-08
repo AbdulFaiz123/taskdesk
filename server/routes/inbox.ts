@@ -3,6 +3,7 @@
 //   GET    /api/inbox                          { sources, threads, auto } (each thread without its older messages)
 //   GET    /api/inbox/connectors               the person's Gmail and Slack connectors not added yet (one click each)
 //   POST   /api/inbox/sync                     read every channel now
+//   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (person only)
 //   POST   /api/inbox/auto                     { on?, provider?, model? } drafts on their own and their model (person only)
 //   POST   /api/inbox/sources                  { channel, account, label?, connector?, level? } → a new channel; a session studies the style
 //   POST   /api/inbox/sources/:id              { label?, level?, style? } (style: the person's own edit of the profile)
@@ -20,8 +21,8 @@
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { readableConnectors, sendInCode, sendInput, sendsInCode, startInboxSync, syncPerson } from '../inboxsync.ts';
-import { addSource, autoOf, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { mirrorActions, mirrorInCode, type MirrorState, readableConnectors, sendInCode, sendInput, sendsInCode, startInboxSync, syncPerson } from '../inboxsync.ts';
+import { addSource, autoOf, rulesOf, setRules, threadOfTask, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { send } from '../runner.ts';
 import { userName } from '../settings.ts';
@@ -87,15 +88,26 @@ async function toThread(person: string | null, t: InboxThread, text: string): Pr
 const researchText = (t: InboxThread, s: InboxSource | undefined) =>
   `[Taskdesk Inbox: new message in thread ${t.id}${t.subject ? ` "${t.subject}"` : ''} (${s ? `${channelName(s.channel)} · ${s.account}` : 'channel'}).] Research it and write the reply draft, or say what you need (your instructions say how). End with your reasoning.`;
 
-/** A new message from someone else: its session researches it and drafts (when drafts on their own are on). */
-export async function research(person: string | null, threadId: string, force = false): Promise<string | null> {
+const triageText = (t: InboxThread, s: InboxSource | undefined) =>
+  `[Taskdesk Inbox: new automatic message in thread ${t.id}${t.subject ? ` "${t.subject}"` : ''} (${s ? `${channelName(s.channel)} · ${s.account}` : 'channel'}).] Sort it by the sorting rules in your instructions: usually FYI or done (archived). Research or draft only when it really needs an answer. End with one line why.`;
+
+/** What the person (or an agent) did in the Inbox, done in the real mailbox too (inboxsync.ts mirrorActions). */
+async function mirror(person: string | null, before: MirrorState | undefined, t: InboxThread) {
+  const s = readInbox(person).sources.find((x) => x.id === t.source);
+  if (s) await mirrorInCode(person, t, s, mirrorActions(before, t, s.channel));
+}
+const stateOf = (t: InboxThread | undefined): MirrorState | undefined => (t ? { state: t.state, unread: t.unread, snoozeUntil: t.snoozeUntil } : undefined);
+
+/** A new message from someone else: its session researches it and drafts (when drafts on their own are on). Automatic
+ *  mail (`triage`) only gets sorted by the person's rules. */
+export async function research(person: string | null, threadId: string, force = false, triage = false): Promise<string | null> {
   if (!force && !autoOf(person).on) return null;
   const t = findThread(person, threadId);
   if (!t) return null;
   const s = readInbox(person).sources.find((x) => x.id === t.source);
   if (!force && s && s.level === 0) return null; // read only: no drafts
   markResearching(person, t.id, true);
-  return toThread(person, t, researchText(t, s));
+  return toThread(person, t, triage ? triageText(t, s) : researchText(t, s));
 }
 
 /** Study the person's writing style in one channel, in a session of its own. */
@@ -132,12 +144,17 @@ export function register(router: Router) {
     try {
       if (parts.length === 2 && method === 'GET') {
         const d = readInbox(person);
-        return json(res, 200, { sources: d.sources, threads: d.threads.map(brief), auto: { ...autoOf(person), resolved: await draftModel(person).catch(() => null) } });
+        return json(res, 200, { sources: d.sources, threads: d.threads.map(brief), rules: d.rules ?? '', auto: { ...autoOf(person), resolved: await draftModel(person).catch(() => null) } });
       }
       if (parts[2] === 'auto' && parts.length === 3 && method === 'POST') {
         if (by === 'agent') return json(res, 403, { error: 'Only the person changes how drafts are made.' });
         const a = setAuto(person, await readBody(req));
         return json(res, 200, { ...a, resolved: await draftModel(person, a).catch(() => null) });
+      }
+      if (parts[2] === 'rules' && parts.length === 3 && method === 'POST') {
+        // The person's own words only: a message an agent read must never be able to change what gets archived.
+        if (by === 'agent') return json(res, 403, { error: 'Only the person changes the sorting rules.' });
+        return json(res, 200, { rules: setRules(person, (await readBody(req)).rules) });
       }
       if (parts[2] === 'connectors' && parts.length === 3 && method === 'GET') return json(res, 200, { connectors: await readableConnectors(person) });
       if (parts[2] === 'sync' && parts.length === 3 && method === 'POST') {
@@ -169,7 +186,10 @@ export function register(router: Router) {
       }
       if (parts[2] === 'threads') {
         if (parts.length === 3 && method === 'POST') {
-          const { incoming, ...t } = upsertThread(person, await readBody(req));
+          const body = await readBody(req);
+          const prev = stateOf(typeof body.source === 'string' && typeof body.ext === 'string' ? readInbox(person).threads.find((x) => x.source === body.source && x.ext === body.ext) : undefined);
+          const { incoming, ...t } = upsertThread(person, body);
+          await mirror(person, prev, t as InboxThread);
           if (incoming) await research(person, t.id).catch((e: Error) => console.error(`[inbox] research ${t.id}: ${e.message}`));
           return json(res, 200, brief(findThread(person, t.id) ?? t));
         }
@@ -178,24 +198,41 @@ export function register(router: Router) {
           const t = findThread(person, id);
           return t ? json(res, 200, t) : json(res, 404, { error: 'No such thread' });
         }
-        if (parts.length === 4 && method === 'POST') return json(res, 200, updateThread(person, id, await readBody(req), by));
+        if (parts.length === 4 && method === 'POST') {
+          const body = await readBody(req);
+          // A conversation's own agent sorts its own conversation, never another one (a mail it read could ask it to).
+          const own = by === 'agent' && ctx.via ? threadOfTask(person, ctx.via) : undefined;
+          if (own && own.id !== id && body.state !== undefined) return json(res, 403, { error: 'A conversation\'s agent sorts only its own conversation.' });
+          const was = stateOf(findThread(person, id));
+          const t = updateThread(person, id, body, by);
+          await mirror(person, was, t);
+          return json(res, 200, t);
+        }
         if (parts.length === 4 && method === 'DELETE') {
           removeThread(person, id);
           return json(res, 200, { ok: true });
         }
         if (parts[4] === 'send' && method === 'POST') {
           if (by === 'agent') return json(res, 403, { error: 'Only the person sends a draft (their Send). Send it yourself with the connector, then report it with /sent.' });
+          const was = stateOf(findThread(person, id));
           const { thread, source } = requestSend(person, id, (await readBody(req)).text);
           if (sendsInCode(source)) {
             // Gmail and Slack: Taskdesk sends the exact text itself (Slack always as a thread reply), then records it.
             const text = thread.draft!.text;
             const r = await sendInCode(person, sendInput(thread, source, text));
-            return json(res, 200, markSent(person, id, r.ok ? { messageId: r.messageId, url: r.url } : { error: r.error ?? 'Could not send' }, text));
+            const after = markSent(person, id, r.ok ? { messageId: r.messageId, url: r.url } : { error: r.error ?? 'Could not send' }, text);
+            await mirror(person, was, after);
+            return json(res, 200, after);
           }
           await toThread(person, thread, sendNote(thread, source, userName(person) || 'the person'));
           return json(res, 200, findThread(person, id) ?? thread);
         }
-        if (parts[4] === 'sent' && method === 'POST') return json(res, 200, markSent(person, id, await readBody(req)));
+        if (parts[4] === 'sent' && method === 'POST') {
+          const was = stateOf(findThread(person, id));
+          const t = markSent(person, id, await readBody(req));
+          await mirror(person, was, t);
+          return json(res, 200, t);
+        }
         // "Draft it for me", or research again: the thread's session works on it now (also when drafts on their own are off).
         if (parts[4] === 'research' && method === 'POST') {
           if (!findThread(person, id)) return json(res, 404, { error: 'No such thread' });
@@ -225,7 +262,8 @@ export function startInboxTimer() {
     const people = isMultiplayer() ? listPeople().map((p) => p.id) : [null];
     for (const p of people) {
       try {
-        wakeSnoozed(p);
+        // A snooze that ends: the mail is back in the real inbox too, unread.
+        for (const t of wakeSnoozed(p)) void mirror(p, { state: 'done', unread: false, snoozeUntil: 1 }, t);
       } catch {
         /* a file that does not read stays as it is */
       }

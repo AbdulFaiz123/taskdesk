@@ -151,8 +151,8 @@ test('snoozed threads come back when their time is up', async () => {
   const src = inbox.readInbox(null).sources[0];
   const t = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 't3', state: 'fyi', messages: [{ id: 'z', from: 'C', at: 1, text: 'hi' }] }, agentCtx)).body;
   await api('POST', `/api/inbox/threads/${t.id}`, { snoozeUntil: Date.now() + 1000, unread: false });
-  assert.equal(inbox.wakeSnoozed(null, Date.now()), 0);
-  assert.equal(inbox.wakeSnoozed(null, Date.now() + 5000), 1);
+  assert.equal(inbox.wakeSnoozed(null, Date.now()).length, 0);
+  assert.equal(inbox.wakeSnoozed(null, Date.now() + 5000).length, 1);
   const full = inbox.findThread(null, t.id)!;
   assert.equal(full.state, 'needs');
   assert.equal(full.unread, true);
@@ -217,7 +217,7 @@ test('sync in code: which channels a run reads, and how its results land (thread
   const threads = inbox.readInbox(null).threads;
   const g1 = threads.find((t) => t.ext === 'g1')!;
   const g2 = threads.find((t) => t.ext === 'g2')!;
-  assert.deepEqual(research, [g1.id], 'a new message starts its session; automatic mail does not');
+  assert.deepEqual(research, [{ id: g1.id }], 'a new message starts its session; automatic mail does not (no sorting rules)');
   assert.equal(g1.state, 'needs');
   assert.equal(g2.state, 'fyi');
   const after = inbox.readInbox(null).sources;
@@ -230,7 +230,7 @@ test('sync in code: which channels a run reads, and how its results land (thread
     { ext: 'g1', people: ['Ann'], messages: [{ id: 'g1a', from: 'Ann', fromMe: false, at: 10, text: 'Offer?' }] },
     { ext: 'g2', people: ['Reports'], auto: true, messages: [{ id: 'g2b', from: 'Reports', fromMe: false, at: 12, text: 'More numbers' }] },
   ] }], now + 1);
-  assert.deepEqual(again, []);
+  assert.deepEqual(again, [{ id: g2.id, archive: true }], 'recurring automatic mail sorted to Done: archived again in Gmail, no new session');
   assert.equal(inbox.readInbox(null).threads.find((t) => t.ext === 'g2')!.state, 'done');
   // A failed run keeps the cursor and says why.
   sync.applyResults(null, [{ id: mail.id, ok: false, error: 'signed out: sign in to the connector again' }], now + 2);
@@ -296,4 +296,77 @@ test('Send is exactly once: a second Send while one runs is refused, nobody chan
   inbox.findThread(null, th.id)!.draft!.sendingAt = Date.now() - inbox.SENDING_MAX_MS - 1000;
   const again = inbox.requestSend(null, th.id);
   assert.equal(again.thread.draft!.state, 'sending');
+});
+
+test('sorting rules: only the person writes them, every agent reads them, automatic mail then gets a sorting turn, done archives in Gmail', async () => {
+  assert.equal((await api('POST', '/api/inbox/rules', { rules: 'Archive: everything' }, agentCtx)).status, 403, 'an agent (a mail it read) never changes them');
+  const set = await api('POST', '/api/inbox/rules', { rules: '## Archive\n- Newsletters and sign-in codes' });
+  assert.equal(set.status, 200);
+  assert.equal((await api('GET', '/api/inbox')).body.rules, '## Archive\n- Newsletters and sign-in codes');
+  const note = inboxThreadNote('Tim', { id: 'x1', people: ['Ann'] }, undefined, inbox.rulesOf(null));
+  assert.match(note, /sorting rules[\s\S]*Newsletters and sign-in codes/);
+  assert.match(note, /"done"[^\n]*archives it/);
+  assert.match(inboxThreadNote('Tim', { id: 'x1', people: ['Ann'] }, undefined, ''), /None written yet/);
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'rules@example.com', connector: 'google-rules' })).body.source;
+  const r = sync.applyResults(null, [{ id: src.id, ok: true, cursor: '1', threads: [
+    { ext: 'news1', subject: 'Weekly news', people: ['News'], auto: true, messages: [{ id: 'news1a', from: 'News', fromMe: false, at: 10, text: 'Read this' }] },
+  ] }]);
+  const t = inbox.readInbox(null).threads.find((x) => x.ext === 'news1')!;
+  assert.deepEqual(r, [{ id: t.id, triage: true }], 'with rules, automatic mail is sorted by its agent');
+  // Done archives it in the channel (here the kit finds no connector, so it is only tried and logged): the state is the Inbox's.
+  const done = await api('POST', `/api/inbox/threads/${t.id}`, { state: 'done' }, agentCtx);
+  assert.equal(done.body.state, 'done', 'the agent may sort a conversation to Done');
+  // Sorting turns for automatic mail come after the people's messages, in the room left.
+  const many = Array.from({ length: sync.MAX_SESSIONS }, (_, i) => ({ ext: `auto${i}`, people: ['News'], auto: true, messages: [{ id: `auto${i}a`, from: 'News', fromMe: false, at: 20, text: 'x' }] }));
+  const out = sync.applyResults(null, [{ id: src.id, ok: true, cursor: '2', threads: [...many, { ext: 'person1', people: ['Ann'], messages: [{ id: 'p1a', from: 'Ann', fromMe: false, at: 21, text: 'Hi' }] }] }]);
+  assert.equal(out.length, sync.MAX_SESSIONS);
+  assert.equal(out[0].triage, undefined, 'the person first');
+  // A conversation's own agent sorts only its own conversation.
+  const { createTask } = await import('./store.ts');
+  const task = createTask({ prompt: 'x', cwd: dir, channel: 'inbox', title: 'News' } as never);
+  inbox.linkThreadTask(null, t.id, task.id);
+  const other = inbox.readInbox(null).threads.find((x) => x.ext === 'person1')!;
+  assert.equal((await api('POST', `/api/inbox/threads/${other.id}`, { state: 'done' }, { ...LOCAL_CTX, via: task.id })).status, 403);
+  assert.equal((await api('POST', `/api/inbox/threads/${t.id}`, { state: 'fyi' }, { ...LOCAL_CTX, via: task.id })).status, 200);
+  await api('POST', '/api/inbox/rules', { rules: '' });
+  assert.equal(inbox.rulesOf(null), '');
+});
+
+test('the mirror: what the person does goes to Gmail and Slack, and the Gmail inbox comes back (archived there = Done here)', async () => {
+  const acts = sync.mirrorActions;
+  const st = (state: string, unread = false, snoozeUntil?: number) => ({ state, unread, snoozeUntil }) as never;
+  assert.deepEqual(acts(st('needs', true), st('done', false), 'email'), ['archive', 'read']);
+  assert.deepEqual(acts(st('done'), st('needs'), 'email'), ['inbox']);
+  assert.deepEqual(acts(st('needs'), st('needs', false, 99), 'email'), ['archive'], 'snooze: out of the Gmail inbox');
+  assert.deepEqual(acts(st('needs'), st('needs', true), 'email'), ['unread']);
+  assert.deepEqual(acts(st('needs', true), st('needs', false), 'slack'), ['read']);
+  assert.deepEqual(acts(st('needs'), st('done'), 'slack'), ['read']);
+  assert.deepEqual(acts(st('needs'), st('done'), 'telegram'), []);
+  assert.deepEqual(acts(undefined, st('done'), 'email'), []);
+
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'mirror@example.com', connector: 'google-mirror' })).body.source;
+  const m = (ext: string, mine = false) => ({ ext, people: ['Ann'], messages: [{ id: `${ext}a`, from: mine ? 'Me' : 'Ann', fromMe: mine, at: 10, text: 'Hi' }], ...(mine ? { mine: true } : {}) });
+  assert.deepEqual(sync.syncSources(inbox.readInbox(null).sources).find((x) => x.id === src.id)!.known, []);
+  const now = Date.now();
+  // A thread found in the Gmail inbox by the mirror is history (no session); one the person wrote last waits (Handled).
+  const r = sync.applyResults(null, [{ id: src.id, ok: true, cursor: '1', threads: [m('a'), { ...m('b'), history: true }, { ...m('c', true), history: true }], inbox: ['a', 'b', 'c'], unread: ['a'], inboxComplete: true, unreadComplete: true }], now);
+  const th = (ext: string) => inbox.readInbox(null).threads.find((t) => t.source === src.id && t.ext === ext)!;
+  assert.deepEqual(r.map((x) => x.id), [th('a').id], 'only the really new message gets a session');
+  assert.equal(th('c').state, 'handled');
+  assert.deepEqual([th('a').unread, th('b').unread], [true, false], 'read state follows Gmail');
+  assert.deepEqual(sync.syncSources(inbox.readInbox(null).sources, inbox.readInbox(null).threads).find((x) => x.id === src.id)!.known!.sort(), ['a', 'b', 'c']);
+  // Archived in Gmail: Done here. Moved back into the Gmail inbox: open again. A list that is not whole archives nothing.
+  inbox.applyMirror(null, src.id, { inbox: ['a'], unread: [], complete: false }, now);
+  assert.notEqual(th('b').state, 'done');
+  inbox.applyMirror(null, src.id, { inbox: ['a'], unread: [], complete: true }, now);
+  assert.deepEqual([th('b').state, th('c').state, th('a').unread], ['done', 'done', false]);
+  inbox.applyMirror(null, src.id, { inbox: ['a', 'b'], unread: ['b'], complete: true }, now);
+  assert.deepEqual([th('b').state, th('b').unread], ['needs', true]);
+  inbox.applyMirror(null, src.id, { inbox: ['a', 'b'], unread: [], complete: true, unreadComplete: false }, now);
+  assert.equal(th('b').unread, true, 'a cut unread list changes no read state');
+  // Right after Taskdesk changed it in Gmail, an older list does not undo it.
+  inbox.markMirrored(null, th('b').id, now);
+  await api('POST', `/api/inbox/threads/${th('b').id}`, { state: 'done' });
+  inbox.applyMirror(null, src.id, { inbox: ['a', 'b'], unread: [], complete: true }, now + 1000);
+  assert.equal(th('b').state, 'done');
 });

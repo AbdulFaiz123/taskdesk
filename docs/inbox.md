@@ -35,6 +35,21 @@ The agent keeps one thread per conversation, with **every message it knows**, no
 - Mail: the whole mail thread. Slack: the channel's messages plus sub-thread replies with `reply` = the id of the message they answer (the page nests them under it). Channels without threads (Telegram, WhatsApp, SMS): the continuous chat as far back as the agent has it.
 - A new message from someone else opens a Done or Handled thread again (Needs you, unread).
 - States: `needs` (the person must decide), `draft` (a reply waits), `handled` (the agent did it), `fyi`, `done`. Snooze: `snoozeUntil`; it comes back by itself.
+- The Inbox mirrors the real mailbox, both ways (like Superhuman):
+  - What the person (or an agent) does here happens there too, in code (`mirrorActions` + `mirrorInCode` in `server/inboxsync.ts`, `mirrorAction` in the kit): Gmail: Done archives the thread (label INBOX off), back from Done puts it in again, a snooze archives it until it ends (Gmail's own snooze has no API), read and unread set UNREAD. Slack: reading or closing a conversation marks it read (`conversations.mark`). Other channels: nothing.
+  - What happens in Gmail shows here: every sync lists the Gmail inbox (`in:inbox`, and which of it is unread). A thread archived in Gmail is Done here, one moved back into the Gmail inbox opens again, read and unread follow Gmail, and threads in the Gmail inbox the Inbox does not know yet are read in as history (no session; one the person wrote last as Handled). The whole inbox is mirrored, also the Promotions and Social tabs (as automatic mail). `applyMirror` in `server/inbox.ts`; a thread Taskdesk changed in Gmail in the last 3 minutes is left alone (`mirroredAt`, `MIRROR_QUIET`; a Gmail call that failed clears it, so the next sync shows the mailbox as it is), a list that is not whole (more than 500 threads) archives nothing and changes no read state. Slack: only direct messages are marked read (in a channel it would mark the whole channel). Sorting turns for automatic mail: at most 80 a day per person (`SORTING_PER_DAY`); the rest waits in FYI.
+
+## Sorting
+
+Each conversation's agent decides where it belongs, every time it works on it: Needs you, Draft ready, Handled, FYI or Done (archived). It goes by the conversation, the person's **sorting rules** and its memory (lessons from the person's corrections).
+
+- Sorting rules: one text per person (`rules` in inbox.json; Inbox › Channels and style › Sorting rules; `POST /api/inbox/rules`, the person only: a mail an agent read must never change what gets archived). `inboxThreadNote` gives them to every conversation's agent.
+- Automatic mail (notifications, newsletters, mail with List-Unsubscribe) lands in FYI without a session; with sorting rules it gets a short sorting turn (`triageText`: FYI or Done, a draft only when it really needs one).
+
+## The page
+
+- The list: one thin line per conversation (channel logo, sender, a pill only when something is going on, subject, the summary in gray, time; ✓ and snooze on hover), grouped Needs you, Drafts ready, Handled by the agent, FYI.
+- A conversation: the subject big on top, the messages as one stack like Superhuman (`foldThread` in `web/inbox-rules.ts`: the newest message and the ones not answered yet open, older ones one line each, a long run folded into "N more messages"; chats show every message), and the draft right under it as the reply (To, the text, Send ⌘↵, Shorter, More formal, Other changes).
 
 ## Drafts and Send
 

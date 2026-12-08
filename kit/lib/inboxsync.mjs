@@ -128,7 +128,7 @@ export function stripQuoted(text) {
   return out.join('\n').trim()
 }
 
-const SKIP = ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL']
+const SKIP = ['CATEGORY_PROMOTIONS', 'CATEGORY_SOCIAL'] // automatic mail
 const AUTO_LABELS = ['CATEGORY_UPDATES', 'CATEGORY_FORUMS']
 const AUTO_FROM = /(^|[.+_-])(no-?reply|do-?not-?reply|notifications?|mailer-daemon|bounce|alerts?)([.+_-]|@)/i
 
@@ -138,12 +138,13 @@ export function gmailThread(th, me) {
   if (!msgs.length) return null
   if (!msgs.some(m => (m.labelIds ?? []).includes('INBOX'))) return null
   const mine = m => (m.labelIds ?? []).includes('SENT') || parseAddress(header(m.payload, 'From')).email === me
-  const last = [...msgs].reverse().find(m => !mine(m))
-  if (!last) return null
+  // The Inbox mirrors the Gmail inbox: also a thread the person wrote last (`mine`: it waits on the others), and the
+  // Promotions and Social tabs (automatic mail, sorted like any other).
+  const others = [...msgs].reverse().find(m => !mine(m))
+  const last = others ?? msgs.at(-1)
   const labels = last.labelIds ?? []
-  if (labels.some(l => SKIP.includes(l))) return null
   const from = parseAddress(header(last.payload, 'From'))
-  const auto = labels.some(l => AUTO_LABELS.includes(l)) || AUTO_FROM.test(from.email) || !!header(last.payload, 'List-Unsubscribe')
+  const auto = !!others && (labels.some(l => AUTO_LABELS.includes(l) || SKIP.includes(l)) || AUTO_FROM.test(from.email) || !!header(last.payload, 'List-Unsubscribe'))
   const messages = msgs.map(m => {
     const f = parseAddress(header(m.payload, 'From'))
     return {
@@ -163,6 +164,7 @@ export function gmailThread(th, me) {
     people,
     messages,
     auto,
+    ...(others ? {} : { mine: true }),
   }
 }
 
@@ -226,7 +228,7 @@ export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now
   const catchup = !ids
   if (!ids) {
     const days = Math.max(1, Math.ceil((now - (src.since ?? now - FIRST_DAYS * DAY)) / DAY))
-    const q = `in:inbox newer_than:${days}d -category:promotions -category:social`
+    const q = `in:inbox newer_than:${days}d`
     const l = await get(`/threads?maxResults=${MAX_THREADS}&q=${encodeURIComponent(q)}`)
     ids = new Set((l.threads ?? []).map(t => t.id))
   }
@@ -239,8 +241,38 @@ export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now
       if (e.status !== 404) throw e
     }
   }
-  return { cursor, threads, ...(catchup ? { catchup: true } : {}) }
+  // The mirror: which threads are in the Gmail inbox now, which of them unread, and the ones in it the Inbox does not
+  // know yet (`src.known`: the conversations it has), read as history (no sessions). `inboxComplete`: the whole inbox
+  // was listed, so a known thread missing from it was archived in Gmail.
+  const list = async q => {
+    const out = []
+    let page = ''
+    for (let i = 0; i < MIRROR_PAGES; i++) {
+      const l = await get(`/threads?maxResults=100&q=${encodeURIComponent(q)}${page ? `&pageToken=${page}` : ''}`)
+      out.push(...(l.threads ?? []).map(t => t.id))
+      if (!l.nextPageToken) return { ids: out, complete: true }
+      page = l.nextPageToken
+    }
+    return { ids: out, complete: false }
+  }
+  const inbox = await list('in:inbox')
+  const unread = await list('in:inbox is:unread')
+  const known = new Set([...(src.known ?? []), ...threads.map(t => t.ext)])
+  const history = []
+  for (const id of inbox.ids.filter(x => !known.has(x)).slice(0, MIRROR_FETCH)) {
+    try {
+      const t = gmailThread(await get(`/threads/${id}?format=full`), me)
+      if (t) history.push({ ...t, history: true })
+    } catch (e) {
+      if (e.status !== 404) throw e
+    }
+  }
+  return { cursor, threads: [...threads, ...history], inbox: inbox.ids, unread: unread.ids, inboxComplete: inbox.complete, unreadComplete: unread.complete, ...(catchup ? { catchup: true } : {}) }
 }
+
+/** The mirror reads at most this many pages of 100 inbox threads, and adds at most MIRROR_FETCH unknown ones per run. */
+export const MIRROR_PAGES = 5
+export const MIRROR_FETCH = 30
 
 // ---- Slack ----
 
@@ -560,9 +592,42 @@ export async function sendReply(s, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
   }
 }
 
+/** What the person does in the Inbox, done in the real mailbox too (Gmail: labels; Slack: read). Actions: `archive` (out of
+ *  the inbox), `inbox` (back in it), `read`, `unread`. Slack has no inbox: only `read` of a direct message (conversations.mark up to `ts`).
+ *  {channel, connector, account, ext, action, ts?} */
+const GMAIL_LABELS = { archive: { removeLabelIds: ['INBOX'] }, inbox: { addLabelIds: ['INBOX'] }, read: { removeLabelIds: ['UNREAD'] }, unread: { addLabelIds: ['UNREAD'] } }
+export async function mirrorAction(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
+  const c = a?.connector ? connectorsOf(dir)[a.connector] : null
+  const kind = adapterOf(a ?? {}, c)
+  try {
+    if (kind === 'gmail' && a.ext && GMAIL_LABELS[a.action]) {
+      const token = await googleToken(c, fetcher, dir)
+      await getJson(fetcher, `${GMAIL}/threads/${encodeURIComponent(a.ext)}/modify`, token, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(GMAIL_LABELS[a.action]) })
+      return { ok: true }
+    }
+    // Only a direct message (ext = the channel alone): in a channel or a sub-thread, conversations.mark would mark the
+    // whole channel read up to that time, also messages the person has not seen.
+    if (kind === 'slack' && a.action === 'read' && a.ext && a.ts && !String(a.ext).includes(':')) {
+      const channel = String(a.ext)
+      const r = await fetcher(`${SLACK}conversations.mark`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${slackToken(c)}`, 'content-type': 'application/x-www-form-urlencoded; charset=utf-8' },
+        body: new URLSearchParams({ channel, ts: String(a.ts) }),
+        signal: AbortSignal.timeout(15_000),
+      })
+      const j = await r.json().catch(() => null)
+      return j?.ok ? { ok: true } : { ok: false, error: `Slack conversations.mark: ${j?.error ?? r.status}` }
+    }
+    return { ok: true, skipped: true }
+  } catch (e) {
+    return { ok: false, error: String(e.message ?? e).slice(0, 300) }
+  }
+}
+
 export async function runSync(input, { fetcher = fetch, dir = CONFIG_DIR, now = Date.now() } = {}) {
   if (input?.list) return readable({ fetcher, dir })
   if (input?.send) return sendReply(input.send, { fetcher, dir })
+  if (input?.mirror) return mirrorAction(input.mirror, { fetcher, dir })
   const conns = connectorsOf(dir)
   const results = []
   for (const src of input?.sources ?? []) {

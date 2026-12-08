@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avatarHue, channelLogo, initials, readable } from "./inbox-rules.ts";
+import { avatarHue, channelLogo, foldThread, initials, readable, type ShownMessage } from "./inbox-rules.ts";
 
 test("channelLogo: brand logos, mail by connector or address", () => {
   assert.equal(channelLogo("slack"), "slack");
@@ -46,4 +46,16 @@ test("readable: mail text without entities, invisible filler or blank runs", () 
   assert.equal(readable("Hallo &#x1F44B;, &zwnj;&zwnj; es gibt &amp; mehr"), "Hallo 👋, es gibt & mehr");
   assert.equal(readable("  Hi \n \u00a0\u200c\u00a0\u200c\n\n\n\n   Ende  "), "Hi\n\nEnde");
   assert.equal(readable("&bogus; stays"), "&bogus; stays");
+});
+
+test("foldThread: the newest and the unanswered messages open, older ones one line, a long run folded", () => {
+  const m = (id: string, fromMe = false): ShownMessage => ({ id, from: fromMe ? "Me" : "Ann", fromMe, at: Number(id.slice(1)), text: id, depth: 0 });
+  const kinds = (xs: ReturnType<typeof foldThread>) => xs.map((x) => (x.kind === "more" ? `more:${x.ids.join(",")}` : `${x.kind}:${x.m.id}`));
+  assert.deepEqual(kinds(foldThread([m("m1"), m("m2")], false)), ["open:m1", "open:m2"], "two messages: both open");
+  const long = [m("m1"), m("m2", true), m("m3"), m("m4", true), m("m5", true), m("m6"), m("m7")];
+  assert.deepEqual(kinds(foldThread(long, false)), ["line:m1", "more:m2,m3,m4,m5", "open:m6", "open:m7"], "unanswered after my last reply stay open");
+  assert.deepEqual(kinds(foldThread(long, false, new Set(["m3"]))), ["line:m1", "line:m2", "open:m3", "line:m4", "line:m5", "open:m6", "open:m7"], "a clicked one opens");
+  assert.deepEqual(kinds(foldThread(long, false, new Set(), true)), ["line:m1", "line:m2", "line:m3", "line:m4", "line:m5", "open:m6", "open:m7"], "N more: lines");
+  assert.deepEqual(kinds(foldThread([m("m1"), m("m2", true), m("m3", true)], false)), ["line:m1", "line:m2", "open:m3"]);
+  assert.equal(foldThread(long, true).every((x) => x.kind === "open"), true, "chats show every message");
 });

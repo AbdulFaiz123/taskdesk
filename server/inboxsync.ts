@@ -5,9 +5,9 @@
 // run reads only what is new. A new message from someone else starts that conversation's session (research in
 // routes/inbox.ts), as before; automatic mail (notifications, newsletters that reach the inbox) comes as FYI and
 // starts nothing. TASKDESK_INBOX_SYNC=off turns it off; TASKDESK_INBOX_SYNC_MS sets the interval (default 2 minutes).
-import { readable, runSync, sendReply, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
+import { mirrorAction, readable, runSync, sendReply, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
 import { slackReplyTarget, type InboxThread } from '../web/inbox-rules.ts';
-import { readInbox, retireAgent, setSourceSync, upsertThread } from './inbox.ts';
+import { applyMirror, markMirrored, readInbox, retireAgent, rulesOf, setSourceSync, upsertThread } from './inbox.ts';
 import { getTask } from './store.ts';
 import { send } from './runner.ts';
 import { kitJson } from './kit.ts';
@@ -22,11 +22,19 @@ export const syncEvery = (env: NodeJS.ProcessEnv = process.env) => Math.max(30_0
 
 /** The channels a run reads: mail and Slack with a connector; one the kit found no adapter for waits until its
  *  connector changes. Pure, tested. */
-export function syncSources(sources: InboxSource[]): SyncSource[] {
+export function syncSources(sources: InboxSource[], threads: Pick<InboxThread, 'source' | 'ext'>[] = []): SyncSource[] {
   return sources
     .filter((s) => s.connector && (s.channel === 'email' || s.channel === 'slack'))
     .filter((s) => !(s.sync?.unsupported && s.sync.connector === s.connector))
-    .map((s) => ({ id: s.id, channel: s.channel, connector: s.connector, account: s.account, ...(s.sync?.cursor ? { cursor: s.sync.cursor } : {}) }));
+    .map((s) => ({
+      id: s.id,
+      channel: s.channel,
+      connector: s.connector,
+      account: s.account,
+      ...(s.sync?.cursor ? { cursor: s.sync.cursor } : {}),
+      // Gmail: the conversations the Inbox has, so the mirror reads only the ones in the Gmail inbox it does not know.
+      ...(s.channel === 'email' ? { known: threads.filter((t) => t.source === s.id).map((t) => t.ext) } : {}),
+    }));
 }
 
 /** Runs the kit as the person (shared server) or here (this computer's one person). */
@@ -37,6 +45,7 @@ async function kit(person: string | null, input: Record<string, unknown>): Promi
     return kitJson(p, ['inbox-sync'], { stdin: JSON.stringify(input), timeoutMs: 110_000 });
   }
   if (input.send) return sendReply(input.send as SendInput);
+  if (input.mirror) return mirrorAction(input.mirror as MirrorInput);
   return input.list ? readable() : runSync(input as { sources: SyncSource[] });
 }
 
@@ -65,6 +74,46 @@ export async function sendInCode(person: string | null, input: SendInput): Promi
   }
 }
 
+/** What changed in the Inbox, as actions on the real mailbox (pure, tested): Gmail mirrors Done (archive), back from
+ *  Done or a snooze (inbox), a snooze (archive: Gmail's own snooze has no API) and read / unread; Slack only marks read
+ *  (when the person reads or closes a conversation). */
+export type MirrorState = Pick<InboxThread, 'state' | 'unread' | 'snoozeUntil'>;
+export function mirrorActions(before: MirrorState | undefined, after: MirrorState, channel: string): MirrorAction[] {
+  if (!before) return [];
+  const out: MirrorAction[] = [];
+  const away = (x: MirrorState) => x.state === 'done' || !!x.snoozeUntil;
+  const read = !!before.unread && !after.unread;
+  if (channel === 'email') {
+    if (!away(before) && away(after)) out.push('archive');
+    if (away(before) && !away(after)) out.push('inbox');
+    if (read) out.push('read');
+    if (!before.unread && after.unread) out.push('unread');
+  } else if (channel === 'slack') {
+    if (read || (before.state !== 'done' && after.state === 'done')) out.push('read');
+  }
+  return out;
+}
+
+/** Does `actions` on the person's real mailbox, in code, as the person, and notes when (so the next sync does not undo
+ *  it from a list read a moment before). A failure is only logged: the Inbox's own state is what the person sees. */
+export async function mirrorInCode(person: string | null, t: Pick<InboxThread, 'id' | 'ext' | 'messages'>, s: InboxSource, actions: MirrorAction[]): Promise<void> {
+  if (!s.connector || !actions.length || !sendsInCode(s)) return;
+  markMirrored(person, t.id);
+  const ts = t.messages.at(-1)?.id;
+  for (const action of actions) {
+    try {
+      const r = (await kit(person, { mirror: { channel: s.channel, connector: s.connector, account: s.account, ext: t.ext, action, ...(ts ? { ts } : {}) } })) as { ok?: boolean; error?: string };
+      if (r && r.ok === false) {
+        console.error(`[inbox] ${action} ${t.id}: ${r.error}`);
+        markMirrored(person, t.id, 0); // not done there: the next sync shows the mailbox as it really is
+      }
+    } catch (e) {
+      console.error(`[inbox] ${action} ${t.id}: ${(e as Error).message}`);
+      markMirrored(person, t.id, 0);
+    }
+  }
+}
+
 /** The person's connectors the Inbox can read, not yet added as a channel (one click in the Inbox page). */
 export async function readableConnectors(person: string | null): Promise<Readable[]> {
   const r = (await kit(person, { list: true })) as { connectors?: Readable[] };
@@ -76,8 +125,28 @@ export async function readableConnectors(person: string | null): Promise<Readabl
  * Writes one run's results into the Inbox: the threads (merged by message id), each channel's cursor and state.
  * Returns the threads with a new message from someone else that need their session (not automatic mail).
  */
-export function applyResults(person: string | null, results: SyncResult[], now = Date.now()): string[] {
-  const research: string[] = [];
+/** Sorting turns for automatic mail cost a model call each: at most SORTING_PER_DAY per person and day; the rest waits in
+ *  FYI (the person sorts it with E, or the next day's turns). */
+export const SORTING_PER_DAY = 80;
+const sortingDay = new Map<string, { day: string; n: number }>();
+const dayOf = (now: number) => new Date(now).toISOString().slice(0, 10);
+function sortingLeft(person: string | null, now: number): number {
+  const c = sortingDay.get(person ?? '');
+  return SORTING_PER_DAY - (c && c.day === dayOf(now) ? c.n : 0);
+}
+function countSorting(person: string | null, n: number, now: number) {
+  if (!n) return;
+  const c = sortingDay.get(person ?? '');
+  sortingDay.set(person ?? '', { day: dayOf(now), n: (c && c.day === dayOf(now) ? c.n : 0) + n });
+}
+
+export function applyResults(person: string | null, results: SyncResult[], now = Date.now()): { id: string; triage?: boolean; archive?: boolean }[] {
+  const research: { id: string; triage?: boolean; archive?: boolean }[] = [];
+  const sorting: { id: string; triage: true }[] = [];
+  const archive: { id: string; archive: true }[] = [];
+  // With sorting rules (Inbox › Channels and style), automatic mail gets a short turn too: its agent sorts it by them
+  // (FYI or done and archived); without rules it only lands in FYI.
+  const triage = !!rulesOf(person);
   let capped = 0;
   const sources = readInbox(person).sources;
   for (const r of results) {
@@ -98,38 +167,58 @@ export function applyResults(person: string | null, results: SyncResult[], now =
           url: t.url,
           people: t.people,
           messages: t.messages,
-          // Automatic mail: FYI when new, and it never opens a thread the person closed.
-          ...(t.auto ? { state: before ? before.state : 'fyi' } : {}),
+          // Automatic mail: FYI when new, and it never opens a thread the person closed. A new thread the person wrote
+          // last waits on the others: Handled.
+          ...(t.auto ? { state: before ? before.state : 'fyi' } : !before && t.mine ? { state: 'handled' } : {}),
         });
         // A catch-up (first run, an outage) is history: it waits in Needs you without a session ("Draft it for me").
-        if (up.incoming && !t.auto && !r.catchup) {
-          if (research.length < MAX_SESSIONS) research.push(up.id);
-          else capped++;
+        if (up.incoming && t.auto && before?.state === 'done') {
+          // Recurring automatic mail already sorted to Done: Gmail put it in the inbox again, so out it goes again.
+          archive.push({ id: up.id, archive: true });
+          markMirrored(person, up.id, now); // the mirror below must not open it again before the archive runs
+        } else if (up.incoming && !r.catchup && !t.history) {
+          if (!t.auto) {
+            if (research.length < MAX_SESSIONS) research.push({ id: up.id });
+            else capped++;
+          } else if (triage && sortingLeft(person, now) > sorting.length) sorting.push({ id: up.id, triage: true });
         }
       } catch (e) {
         failed = true;
         console.error(`[inbox-sync] ${src.id} ${t.ext}: ${(e as Error).message}`);
       }
     }
+    // The mirror: archived or read in Gmail is the same here (inbox.ts applyMirror).
+    if (r.inbox) applyMirror(person, src.id, { inbox: r.inbox, unread: r.unread ?? [], complete: !!r.inboxComplete, unreadComplete: !!r.unreadComplete }, now);
     // A thread that could not be written is read again next time: the cursor stays.
     setSourceSync(person, r.id, { cursor: failed ? src.sync?.cursor : (r.cursor ?? src.sync?.cursor), at: now, ok: true, connector: src.connector });
   }
   if (capped) console.log(`[inbox-sync] ${person ?? 'this computer'}: ${capped} more new conversations wait without a session (at most ${MAX_SESSIONS} per run)`);
-  return research;
+  // Sorting turns for automatic mail come after the people's messages and only in the room left.
+  const sorted = sorting.slice(0, Math.max(0, MAX_SESSIONS - research.length));
+  countSorting(person, sorted.length, now);
+  return [...research, ...sorted, ...archive];
 }
 
 const running = new Set<string>();
 
 /** One run for one person: read every channel, write the threads, start the sessions of new messages. */
-export async function syncPerson(person: string | null, research: (person: string | null, threadId: string) => Promise<unknown>): Promise<void> {
+export async function syncPerson(person: string | null, research: (person: string | null, threadId: string, force?: boolean, triage?: boolean) => Promise<unknown>): Promise<void> {
   const k = person ?? '';
   if (!syncOn() || running.has(k)) return;
-  const sources = syncSources(readInbox(person).sources);
+  const sources = syncSources(readInbox(person).sources, readInbox(person).threads);
   if (!sources.length) return;
   running.add(k);
   try {
     const out = (await kit(person, { sources })) as { results?: SyncResult[] };
-    for (const id of applyResults(person, out.results ?? [])) await research(person, id).catch((e: Error) => console.error(`[inbox-sync] research ${id}: ${e.message}`));
+    for (const r of applyResults(person, out.results ?? [])) {
+      if (r.archive) {
+        const t = readInbox(person).threads.find((x) => x.id === r.id);
+        const s = t && readInbox(person).sources.find((x) => x.id === t.source);
+        if (t && s) await mirrorInCode(person, t, s, ['archive']);
+        continue;
+      }
+      await research(person, r.id, false, r.triage).catch((e: Error) => console.error(`[inbox-sync] research ${r.id}: ${e.message}`));
+    }
   } catch (e) {
     console.error(`[inbox-sync] ${person ?? 'this computer'}: ${(e as Error).message}`);
   } finally {
@@ -138,7 +227,7 @@ export async function syncPerson(person: string | null, research: (person: strin
 }
 
 /** Every person's channels, every 2 minutes (first run 20 s after the start). */
-export function startInboxSync(research: (person: string | null, threadId: string) => Promise<unknown>) {
+export function startInboxSync(research: (person: string | null, threadId: string, force?: boolean, triage?: boolean) => Promise<unknown>) {
   if (!syncOn()) return;
   const people = () => (isMultiplayer() ? listPeople().map((p) => p.id) : [null]);
   // An Inbox agent of before would fill the Inbox a second time: tell it once to stop.

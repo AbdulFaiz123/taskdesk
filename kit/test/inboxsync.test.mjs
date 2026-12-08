@@ -35,7 +35,7 @@ test('bodyOf: text/plain first, html as text', () => {
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc('<p>Hi &amp; bye</p><br>x') } }).trim(), 'Hi & bye\n\nx')
 })
 
-test('gmailThread: the whole thread, own mail marked, promotions out, automatic mail flagged', () => {
+test('gmailThread: the whole thread, own mail marked, the whole Gmail inbox mirrored (promotions as automatic mail), automatic mail flagged', () => {
   const th = { id: 't1', messages: [msg('m1', 'Jane <jane@example.com>', 'Can we talk price?'), msg('m2', 'Me <me@example.com>', 'Sure', ['SENT']), msg('m3', 'Jane <jane@example.com>', 'Great, Friday?')] }
   const t = s.gmailThread(th, 'me@example.com')
   assert.equal(t.ext, 't1')
@@ -44,9 +44,10 @@ test('gmailThread: the whole thread, own mail marked, promotions out, automatic 
   assert.deepEqual(t.messages.map(m => [m.id, m.fromMe]), [['m1', false], ['m2', true], ['m3', false]])
   assert.equal(t.auto, false)
   assert.match(t.url, /#all\/t1$/)
-  assert.equal(s.gmailThread({ id: 't2', messages: [msg('m1', 'Shop <deals@example.com>', 'Sale', ['INBOX', 'CATEGORY_PROMOTIONS'])] }, 'me@example.com'), null)
+  assert.equal(s.gmailThread({ id: 't2', messages: [msg('m1', 'Shop <deals@example.com>', 'Sale', ['INBOX', 'CATEGORY_PROMOTIONS'])] }, 'me@example.com').auto, true, 'Promotions: automatic mail')
   assert.equal(s.gmailThread({ id: 't3', messages: [msg('m1', 'Jane <jane@example.com>', 'x', ['UNREAD'])] }, 'me@example.com'), null, 'not in the inbox (archived)')
-  assert.equal(s.gmailThread({ id: 't4', messages: [msg('m1', 'Me <me@example.com>', 'x', ['INBOX', 'SENT'])] }, 'me@example.com'), null, 'only own mail')
+  const own = s.gmailThread({ id: 't4', messages: [msg('m1', 'Me <me@example.com>', 'x', ['INBOX', 'SENT'])] }, 'me@example.com')
+  assert.deepEqual([own.mine, own.auto], [true, false], 'only own mail: it waits on the others')
   assert.equal(s.gmailThread({ id: 't5', messages: [msg('m1', 'GitHub <notifications@github.com>', 'x')] }, 'me@example.com').auto, true)
   assert.equal(s.gmailThread({ id: 't6', messages: [msg('m1', 'News <news@example.com>', 'x', ['INBOX', 'CATEGORY_UPDATES'])] }, 'me@example.com').auto, true)
 })
@@ -264,4 +265,37 @@ test('bodyOf: HTML mail as text without the hidden preheader, entities or layout
   const html = '<html><head><title>96</title></head><body><div style="display:none">pre &zwnj;&zwnj;</div><table><tr><td>  Hallo &#x1F44B;  Tim</td></tr></table>\n\n\n\n<p>Zweite&nbsp;Zeile &amp; mehr</p></body></html>'
   assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc(html) } }), 'Hallo 👋 Tim\n\nZweite Zeile & mehr')
   assert.equal(s.bodyOf({ mimeType: 'text/plain', body: { data: enc('Hallo \n  ‌ ‌\n\n\n\nEnde') } }), 'Hallo\n\nEnde')
+})
+
+test('mirrorAction: Gmail labels for archive, inbox, read and unread; Slack marks read; other cases skip', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
+    'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },
+    'slack-acme': { recipe: 'slack', type: 'stdio', env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } },
+  } }))
+  fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  const calls = []
+  const fetcher = async (url, init = {}) => {
+    const u = new URL(url)
+    const body = String(init.body ?? '')
+    calls.push([u.pathname, body.startsWith('{') ? JSON.parse(body) : Object.fromEntries(new URLSearchParams(body))])
+    return new Response(u.hostname === 'slack.com' ? '{"ok":true}' : '{}', { status: 200 })
+  }
+  const g = a => s.mirrorAction({ channel: 'email', connector: 'google-work', ext: 't9', action: a }, { fetcher, dir })
+  assert.deepEqual(await g('archive'), { ok: true })
+  await g('inbox')
+  await g('read')
+  await g('unread')
+  assert.deepEqual(calls.map(c => [c[0], c[1]]), [
+    ['/gmail/v1/users/me/threads/t9/modify', { removeLabelIds: ['INBOX'] }],
+    ['/gmail/v1/users/me/threads/t9/modify', { addLabelIds: ['INBOX'] }],
+    ['/gmail/v1/users/me/threads/t9/modify', { removeLabelIds: ['UNREAD'] }],
+    ['/gmail/v1/users/me/threads/t9/modify', { addLabelIds: ['UNREAD'] }],
+  ])
+  assert.deepEqual(await s.mirrorAction({ channel: 'slack', connector: 'slack-acme', ext: 'D1', action: 'read', ts: '200.1' }, { fetcher, dir }), { ok: true })
+  assert.deepEqual(calls.at(-1), ['/api/conversations.mark', { channel: 'D1', ts: '200.1' }])
+  assert.equal((await s.mirrorAction({ channel: 'slack', connector: 'slack-acme', ext: 'C1:100.5', action: 'read', ts: '200.1' }, { fetcher, dir })).skipped, true, 'a channel thread: never the whole channel')
+  assert.equal((await s.mirrorAction({ channel: 'slack', connector: 'slack-acme', ext: 'D1', action: 'archive' }, { fetcher, dir })).skipped, true)
+  const refused = async () => new Response('{"error":"forbidden"}', { status: 403 })
+  assert.equal((await s.mirrorAction({ channel: 'email', connector: 'google-work', ext: 't9', action: 'archive' }, { fetcher: refused, dir })).ok, false)
 })

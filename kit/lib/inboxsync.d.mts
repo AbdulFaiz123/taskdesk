@@ -1,7 +1,7 @@
-export type SyncSource = { id: string; channel: string; connector?: string; account?: string; cursor?: string; since?: number };
+export type SyncSource = { id: string; channel: string; connector?: string; account?: string; cursor?: string; since?: number; /** Gmail: the conversations the Inbox has (ext) */ known?: string[] };
 export type SyncMessage = { id: string; from: string; fromMe: boolean; at: number; text: string; to?: string; reply?: string };
-export type SyncThread = { ext: string; subject?: string; url?: string; people: string[]; messages: SyncMessage[]; auto?: boolean };
-export type SyncResult = { id: string; ok: boolean; cursor?: string; threads?: SyncThread[]; error?: string; unsupported?: boolean; /** first run, expired cursor or more than one run can read: history, no sessions */ catchup?: boolean };
+export type SyncThread = { ext: string; subject?: string; url?: string; people: string[]; messages: SyncMessage[]; auto?: boolean; /** the person wrote last */ mine?: boolean; /** found by the mirror: history, no session */ history?: boolean };
+export type SyncResult = { id: string; ok: boolean; cursor?: string; threads?: SyncThread[]; error?: string; unsupported?: boolean; /** first run, expired cursor or more than one run can read: history, no sessions */ catchup?: boolean; /** Gmail: the threads in the inbox now, the unread ones, and whether the list is whole */ inbox?: string[]; unread?: string[]; inboxComplete?: boolean; unreadComplete?: boolean };
 export type Readable = { connector: string; channel: 'email' | 'slack'; account: string; label: string };
 export function readable(opts?: { fetcher?: typeof fetch; dir?: string }): Promise<{ connectors: Readable[] }>;
 export function runSync(input: { sources: SyncSource[] }, opts?: { fetcher?: typeof fetch; dir?: string; now?: number }): Promise<{ results: SyncResult[] }>;
@@ -12,3 +12,6 @@ export type SendResult = { ok: boolean; messageId?: string; url?: string; to?: s
 export function sendReply(s: SendInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<SendResult>;
 export function gmailReply(th: unknown, me: string, text: string, to?: string): { raw: string; to: string[]; cc: string[] };
 export function splitAddresses(v: string): string[];
+export type MirrorAction = 'archive' | 'inbox' | 'read' | 'unread';
+export type MirrorInput = { channel: string; connector?: string; account?: string; ext: string; action: MirrorAction; ts?: string };
+export function mirrorAction(a: MirrorInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<{ ok: boolean; skipped?: boolean; error?: string }>;

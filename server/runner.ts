@@ -896,7 +896,8 @@ function inboxAppend(task: Task): string {
   if (task.incognito || task.channel !== 'inbox') return '';
   const t = threadOfTask(task.owner ?? null, task.id);
   if (!t) return '';
-  return inboxThreadNote(ownerName(task), t, readInbox(task.owner ?? null).sources.find((s) => s.id === t.source));
+  const d = readInbox(task.owner ?? null);
+  return inboxThreadNote(ownerName(task), t, d.sources.find((s) => s.id === t.source), d.rules);
 }
 
 /** Card media from another place: copied to this Mac so the app can play them. */

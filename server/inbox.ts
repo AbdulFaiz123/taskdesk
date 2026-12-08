@@ -36,7 +36,7 @@ export function readInbox(person: string | null): InboxData {
   let data: InboxData = { sources: [], threads: [] };
   try {
     const raw = JSON.parse(fs.readFileSync(fileOf(person), 'utf8')) as Partial<InboxData>;
-    data = { agent: typeof raw.agent === 'string' ? raw.agent : undefined, sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [], ...(raw.auto && typeof raw.auto === 'object' ? { auto: raw.auto } : {}) };
+    data = { agent: typeof raw.agent === 'string' ? raw.agent : undefined, ...(typeof raw.rules === 'string' && raw.rules.trim() ? { rules: raw.rules } : {}), sources: Array.isArray(raw.sources) ? raw.sources : [], threads: Array.isArray(raw.threads) ? raw.threads : [], ...(raw.auto && typeof raw.auto === 'object' ? { auto: raw.auto } : {}) };
   } catch (e) {
     // Only a missing file starts empty; a file that does not read must not be overwritten by the next save.
     if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`The inbox file does not read: ${(e as Error).message}`);
@@ -98,6 +98,28 @@ export function setAuto(person: string | null, body: Record<string, unknown>): A
   data.auto = cur;
   save(person, data);
   return cur;
+}
+
+// ---- Sorting rules ----
+
+/** The person's own rules for sorting their messages (what needs them, what is only to know, what goes to the archive):
+ *  one text, given to every conversation's agent (inboxThreadNote). Empty = the agent's own judgement. */
+export const RULES_MAX = 20_000;
+export function rulesOf(person: string | null): string {
+  try {
+    return readInbox(person).rules?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function setRules(person: string | null, text: unknown): string {
+  if (typeof text !== 'string') throw new Error('rules must be text');
+  const data = readInbox(person);
+  const v = text.replace(/\r\n/g, '\n').trim().slice(0, RULES_MAX);
+  data.rules = v || undefined;
+  save(person, data);
+  return v;
 }
 
 // ---- One session per conversation ----
@@ -383,17 +405,60 @@ export function removeThread(person: string | null, id: string) {
   save(person, data);
 }
 
-/** Threads whose snooze ended come back (Needs you, unread). Run by the timer in routes/inbox.ts. */
-export function wakeSnoozed(person: string | null, now = Date.now()): number {
+/** Threads whose snooze ended come back (Needs you, unread). Run by the timer in routes/inbox.ts; returns them. */
+export function wakeSnoozed(person: string | null, now = Date.now()): InboxThread[] {
   const data = readInbox(person);
-  let n = 0;
+  const woke: InboxThread[] = [];
   for (const t of data.threads) {
     if (t.snoozeUntil && t.snoozeUntil <= now) {
       t.snoozeUntil = undefined;
       t.unread = true;
       if (t.state === 'done' || t.state === 'handled' || t.state === 'fyi') t.state = 'needs';
-      n++;
+      woke.push(t);
     }
+  }
+  if (woke.length) save(person, data);
+  return woke;
+}
+
+/** When Taskdesk last changed this thread in the real mailbox (the sync leaves it alone for a moment, `MIRROR_QUIET`). */
+export const MIRROR_QUIET = 3 * 60_000;
+export function markMirrored(person: string | null, id: string, now = Date.now()) {
+  const data = readInbox(person);
+  const t = data.threads.find((x) => x.id === id);
+  if (!t) return;
+  t.mirroredAt = now || undefined;
+  save(person, data);
+}
+
+/**
+ * The Gmail inbox, mirrored: a conversation archived in Gmail is Done here, one moved back into the Gmail inbox opens
+ * here again (a snooze ends with it), and read / unread follow Gmail. Not for a thread Taskdesk changed in Gmail a moment
+ * ago (`MIRROR_QUIET`: the list may be older than that change). `complete`: the whole inbox was listed (else nothing is
+ * taken as archived). Returns how many threads changed.
+ */
+export function applyMirror(person: string | null, sourceId: string, m: { inbox: string[]; unread: string[]; complete: boolean; unreadComplete?: boolean }, now = Date.now()): number {
+  const data = readInbox(person);
+  const inbox = new Set(m.inbox);
+  const unread = new Set(m.unread);
+  let n = 0;
+  for (const t of data.threads) {
+    if (t.source !== sourceId) continue;
+    if (t.mirroredAt && now - t.mirroredAt < MIRROR_QUIET) continue;
+    if (t.draft?.state === 'sending') continue;
+    const before = JSON.stringify([t.state, t.unread, t.snoozeUntil]);
+    if (inbox.has(t.ext)) {
+      if (t.state === 'done' || t.snoozeUntil) {
+        t.snoozeUntil = undefined;
+        if (t.state === 'done') t.state = t.draft ? 'draft' : 'needs';
+      }
+      // Read state only from a whole list of the unread ones (a cut list would mark the rest read).
+      if (m.unreadComplete ?? m.complete) t.unread = unread.has(t.ext);
+    } else if (m.complete && t.state !== 'done' && !t.snoozeUntil) {
+      t.state = 'done';
+      t.unread = false;
+    }
+    if (JSON.stringify([t.state, t.unread, t.snoozeUntil]) !== before) n++;
   }
   if (n) save(person, data);
   return n;

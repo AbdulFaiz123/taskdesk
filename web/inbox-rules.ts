@@ -50,6 +50,8 @@ export type InboxThread = {
   draft?: InboxDraft;
   unread?: boolean;
   snoozeUntil?: number;
+  /** When Taskdesk last changed it in the real mailbox (server/inbox.ts markMirrored). */
+  mirroredAt?: number;
   updatedAt: number;
   /** The newest message's time (the list's order). */
   lastAt?: number;
@@ -90,7 +92,7 @@ export type AutoDraft = { on: boolean; provider?: string; model?: string };
 export const AUTO_DEFAULT: AutoDraft = { on: true };
 
 /** `agent`: from before the sync in code (an agent task filled the Inbox); read nowhere any more. */
-export type InboxData = { agent?: string; sources: InboxSource[]; threads: InboxThread[]; auto?: AutoDraft };
+export type InboxData = { agent?: string; sources: InboxSource[]; threads: InboxThread[]; auto?: AutoDraft; /** The person's sorting rules (Channels and style). */ rules?: string };
 
 /** The cheaper model of a provider for drafts: Sonnet on Claude, a mini/flash/haiku-class model elsewhere, else the
  *  provider's first model. `cheapOpen` is OpenRouter's current cheap open model (openmodels.ts). */
@@ -227,6 +229,30 @@ export function threadOrder(messages: InboxMessage[]): ShownMessage[] {
     out.push({ ...r, depth: 0 });
     for (const k of (kids.get(r.id) ?? []).sort((a, b) => a.at - b.at)) out.push({ ...k, depth: 1 });
   }
+  return out;
+}
+
+/** How a mail thread shows, like Superhuman: the newest message and the ones nobody answered yet open, the others one
+ *  line each, and a long run of older ones folded into one "N more" line (after the first message). `opened` are the
+ *  messages the person clicked open; `all` shows the folded run as lines. Chats (Slack and the others) show every message whole. Pure, tested. */
+export type FoldItem = { kind: "open"; m: ShownMessage } | { kind: "line"; m: ShownMessage } | { kind: "more"; ids: string[] };
+export function foldThread(shown: ShownMessage[], chat: boolean, opened: ReadonlySet<string> = new Set(), all = false): FoldItem[] {
+  if (chat || shown.length <= 2) return shown.map((m) => ({ kind: "open", m }));
+  const lastMine = shown.reduce((i, m, k) => (m.fromMe ? k : i), -1);
+  const open = (m: ShownMessage, k: number) => k === shown.length - 1 || (k > lastMine && !m.fromMe) || opened.has(m.id);
+  const out: FoldItem[] = [];
+  let run: ShownMessage[] = [];
+  const flush = () => {
+    if (run.length > 2 && !all) out.push({ kind: "more", ids: run.map((m) => m.id) });
+    else for (const m of run) out.push({ kind: "line", m });
+    run = [];
+  };
+  shown.forEach((m, k) => {
+    if (open(m, k)) return flush(), out.push({ kind: "open", m });
+    if (k === 0) return out.push({ kind: "line", m });
+    run.push(m);
+  });
+  flush();
   return out;
 }
 
