@@ -45,7 +45,7 @@ buttons, in one inbox on the web, the desktop app, your phone and WhatsApp.
 ### Your own server, about 10 minutes (recommended)
 
 Agents keep working around the clock, also while your computer sleeps. You need an Ubuntu 24.04 machine (4 vCPU and
-8 GB RAM is a good start; DigitalOcean, Hetzner, Vultr, AWS or your own box), nothing else: no account anywhere. The
+8 GB RAM is a good start; DigitalOcean, AWS, Google Cloud, Vultr or your own box), nothing else: no account anywhere. The
 server brings its own private network ([docs/mesh.md](docs/mesh.md)); you open it with the desktop app or the phone app
 and the join code it prints at the end. The web UI is never on the public internet. Already on Tailscale? It can use
 your tailnet instead ([docs/deploy.md](docs/deploy.md)).

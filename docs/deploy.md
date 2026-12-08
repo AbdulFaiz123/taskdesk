@@ -7,7 +7,7 @@ one-time code; the web UI and the API are never on the public internet.
 
 You need:
 
-- A cloud account (DigitalOcean, Hetzner, Vultr, Linode, AWS, ... any provider with Ubuntu 24.04).
+- A cloud account (DigitalOcean, AWS, Google Cloud, Vultr, Akamai (Linode), ... any provider with Ubuntu 24.04).
 - The Taskdesk desktop app ([Windows, Linux](https://github.com/taskdeskdev/taskdesk/releases/tag/desktop); on a Mac:
   [SETUP.md](../SETUP.md)) or the phone app, on the device you open Taskdesk on.
 - A model account for the agents: a Claude subscription (recommended), or Codex, OpenRouter, ... The welcome tour
@@ -35,13 +35,13 @@ runcmd:
 | Provider | Where | Size (4 vCPU, 8 GB) | About |
 | --- | --- | --- | --- |
 | DigitalOcean | [Create Droplet](https://cloud.digitalocean.com/droplets/new?image=ubuntu-24-04-x64&size=s-4vcpu-8gb) → Advanced options → Add initialization scripts | `s-4vcpu-8gb` (Basic, Regular) | $48 / month |
-| Hetzner | [Cloud console](https://console.hetzner.cloud/) → your project → Add server → Cloud config | CX33 or CPX31 | €7–17 / month |
+| AWS EC2 | [Launch instance](https://console.aws.amazon.com/ec2/home#LaunchInstances:) → Advanced details → User data | `t3.large` or bigger | ~$60 / month |
+| Google Cloud | [Create instance](https://console.cloud.google.com/compute/instancesAdd) → Advanced → Management → Metadata, key `user-data` | `e2-standard-4` | ~$100 / month |
 | Vultr | [Deploy](https://my.vultr.com/deploy/) → Cloud Compute → Additional features → Cloud-init user data | 4 vCPU, 8 GB | $40–48 / month |
-| Linode (Akamai) | [Create Linode](https://cloud.linode.com/linodes/create) → Add user data | Linode 8 GB | $48 / month |
-| AWS EC2 | Launch instance → Advanced details → User data | `t3.large` or bigger | ~$60 / month |
+| Akamai (Linode) | [Create Linode](https://cloud.linode.com/linodes/create) → Add user data | Linode 8 GB | $48 / month |
 
-Prices change; check the provider. A provider firewall in front of the machine (AWS security groups, Hetzner's cloud
-firewall) must let in 22/tcp, 443/tcp, 3478/udp and 41642/udp.
+Prices change; check the provider. 2 vCPU and 4 GB work too, from about $24 a month. A provider firewall in front of
+the machine (AWS security groups, Google Cloud's VPC firewall) must let in 22/tcp, 443/tcp, 3478/udp and 41642/udp.
 
 ## 2. Your join code
 
