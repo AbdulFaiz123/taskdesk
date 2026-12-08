@@ -138,8 +138,8 @@ const desktopUpdater = () => (window as Window & { taskdeskApp?: DesktopUpdater 
 const macUpdater = () => desktopUpdater()?.updateNow;
 // When this browser asked the server for an update (ms), kept across a reload: the panel follows it to the end.
 const SRV_ASKED_KEY = "srv-update-asked";
-import { sideQuestion, withNote } from "./dock.ts";
-import { DOCK_KEY } from "./Dock.tsx";
+import { withNote } from "./dock.ts";
+import { CARD_CLOSE, CARD_FOLD, DOCK_KEY } from "./Dock.tsx";
 import { behindLabel, updateLabel } from "./serverinfo.ts";
 
 // A view is where a task shows. Status is the service's; a reminder or a workflow waiting for its next run hides a task from Needs you.
@@ -2660,11 +2660,9 @@ export function App() {
       }
       // The message and the answered card show now; the service gets them in the background.
       // Files still uploading: the typed text shows now, the reply with the file list goes when they are up.
-      // A side question keeps its card open (server runner.ts markAnswered): it does not show as answered meanwhile.
-      const keep = card?.kind === "ask" && sideQuestion(card, text);
       recordSent(task.id, text, card?.kind === "ask" ? `Answered “${card.question.slice(0, 40)}”` : "Sent a message");
       const p = mutate(task.id, patches.reply(mode), () =>
-        sendNow(task.id, text, mode, keep ? undefined : askId, async () => api.reply(task.id, full ? await full() : text, mode, askId)),
+        sendNow(task.id, text, mode, askId, async () => api.reply(task.id, full ? await full() : text, mode, askId)),
       );
       noteSent();
       if (mode === "continue" && task.status === "input") decided(task, "Sent", false);
@@ -2849,6 +2847,23 @@ export function App() {
         keys: "Q",
         when: !!task,
         run: () => window.dispatchEvent(new Event("taskdesk:ask")),
+      },
+      {
+        id: "card-fold",
+        label: "Fold or open the card",
+        group: "This task",
+        keys: "M",
+        when: !!task,
+        run: () => window.dispatchEvent(new Event(CARD_FOLD)),
+      },
+      {
+        id: "card-close",
+        label: "Close the question card",
+        group: "This task",
+        keys: "W",
+        hint: "Without an answer; the agent decides whether it still needs it",
+        when: !!task,
+        run: () => window.dispatchEvent(new Event(CARD_CLOSE)),
       },
       {
         id: "quote",
@@ -4128,6 +4143,8 @@ export function App() {
       else if (k === "e") act(() => void archive());
       else if (k === "q" && task) act(() => window.dispatchEvent(new Event("taskdesk:ask")));
       else if (k === "a" && task) act(() => window.dispatchEvent(new Event(QUOTE_MSG)));
+      else if (k === "m" && task && !creating) act(() => window.dispatchEvent(new Event(CARD_FOLD)));
+      else if (k === "w" && task && !creating) act(() => window.dispatchEvent(new Event(CARD_CLOSE)));
       else if (k === "z") act(() => void undo());
       else if (e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight") && sideTabs.length) act(() => stepSideChat(e.key === "ArrowLeft" ? -1 : 1));
       else if (k === "n" && mainTask && !creating) act(() => void newSideChat());

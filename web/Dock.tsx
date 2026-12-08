@@ -25,6 +25,7 @@ import {
 } from "./Chat.tsx";
 import { doneSteps, proposalButtons, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
 import { openApproval } from "./approval.ts";
+import { api } from "./api.ts";
 import { I } from "./icons.tsx";
 import { MacCmd } from "./Mac.tsx";
 import { Md } from "./md.tsx";
@@ -59,23 +60,107 @@ export type DockProps = {
   onWrite: () => void;
 };
 
+/** M folds or opens the open card, W closes an open question card (App.tsx sends them). */
+export const CARD_FOLD = "taskdesk:card-fold";
+export const CARD_CLOSE = "taskdesk:card-close";
+
+/** Cards the person folded, by id, on this device: a folded card stays folded across a reload; a new card comes in open. */
+const FOLDED_KEY = "taskdesk:folded-cards";
+const readFolded = (): string[] => {
+  try {
+    const v = JSON.parse(localStorage.getItem(FOLDED_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+};
+function useFolded(id: string): [boolean, (on: boolean) => void] {
+  const [on, setOn] = useState(() => readFolded().includes(id));
+  useEffect(() => setOn(readFolded().includes(id)), [id]);
+  const set = (v: boolean) => {
+    setOn(v);
+    const rest = readFolded().filter((x) => x !== id);
+    try {
+      localStorage.setItem(FOLDED_KEY, JSON.stringify(v ? [...rest, id].slice(-50) : rest));
+    } catch {
+      /* private mode: folded for this view only */
+    }
+  };
+  return [on, set];
+}
+
 /** The open card, the last thing in the chat's stream: only ever one (web/dock.ts). The open question, else a
- *  proposal, else the done card. Nothing when nothing waits for the person. */
+ *  proposal, else the done card. Nothing when nothing waits for the person. Every card folds to one line (M, the
+ *  chevron); a question card also closes (W, the ×): it goes away without an answer and the agent decides whether to
+ *  put it up again (server routes/tasks.ts `close-card`). */
 export function OpenCards(p: DockProps) {
-  const { dock } = p;
-  if (dock.asks.length) {
-    const ask = dock.asks[0];
+  const { dock, task } = p;
+  const ask = dock.asks[0];
+  const split = !ask && dock.proposal?.proposal?.kind === "split" && dock.proposal.proposal.title ? dock.proposal : null;
+  const card = ask ?? dock.proposal ?? dock.done;
+  const [folded, setFolded] = useFolded(card?.id ?? "");
+  const offer = !!ask?.offer && ask.options.length >= 2 && !ask.commands.length;
+  const closable = !!ask && !offer;
+  const close = () => {
+    if (closable) void api.closeCard(task.id, ask.id).catch((e) => console.error(e));
+  };
+  const fold = useRef(() => {});
+  fold.current = () => card && !offer && setFolded(!folded);
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    const f = () => fold.current();
+    const c = () => closeRef.current();
+    window.addEventListener(CARD_FOLD, f);
+    window.addEventListener(CARD_CLOSE, c);
+    return () => {
+      window.removeEventListener(CARD_FOLD, f);
+      window.removeEventListener(CARD_CLOSE, c);
+    };
+  }, []);
+  if (!card) return null;
+  const label = ask ? (ask.approval ? "Needs your passkey" : "Needs you") : dock.done ? "Done" : "Taskdesk suggests";
+  if (folded && !offer) {
+    const line = (ask ?? dock.proposal)?.question ?? dock.done?.summary ?? "";
     return (
-      <section className="dock" aria-label="Needs you">
-        {ask.offer && ask.options.length >= 2 && !ask.commands.length ? <DockOffer key={ask.id} p={p} ask={ask} /> : <DockAsk key={ask.id} p={p} ask={ask} />}
+      <section className="dock" aria-label={label}>
+        <button type="button" className="dock-card dock-folded" onClick={() => setFolded(false)} data-tip="Open the card · M">
+          <span className="dock-folded-label">{label}</span>
+          <span className="dock-folded-text">{line.replace(/[*_`#>]/g, "").split("\n")[0]}</span>
+          <span className="dock-folded-up">
+            <I.chevronDown />
+          </span>
+        </button>
       </section>
     );
   }
-  const split = dock.proposal?.proposal?.kind === "split" && dock.proposal.proposal.title ? dock.proposal : null;
-  const body = split ? <DockSplit key={split.id} p={p} ask={split} /> : dock.proposal ? <DockProposal key={dock.proposal.id} p={p} ask={dock.proposal} /> : dock.done ? <DockDone key={dock.done.id} p={p} done={dock.done} /> : null;
-  if (!body) return null;
+  const body = ask ? (
+    offer ? (
+      <DockOffer key={ask.id} p={p} ask={ask} />
+    ) : (
+      <DockAsk key={ask.id} p={p} ask={ask} />
+    )
+  ) : split ? (
+    <DockSplit key={split.id} p={p} ask={split} />
+  ) : dock.proposal ? (
+    <DockProposal key={dock.proposal.id} p={p} ask={dock.proposal} />
+  ) : dock.done ? (
+    <DockDone key={dock.done.id} p={p} done={dock.done} />
+  ) : null;
   return (
-    <section className="dock" aria-label={dock.done ? "Done" : "Taskdesk suggests"}>
+    <section className="dock has-ctl" aria-label={label}>
+      {!offer && (
+        <div className="dock-ctl">
+          <button type="button" className="icon-btn sm" onClick={() => setFolded(true)} aria-label="Fold the card" data-tip="Fold the card to one line · M">
+            <I.minimize />
+          </button>
+          {closable && (
+            <button type="button" className="icon-btn sm" onClick={close} aria-label="Close the card" data-tip="Close the card without an answer; the agent decides whether it still needs it · W">
+              <I.close />
+            </button>
+          )}
+        </div>
+      )}
       {body}
     </section>
   );

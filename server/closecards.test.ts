@@ -1,6 +1,5 @@
 // Outdated question cards: the agent closes the ones that no longer fit (close_question), a done report closes the
-// rest, a Mac command that ran without its card closes the card that waited for it, and an answer-only turn never
-// reopens a card the agent closed.
+// rest, and a Mac command that ran without its card closes the card that waited for it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

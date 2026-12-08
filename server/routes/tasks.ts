@@ -17,7 +17,7 @@ import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
 import { GATE_MIN_GAP, minGap } from '../schedgate.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
+import { askSmall, closeAsk, nextCron, openAsks, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, label as modelLabel } from '../providers.ts';
 import { unsupported } from '../engines.ts';
@@ -267,6 +267,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
     case 'cancel-queued':
     case 'send-now':
     case 'explain':
+    case 'close-card': // the × on the open question card
       return 'reply';
     case 'unschedule':
     case 'resume-job':
@@ -849,6 +850,20 @@ export function register(router: Router) {
           if (!ex) return json(res, 400, { error: 'No such option.' });
           if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           void sendAs(ctx, task.id, ex.text, 'wait', undefined, ex.note);
+          return json(res, 200, { ok: true });
+        }
+        if (action === 'close-card') {
+          // The × on the open question card: the card goes away without an answer. The agent hears it with the next
+          // message (`notes`) and decides itself whether to put the card up again.
+          const ask = found0(task.id, String(body.askId ?? ''));
+          if (!ask || ask.proposal) return json(res, 400, { error: 'No such card.' });
+          const who = userName(actorPerson(ctx) ?? task.owner ?? currentPerson());
+          if (!closeAsk(task.id, ask.id, `${who} closed it.`)) return json(res, 409, { error: 'The card is no longer open.' });
+          const t = getTask(task.id);
+          if (t) {
+            const note = `[Taskdesk: ${who} closed your card "${ask.question}" without an answer. Go by ${who}'s next message; put the card up again with ask_user only if you still need its answer.]`;
+            updateTask(t.id, { notes: [...(t.notes ?? []), note], ...(t.status === 'input' && t.pending === 'ask' && !openAsks(t.id).length ? { pending: 'reply' } : {}) });
+          }
           return json(res, 200, { ok: true });
         }
         if (action === 'next') {

@@ -135,24 +135,24 @@ const turnInput = (needle: string) =>
     .map((f) => fs.readFileSync(path.join(log, f), 'utf8'))
     .find((s) => s.includes(needle)) ?? '';
 
-test('a side question in the reply box keeps the open choice card: the agent only answers, the card stays', async () => {
+test('a side question in the reply box closes the open choice card: the agent decides whether it comes back', async () => {
   const task = newTask();
   const card = choiceCard(task.id);
   // The reply box sends the open card's id along.
   await send(task.id, 'What are the options again?', 'continue', 'person', card.id, { person: 'sam' });
-  assert.equal(isAnswered(task.id, card.id), false, 'the card is not closed by the question');
+  assert.equal(isAnswered(task.id, card.id), true, 'the question closes the card');
   await until('the turn ended', () => !isRunning(task.id) && store.getEvents(task.id).some((e) => e.kind === 'assistant'));
-  await until('back to the card', () => store.getTask(task.id)?.pending === 'ask');
+  await until('a reply waits', () => store.getTask(task.id)?.pending === 'reply');
   assert.equal(store.getTask(task.id)?.status, 'input');
-  assert.equal(isAnswered(task.id, card.id), false, 'the card is still open after the answer');
+  assert.equal(isAnswered(task.id, card.id), true, 'the card does not come back by itself');
   const msg = store.getEvents(task.id).find((e) => e.kind === 'user');
-  assert.ok(msg?.kind === 'user' && msg.asks === true, 'the question is stamped asks at once');
+  assert.ok(msg?.kind === 'user' && !msg.asks, 'a message that closed a card is never stamped asks');
   const input = turnInput('What are the options again?');
-  assert.match(input, /the card stays open with its options/, 'the agent hears the card is still open');
-  assert.doesNotMatch(input, /counts as the answer/);
+  assert.match(input, /The card is closed now and off the screen/);
+  assert.match(input, /put the card up again with ask_user/);
 });
 
-test('a pick or a written answer without a question still closes the card', async () => {
+test('a pick or a written answer closes the card', async () => {
   for (const text of ['EU', 'Take the US one.', 'EU\n\nbut why not US?']) {
     const task = newTask();
     const card = choiceCard(task.id);

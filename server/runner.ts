@@ -27,7 +27,7 @@ import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, 
 import { jobLast } from './worklist.ts';
 import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
-import { type AskEv, answerNote, closedNote, asksSomething, keptOpenNote, leftNote, sideQuestion, stateBefore } from './asks.ts';
+import { type AskEv, answerNote, closedNote, asksSomething, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
 import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { claudeSpawnerFor, engineRelay, freeUnit, runAs, stopRunAs, unitForTask, withRefusal, wrapperExit, wrapperHasEngineRelay, wrapperHasRelay, wrapperRefusal, type RelayStart } from './runas.ts';
@@ -660,8 +660,6 @@ type Run = {
   askedIds?: string[];
   /** A scheduled run: the task's state before it (a quiet run keeps a reply or done card that still waits). */
   prior?: { status: Task['status']; pending: Task['pending'] };
-  /** Question cards the person's composer messages of this turn marked answered: open again when they only asked questions. */
-  reopen: string[];
   /** The Claude Code session (cancel a queued message). */
   q?: ReturnType<typeof query>;
   /** The last conversation entry seen in the session: the parent of the next message the CLI reads. */
@@ -1051,30 +1049,25 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
 export const openAsks = (taskId: string) => getEvents(taskId).filter((e): e is AskEv => e.kind === 'ask' && !e.answered && !e.proposal);
 
 /**
- * The person answered a question: the one they clicked, or else the newest (only one is open: a new card replaces
- * the older one; old data may still have more).
- * Returns a note for the agent: that the card is closed now, and what ran of its commands, or that it stays open (a
- * side question). `who`: the name of who answered; `text`: their message (null for a system message that answers a
- * card: its commands all ran); `msgId`: the person's message event.
+ * The person answered a question: the one they clicked, or else the newest (only one is open: a new card replaces the
+ * older one; old data may still have more).
+ * Every message of the person closes the card, also a side question ("What are the options again?"): the card goes
+ * off the screen and the agent decides whether it still needs it and then puts it up again (`closedNote`).
+ * Returns a note for the agent: that the card is closed now, and what ran of its commands. `who`: the name of who
+ * answered; `text`: their message (null for a system message that answers a card: its commands all ran); `msgId`: the
+ * person's message event.
  */
 function markAnswered(taskId: string, askId: string | undefined, who: string, text: string | null, msgId?: string): string {
   const open = openAsks(taskId);
   const ev = askId ? open.find((e) => e.id === askId) : open[open.length - 1];
   if (!ev) return '';
-  // A side question typed while a choice card is open ("What are the options again?") answers nothing, like an
-  // Explain click: the card stays open and the agent only answers. The message is stamped `asks` at once, so the
-  // clients never read it as the card's answer (web/dock.ts cardAnswers).
-  if (text !== null && sideQuestion(ev, text)) {
-    if (msgId) patchEvent(taskId, msgId, { asks: true });
-    return keptOpenNote(ev, who);
-  }
   patchEvent(taskId, ev.id, { answered: true });
-  // A message sent with the card's id (an option, or the reply box while the card is open) is that card's answer; on a
-  // card that wants text also when it asks something back. A message without the id answers the newest card for now:
-  // an answer-only turn opens it again.
-  if (!askId) running.get(taskId)?.reopen.push(ev.id);
+  // The message answered a card: it is never stamped `asks` at the turn's end (that stamp marks a question the card
+  // stayed open for in older chats, web/dock.ts cardAnswers).
+  const run = running.get(taskId);
+  if (run?.askedIds && msgId) run.askedIds = run.askedIds.filter((id) => id !== msgId);
   // The agent learns that the card is gone (else it keeps pointing to it): what ran of its commands, and that it is closed.
-  return answerNote(getEvents(taskId), ev, who) + (text === null ? '' : closedNote(ev, text, who, !askId));
+  return answerNote(getEvents(taskId), ev, who) + (text === null ? '' : closedNote(ev, text, who));
 }
 
 /** The person's own words of a message (without what Taskdesk added for the agent), for `closedNote`. */
@@ -1085,22 +1078,18 @@ const ownText = (taskId: string, evIds: string[], fallback: string): string => {
 
 /**
  * The agent closes an open question card that no longer applies (the state changed, it was solved another way). The
- * card stays in the chat, faded, with the reason; an answer-only turn never reopens it.
+ * card stays in the chat, faded, with the reason.
  */
 export function closeAsk(taskId: string, askId: string, reason: string) {
   const ev = closableAsks(taskId).find((e) => e.id === askId);
   if (!ev) return false;
   patchEvent(taskId, ev.id, { answered: true, closed: reason.trim().slice(0, 300) || 'No longer needed.', mac: {} });
-  const run = running.get(taskId);
-  if (run) run.reopen = run.reopen.filter((id) => id !== ev.id);
   return true;
 }
 
-/** The cards the agent may still close: the open ones, and those the person's message of this turn answered for now
- *  (an answer-only turn opens them again at its end). */
+/** The cards the agent may still close: the open ones. */
 export function closableAsks(taskId: string): AskEv[] {
-  const again = new Set(running.get(taskId)?.reopen ?? []);
-  return getEvents(taskId).filter((e): e is AskEv => e.kind === 'ask' && (!e.proposal || e.proposal.kind === 'mac') && !(e as { closed?: string }).closed && (!e.answered || again.has(e.id)));
+  return getEvents(taskId).filter((e): e is AskEv => e.kind === 'ask' && (!e.proposal || e.proposal.kind === 'mac') && !(e as { closed?: string }).closed && !e.answered);
 }
 
 const STILL_OPEN = '[Taskdesk: still open';
@@ -1189,7 +1178,6 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     live: new Set(),
     tools: new Set(),
     idle: false,
-    reopen: [],
     ...(by === 'person' && !redelivered ? { before: { status: task0.status, pending: task0.pending }, asked: explain || asksSomething(text), askedIds: evIds } : {}),
     ...(by === 'system' && scheduledRuns.has(task0.id) ? { prior: { status: task0.status, pending: task0.pending } } : {}),
   };
@@ -2883,12 +2871,10 @@ async function settleTurn(taskId: string, run: Run) {
     return;
   }
   // The person asked something and the agent answered in plain text. The answer is the person's to read, with no
-  // orchestrator: the task goes back to where it was (its open question or done card stays), else a reply.
-  // Cards the agent closed in this turn stay closed (closeAsk takes them off reopen).
+  // orchestrator: the task goes back to where it was (its done card stays), else a reply.
   // The person's message is marked `asks`: every client then reads it like an Explain click (web/dock.ts movesOn, the
   // iPhone's dockDone), so the done card the task goes back to shows again under the answer, not only in the list.
   if (run.before && run.asked) {
-    for (const id of run.reopen) patchEvent(taskId, id, { answered: false });
     for (const id of run.askedIds ?? []) {
       const ev = getEvents(taskId).find((e) => e.id === id);
       if (ev?.kind === 'user' && !ev.explain) patchEvent(taskId, id, { asks: true });
@@ -3679,7 +3665,6 @@ type RunSnap = {
   outcome: TurnOutcome;
   toolEvents: [string, string][];
   unread: [string, Pushed][];
-  reopen: string[];
   scheduled: boolean;
 } & Pick<Run, 'before' | 'asked' | 'askedIds' | 'prior' | 'fresh' | 'keepFresh' | 'compact'>;
 /** A Codex or agy turn under the relay, for the reattach: Codex's lines the service handled; agy's session, the id of
@@ -3701,7 +3686,6 @@ export function snapshotRun(taskId: string, run: Run): RunSnap {
     outcome: run.outcome,
     toolEvents: [...(run.toolEvents ?? new Map<string, string>())],
     unread: [...run.inbox.unread],
-    reopen: run.reopen,
     scheduled: scheduledRuns.has(taskId),
     before: run.before,
     asked: run.asked,
@@ -3723,7 +3707,6 @@ export function runFromSnap(taskId: string, s: RunSnap): Run {
     live: new Set(s.live),
     idle: s.idle,
     account: s.account,
-    reopen: s.reopen ?? [],
     lastUuid: s.lastUuid,
     tools: new Set(s.tools),
     toolEvents: new Map(s.toolEvents),

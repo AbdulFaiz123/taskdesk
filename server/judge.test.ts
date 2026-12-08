@@ -177,11 +177,11 @@ test('A message written while a card is open closes the card, and the agent is t
   const ev = store.getEvents(task.id).find((e) => e.id === card.id)!;
   assert.ok(ev.kind === 'ask' && ev.answered, 'the card is answered');
   const sent = fs.readFileSync(msgs(), 'utf8');
-  assert.match(sent, /your card \\"Click the Cloudflare box\?\\" was open, so it counts as the answer and the card is closed now/);
+  assert.match(sent, /your card \\"Click the Cloudflare box\?\\" was open. The card is closed now and off the screen/);
   assert.match(sent, /put the card up again with ask_user/);
 });
 
-test('A side question while a choice card is open keeps the card, and the agent is told to only answer', async () => {
+test('A side question while a choice card is open closes the card too; the agent decides whether to put it up again', async () => {
   const task = newTask();
   const card = store.addEvent(task.id, { kind: 'ask', question: 'Click the Cloudflare box?', options: [{ label: 'Done', reply: 'Clicked it' }], links: [], commands: [] });
   store.updateTask(task.id, { status: 'input', pending: 'ask' });
@@ -190,11 +190,9 @@ test('A side question while a choice card is open keeps the card, and the agent 
   await until('the turn ran', () => fs.existsSync(msgs()));
   await until('the task waits for the person', () => store.getTask(task.id)!.status === 'input' && !isRunning(task.id));
   const ev = store.getEvents(task.id).find((e) => e.id === card.id)!;
-  assert.ok(ev.kind === 'ask' && !ev.answered, 'the card stays open');
-  assert.equal(store.getTask(task.id)!.pending, 'ask', 'the task waits for the same card');
+  assert.ok(ev.kind === 'ask' && ev.answered, 'the card is closed');
   const sent = fs.readFileSync(msgs(), 'utf8');
-  assert.match(sent, /asked this while your card \\"Click the Cloudflare box\?\\" is open/);
-  assert.doesNotMatch(sent, /counts as the answer/);
+  assert.match(sent, /only if you still need the card's answer, put the card up again with ask_user/);
 });
 
 test('A workflow goes on while a card waits: the run sees the card, never answers it, and the task stays under Needs you', async () => {

@@ -455,6 +455,8 @@ const rawApi = {
   /** "Explain" under an option of a question card or a next step of a done card: the agent explains it in the chat;
    *  nothing is picked and the card keeps its buttons. */
   explain: (id: string, cardId: string, index: number) => call('POST', `/api/tasks/${id}/explain`, { cardId, index }),
+  /** The × on the open question card: it goes away without an answer; the agent hears it with the next message. */
+  closeCard: (id: string, askId: string) => call('POST', `/api/tasks/${id}/close-card`, { askId }),
   account: () => call<AccountInfo>('GET', '/api/account'),
   remind: (id: string, until: number, from?: RemindFrom) => call('POST', `/api/tasks/${id}/remind`, { until, ...from }),
   restore: (id: string, s: { status: Status; pending: Pending; remindAt?: number | null; resume?: boolean }) =>

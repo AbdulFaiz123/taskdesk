@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './store.ts';
-import { afterCardCommand, answerNote, closedNote, commandsLeft, keptOpenNote, leftNote, sudoCardError, usesSudo } from './asks.ts';
+import { afterCardCommand, answerNote, closedNote, commandsLeft, leftNote, sudoCardError, usesSudo } from './asks.ts';
 
 const ask = (over: Partial<Extract<ChatEvent, { kind: 'ask' }>> = {}): ChatEvent => ({
   id: 'a1',
@@ -76,18 +76,10 @@ test('the agent learns that the person closed its card: a pick in one line, a wr
   assert.match(closedNote(card, 'Send it', 'Alex'), /Alex answered your card "Send it\?" with this pick; that card is closed now/);
   assert.match(closedNote(card, 'Send it\n\nbut without the PS', 'Alex'), /with this pick/, 'option + note is a pick');
   const written = closedNote(card, 'Why not tomorrow?', 'Alex');
-  assert.match(written, /counts as the answer and the card is closed now; nothing is open for Alex to click/);
-  assert.match(written, /put the card up again with ask_user\. Never write that the card is still open/);
+  assert.match(written, /The card is closed now and off the screen; nothing is open for Alex to click/);
+  assert.match(written, /only if you still need the card's answer, put the card up again with ask_user/);
+  assert.match(written, /Never write that the card is still open/);
   assert.match(closedNote(card, 'Later', 'Alex'), /wrote this/, 'a reminder chip is no answer pick');
-  assert.match(closedNote(card, 'Why?', 'Alex', true), /comes back by itself only when you just answer/);
-});
-
-test('a side question keeps the card: the agent answers in text and puts up no new card', () => {
-  const note = keptOpenNote({ question: 'Send it?' }, 'Alex');
-  assert.match(note, /Alex asked this while your card "Send it\?" is open/);
-  assert.match(note, /the card stays open with its options/);
-  assert.match(note, /Answer in plain text and end your turn; do not put the card up again with ask_user/);
-  assert.match(note, /close the card with close_question/);
 });
 
 test('usesSudo: sudo at the start, on a later line or after ;, &&, ||, | and inside $(…), not inside a word', () => {

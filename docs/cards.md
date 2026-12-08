@@ -62,24 +62,24 @@ still needs the person on the one new card. A done card closes open questions to
 questions. "Taskdesk suggests" cards (merge, split, move,
 Mac) are the app's own and wait behind an open question.
 
-A card also closes when the person answers it: an option, its field, or any message from the reply box while it is open
-(web and iPhone send the open card's id with it, so the message is that card's answer, also when it is about something
-else). The agent is told every time (`closedNote` in `server/asks.ts`, added by `markAnswered` in `runner.ts`): a pick
-in one line; a written message with "the card is closed now, nothing is open to click; when you still need it, reply,
-then put it up again with ask_user". A message without the card's id closes it only for now (an answer-only turn opens
-it again), and its note says so. Before this, agents kept pointing to a card that was gone ("the open card is still
-valid, click it"). Cards that stay open are named under every message ("still open", `stillOpen`).
+A card also closes when the person answers it: an option, its field, or any message from the reply box while it is
+open, also a side question ("What are the options again?"). The card goes off the screen and the agent decides whether
+it still needs it: then it answers the message first and puts the card up again with `ask_user`. The agent is told
+every time (`closedNote` in `server/asks.ts`, added by `markAnswered` in `runner.ts`): a pick in one line; a written
+message with "the card is closed now, nothing is open to click; decide yourself, put it up again only if you still need
+its answer". A card never comes back by itself. Before this, a side question kept the card open, which left the card on
+the screen while the person talked about something else. Cards that stay open are named under every message ("still
+open", `stillOpen`). Older chats may still have a side question stamped `asks` that the card stayed open for:
+`cardAnswers` skips it and reads the pick after it as the answer.
 
-**A side question keeps the card open.** A message from the reply box that asks something (a `?` outside code and
-links) and picks none of the options, while a choice card is open (options to click, not a card that wants text), is
-no answer: it works like an Explain click (`sideQuestion` in `web/dock.ts`, checked in `markAnswered`). The card stays
-open with its options, the message is stamped `asks` at once (so `cardAnswers` never reads it as the card's answer: the
-pick after it is), and the agent is told the card is still there: answer in plain text, end the turn, no new
-`ask_user` (`keptOpenNote`). The plain-text turn then puts the task back under Needs you with the same card (`stateBefore`).
-The web does not show the card as answered while the message is on its way (`reply` in `App.tsx`). Should the question
-have settled the card after all, the agent acts on it and closes the card with `close_question`. Before this, the
-question closed the card and the agent, busy answering, rarely put it up again: the person had to ask for the card.
-A card that wants text (`input`, or nothing to click) still takes any message as its answer, a `?` included.
+### Fold and close
+
+The web's open card has two buttons top right (`OpenCards` in `web/Dock.tsx`): **fold** (M, the minus) puts the card
+down to one line ("Needs you · <question>", "Done · <summary>"); a click on that line or M opens it again. A folded card
+stays folded on this device across a reload (local storage, by card id); a new card comes in open. **Close** (W, the ×,
+question cards only, not proposals or the done card) closes the card without an answer (`POST /api/tasks/<id>/close-card`,
+`closeAsk` with "<name> closed it."): the task waits for a reply, and the agent hears it with the next turn (a note in
+`Task.notes`) and decides whether to put the card up again. The iPhone's dock has its own fold (↓ in the card's head).
 
 ## 1. The dock
 
@@ -96,7 +96,7 @@ On the iPhone, the one place in a task that needs the person: pinned between the
 - **iPhone: the dock sits between the chat and the reply box** (`ios/Taskdesk/Dock.swift`). It is as tall as its card, up to right below the navigation bar, and scrolls inside when the card is longer. The ↓ in the card's head folds the dock to one line ("Needs you · <question>", "Done · <summary>"); the ↑ on that line opens it again. A new card comes in open. The question's context and the Done summary always show whole.
 - Answered and closed cards leave the dock. In the chat they stay where they were, folded to the question and the
   pick with the note (or "Answered in your message below", or "No longer needed · reason"); a tap unfolds them.
-- **The reply box answers the open card** (send its `askId`), except a side question on a choice card: that keeps the card open (see "One open card").
+- **The reply box answers the open card** (send its `askId`), also with a side question (see "One open card").
 
 ### Question card in the dock
 
