@@ -11,7 +11,7 @@ import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, typ
 import { I } from "./icons.tsx";
 import { Select } from "./ui.tsx";
 import { needsYou } from "./view.ts";
-import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, byDone, byPriority, dropInto, issueBack, issueChangeText, laneOf, matches, type LaneId } from "./issues.ts";
+import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, addFieldsFor, byDone, byPriority, dropInto, issueBack, issueChangeText, laneOf, matches, type AddTarget, type LaneId } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
 import { NEW_TODO, TODOS_EVENT } from "./Todos.tsx";
 import { record, undoable } from "./undo.ts";
@@ -180,6 +180,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
   const toggleFold = (id: LaneId) => setShutLanes((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]));
   const [menu, setMenu] = useState(false);
   const [groupsOpen, setGroupsOpen] = useState(false);
+  const [addingAt, setAddingAt] = useState<string | null>(null);
   // Undo (Z): every change here goes on the app's one history (undo.ts); App.tsx's Z takes them back, newest first.
   const [importing, setImporting] = useState(false);
   const addRef = useRef<HTMLInputElement>(null);
@@ -341,6 +342,29 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
     );
   };
 
+  /** Add directly into a specific board column or list section (from its top-right + button). */
+  const addAt = (raw: string, target: AddTarget, label: string) => {
+    const title = raw.trim();
+    if (!title) return;
+    const g = group !== "all" && group !== "none" ? group : undefined;
+    const init = addFieldsFor(target, me);
+    const fields: IssueFields & { title: string } = { title, tidy: true, ...(g ? { group: g } : {}), status: init.status, assignee: init.assignee };
+    undoable(`Added “${title.slice(0, 40)}”`, () => api.addIssue(fields), (i) => api.deleteIssue(i.id).then(reloadTodos)).then(
+      (i) => {
+        setData((d) => (d ? { ...d, issues: [...d.issues.filter((x) => x.id !== i.id), i] } : d));
+        setSel(i.id);
+        if (init.startAgent) startAgent(i);
+        else flash(`Added to ${label}. We sort and tag it for you.`, { undo: true });
+      },
+      (e: Error) => flash(e.message),
+    );
+  };
+
+  const openInlineAdd = (key: string, unfoldSec?: string) => {
+    if (unfoldSec) setFolded((f) => (f[unfoldSec] ? { ...f, [unfoldSec]: false } : f));
+    setAddingAt((cur) => (cur === key ? null : key));
+  };
+
   // Page keys: before the app's own (capture), only when not typing and no dialog is open.
   const keyState = useRef({ order, sel, open, view, data });
   keyState.current = { order, sel, open, view, data };
@@ -359,13 +383,18 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
       };
       if (e.key === "Escape") {
         if (typing()) {
+          if (document.activeElement?.closest(".is-inline-add")) {
+            take();
+            setAddingAt(null);
+            return;
+          }
           if (document.activeElement?.closest(".issues-pg")) {
             take();
             (document.activeElement as HTMLElement).blur();
           }
           return;
         }
-        if (menu || groupsOpen) return take(), setMenu(false), setGroupsOpen(false);
+        if (menu || groupsOpen || addingAt) return take(), setMenu(false), setGroupsOpen(false), setAddingAt(null);
         if (s.open) return take(), setOpen(null);
         return;
       }
@@ -398,7 +427,7 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [edit, startAgent, remove, me, menu, groupsOpen]);
+  }, [edit, startAgent, remove, me, menu, groupsOpen, addingAt]);
 
   // Drag and drop on the board.
   const [drag, setDrag] = useState<string | null>(null);
@@ -584,15 +613,38 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
               </button>
             ) : (
             <header className="is-lane-head">
-              {laneTitle[l.id]}
+              <span className="is-lane-title">{laneTitle[l.id]}</span>
               <span className="n">{n}</span>
+              <span className="sp" />
               <span className="hint">{laneHint[l.id]}</span>
-              <button type="button" className="is-lane-fold" onClick={() => toggleFold(l.id)} aria-label={`Fold the column ${name}`} data-tip="Fold this column">
-                <I.chevron />
-              </button>
+              <span className="is-lane-acts">
+                <button
+                  type="button"
+                  className={`is-lane-add ${addingAt === `lane:${l.id}` ? "on" : ""}`}
+                  onClick={() => openInlineAdd(`lane:${l.id}`)}
+                  aria-label={`Add to ${l.id === "people" && multi ? "We do it" : name}`}
+                  data-tip={`Add to ${l.id === "people" && multi ? "We do it" : name}`}
+                >
+                  <I.plus />
+                </button>
+                <button type="button" className="is-lane-fold" onClick={() => toggleFold(l.id)} aria-label={`Fold the column ${name}`} data-tip="Fold this column">
+                  <I.chevron />
+                </button>
+              </span>
             </header>
             )}
             {!shut && <div className="is-lane-body">
+              {addingAt === `lane:${l.id}` && (
+                <InlineAdd
+                  variant="card"
+                  placeholder={l.id === "agents" ? "Start an agent on…" : `Add to ${l.id === "people" && multi ? "We do it" : name}…`}
+                  submitLabel={l.id === "agents" ? "Start" : "Add"}
+                  agent={l.id === "agents"}
+                  group={groupOf(group)}
+                  onAdd={(t) => addAt(t, { kind: "lane", lane: l.id }, l.id === "people" && multi ? "We do it" : name)}
+                  onClose={() => setAddingAt(null)}
+                />
+              )}
               {items.map(card)}
               {l.id === "people" && cards.map(cardTodo)}
               {l.id === "agents" && <div className={`is-drophint ${drag && laneOf(byId(drag)!) !== "agents" ? "on" : ""}`}>Drop here: an agent starts on it</div>}
@@ -673,19 +725,44 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
 
   const list = (
     <div className="is-list">
-      {sections.map((s) =>
-        s.items.length || (s.id === "todo" && cards.length) ? (
+      {sections.map((s) => {
+        const key = `${listBy}:${s.id}`;
+        const openAdd = addingAt === key;
+        const target: AddTarget = listBy === "status" ? { kind: "status", status: s.id as IssueStatus } : { kind: "who", who: s.id };
+        return s.items.length || (s.id === "todo" && cards.length) || openAdd ? (
           <section key={s.id} className="is-sec">
-            <button type="button" className="is-sec-head" onClick={() => setFolded((f) => ({ ...f, [s.id]: !f[s.id] }))} aria-expanded={!folded[s.id]}>
-              <span className={`chev ${folded[s.id] ? "" : "down"}`}>
-                <I.chevron />
-              </span>
-              {s.icon}
-              {s.title}
-              <span className="n">{s.items.length + (s.id === "todo" ? cards.length : 0)}</span>
-            </button>
+            <div className="is-sec-head">
+              <button type="button" className="is-sec-toggle" onClick={() => setFolded((f) => ({ ...f, [s.id]: !f[s.id] }))} aria-expanded={!folded[s.id]}>
+                <span className={`chev ${folded[s.id] ? "" : "down"}`}>
+                  <I.chevron />
+                </span>
+                {s.icon}
+                <span className="is-sec-title">{s.title}</span>
+                <span className="n">{s.items.length + (s.id === "todo" ? cards.length : 0)}</span>
+              </button>
+              <button
+                type="button"
+                className={`is-sec-add ${openAdd ? "on" : ""}`}
+                onClick={() => openInlineAdd(key, s.id)}
+                aria-label={`Add to ${s.title}`}
+                data-tip={`Add to ${s.title}`}
+              >
+                <I.plus />
+              </button>
+            </div>
             {!folded[s.id] && (
               <>
+                {openAdd && (
+                  <InlineAdd
+                    variant="row"
+                    placeholder={listBy === "who" && s.id === "agent" ? "Start an agent on…" : `Add to ${s.title}…`}
+                    submitLabel={listBy === "who" && s.id === "agent" ? "Start" : "Add"}
+                    agent={listBy === "who" && s.id === "agent"}
+                    group={groupOf(group)}
+                    onAdd={(t) => addAt(t, target, s.title)}
+                    onClose={() => setAddingAt(null)}
+                  />
+                )}
                 {s.items.map(row)}
                 {s.id === "todo" &&
                   cards.map((c) => (
@@ -713,8 +790,8 @@ export function IssuesPage({ tasks, cardTasks, multi, onOpenTask, onTick, flash,
               </>
             )}
           </section>
-        ) : null,
-      )}
+        ) : null;
+      })}
       {!shown.length && !cards.length && data && <div className="is-empty big">{q ? `Nothing matches “${q}”.` : "Nothing here yet. Add a to-do above."}</div>}
     </div>
   );
@@ -946,6 +1023,92 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
       ) : (
         <kbd className="is-add-key">C</kbd>
       )}
+    </div>
+  );
+}
+
+/** Inline composer opened from a column's or list section's top-right + button. */
+function InlineAdd({
+  variant,
+  placeholder,
+  submitLabel,
+  agent,
+  group,
+  onAdd,
+  onClose,
+}: {
+  variant: "card" | "row";
+  placeholder: string;
+  submitLabel: string;
+  agent?: boolean;
+  group?: IssueGroup;
+  onAdd: (title: string) => void;
+  onClose: () => void;
+}) {
+  const [v, setV] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const submit = () => {
+    const t = v.trim();
+    if (!t) return;
+    onAdd(t);
+    setV("");
+    if (agent) onClose();
+    else inputRef.current?.focus();
+  };
+  return (
+    <div className={`is-inline-add ${variant}`}>
+      {variant === "card" && group && (
+        <div className="is-inline-add-group">
+          <span className="is-gdot" style={{ background: group.color }} />
+          {group.name}
+        </div>
+      )}
+      <div className="is-inline-add-main">
+        <input
+          ref={inputRef}
+          autoFocus
+          value={v}
+          placeholder={placeholder}
+          aria-label={placeholder}
+          onChange={(e) => setV(e.target.value)}
+          onBlur={(e) => {
+            if (!v.trim() && !e.currentTarget.closest(".is-inline-add")?.contains(e.relatedTarget as Node | null)) onClose();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              submit();
+            }
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              onClose();
+            }
+          }}
+        />
+        <span className="is-inline-add-acts">
+          <button
+            type="button"
+            className={agent ? "primary" : "save"}
+            disabled={!v.trim()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={submit}
+          >
+            {agent && <I.play />}
+            {submitLabel}
+          </button>
+          <button
+            type="button"
+            className="cancel"
+            aria-label="Cancel"
+            data-tip="Cancel · esc"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={onClose}
+          >
+            <I.close />
+          </button>
+        </span>
+      </div>
     </div>
   );
 }

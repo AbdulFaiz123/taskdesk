@@ -257,3 +257,22 @@ test('the background tidy reads only what exists: a known group, at most two new
   assert.deepEqual(readTidy('{"title": "x", "group": "Nope", "labels": []}', groups, []), { title: 'x' });
   assert.deepEqual(readTidy('no json', groups, []), {});
 });
+
+test('addFieldsFor: direct + in each board lane and list section lands in the right place', () => {
+  assert.deepEqual(rules.addFieldsFor({ kind: 'lane', lane: 'backlog' }, 'ann'), { status: 'backlog', assignee: null });
+  assert.deepEqual(rules.addFieldsFor({ kind: 'lane', lane: 'people' }, 'ann'), { status: 'todo', assignee: 'ann' });
+  assert.deepEqual(rules.addFieldsFor({ kind: 'lane', lane: 'agents' }, 'ann'), { status: 'backlog', assignee: null, startAgent: true });
+  assert.deepEqual(rules.addFieldsFor({ kind: 'lane', lane: 'done' }, 'ann'), { status: 'done', assignee: 'ann' });
+  assert.equal(rules.laneOf(rules.addFieldsFor({ kind: 'lane', lane: 'backlog' }, 'ann')), 'backlog');
+  assert.equal(rules.laneOf(rules.addFieldsFor({ kind: 'lane', lane: 'people' }, 'ann')), 'people');
+  assert.equal(rules.laneOf(rules.addFieldsFor({ kind: 'lane', lane: 'done' }, 'ann')), 'done');
+
+  assert.deepEqual(rules.addFieldsFor({ kind: 'status', status: 'backlog' }, 'ann'), { status: 'backlog', assignee: null });
+  assert.deepEqual(rules.addFieldsFor({ kind: 'status', status: 'progress' }, 'ann'), { status: 'progress', assignee: 'ann' });
+  assert.deepEqual(rules.addFieldsFor({ kind: 'status', status: 'review' }, 'ann'), { status: 'review', assignee: 'ann' });
+  assert.deepEqual(rules.addFieldsFor({ kind: 'status', status: 'done' }, 'ann'), { status: 'done', assignee: 'ann' });
+
+  assert.deepEqual(rules.addFieldsFor({ kind: 'who', who: 'agent' }, 'ann'), { status: 'backlog', assignee: null, startAgent: true });
+  assert.deepEqual(rules.addFieldsFor({ kind: 'who', who: 'none' }, 'ann'), { status: 'backlog', assignee: null });
+  assert.deepEqual(rules.addFieldsFor({ kind: 'who', who: 'bob' }, 'ann'), { status: 'todo', assignee: 'bob' });
+});

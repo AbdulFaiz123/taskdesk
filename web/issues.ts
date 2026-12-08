@@ -55,6 +55,27 @@ export function dropInto(lane: LaneId, i: Laned, me: string): { status?: IssueSt
   return { assignee: 'agent', status: 'progress' };
 }
 
+export type AddTarget =
+  | { kind: 'lane'; lane: LaneId }
+  | { kind: 'status'; status: IssueStatus }
+  | { kind: 'who'; who: string };
+
+/** Initial status, assignee, and whether to start an agent when adding directly into a board column or list section. */
+export function addFieldsFor(target: AddTarget, me: string): { status: IssueStatus; assignee: string | null; startAgent?: boolean } {
+  if (target.kind === 'lane') {
+    if (target.lane === 'backlog') return { status: 'backlog', assignee: null };
+    if (target.lane === 'people') return { status: 'todo', assignee: me };
+    if (target.lane === 'agents') return { status: 'backlog', assignee: null, startAgent: true };
+    return { status: 'done', assignee: me };
+  }
+  if (target.kind === 'status') {
+    return { status: target.status, assignee: target.status === 'backlog' ? null : me };
+  }
+  if (target.who === 'agent') return { status: 'backlog', assignee: null, startAgent: true };
+  if (target.who === 'none') return { status: 'backlog', assignee: null };
+  return { status: 'todo', assignee: target.who };
+}
+
 /** The order inside a lane: urgent first by priority (none last), then the manual order (smaller first), newest first. */
 export function byPriority<T extends { priority: number; order?: number; at: number }>(a: T, b: T): number {
   const p = (x: T) => (x.priority === 0 ? 5 : x.priority);
