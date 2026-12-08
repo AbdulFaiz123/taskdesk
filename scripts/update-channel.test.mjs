@@ -2,7 +2,7 @@
 // update-mac.sh runs for real with stubs for uname, launchctl and the copy's install.sh, so nothing is installed.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -167,4 +167,34 @@ test('update-mac.sh: a fresh public install before the first release takes the t
   assert.equal(r.code, 0, r.out)
   assert.match(r.out, /No release \(vX\.Y\.Z tag\) yet: installing the trunk/)
   assert.equal(git(path.join(home, '.taskdesk/app'), 'rev-parse', 'HEAD'), ids.c)
+})
+
+test('update-mac.sh: one update at a time (a lock with the pid; a lock of a gone run is taken over)', async () => {
+  const { dir: origin } = repo()
+  const home = tmp()
+  const lock = path.join(home, '.taskdesk/update.lock')
+  fs.mkdirSync(lock, { recursive: true })
+  // Another update holds the lock: the job's quiet run leaves it, a run by hand waits and then gives up.
+  const other = spawn('sleep', ['60'])
+  try {
+    fs.writeFileSync(path.join(lock, 'pid'), `${other.pid}\n`)
+    let r = updateMac(origin, home, { ARGS: '--auto', TASKDESK_UPDATE_CHANNEL: 'trunk' })
+    assert.equal(r.code, 0, r.out)
+    assert.deepEqual(r.installed, [])
+    r = updateMac(origin, home, { TASKDESK_UPDATE_CHANNEL: 'trunk', TASKDESK_UPDATE_LOCK_WAIT: '2' })
+    assert.equal(r.code, 1, r.out)
+    assert.match(r.out, /another update is running/)
+    assert.deepEqual(r.installed, [])
+    assert.equal(fs.readFileSync(path.join(lock, 'pid'), 'utf8').trim(), String(other.pid), 'the other run keeps its lock')
+  } finally {
+    // Reaped before the next run, else it would still count as running (a zombie answers kill -0).
+    const gone = new Promise((resolve) => other.once('exit', resolve))
+    other.kill()
+    await gone
+  }
+  // Its run is gone: the next one takes the lock over, installs and leaves no lock behind.
+  const r = updateMac(origin, home, { TASKDESK_UPDATE_CHANNEL: 'trunk' })
+  assert.equal(r.code, 0, r.out)
+  assert.deepEqual(r.installed, ['installed c'])
+  assert.equal(fs.existsSync(lock), false)
 })

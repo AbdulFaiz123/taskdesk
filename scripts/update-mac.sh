@@ -59,6 +59,7 @@ export TASKDESK_PROGRESS_FILE="${TASKDESK_PROGRESS_FILE:-}"
 LAST_ERR=""
 on_exit() {
   local rc=$?
+  release_lock
   [ "$rc" = 0 ] && return
   # install.sh's own fail() already said why.
   grep -q '"phase":"failed"' "${TASKDESK_PROGRESS_FILE:-/nonexistent}" 2>/dev/null && return
@@ -66,6 +67,40 @@ on_exit() {
 }
 trap on_exit EXIT
 fail_say() { LAST_ERR="$*"; say "$@" >&2; }
+# One update at a time: two runs (the 5-minute job and Update Now, or two quick merges) would check out under each other
+# and build the app in the same ~/.taskdesk/app-build, which leaves a broken Taskdesk.app behind. A lock directory with
+# the owner's pid (macOS has no flock); a lock whose pid is gone is taken over. The job's quiet run leaves it to the run
+# that holds it (the next run in 5 minutes picks up what is still new); a run started by hand waits for it.
+LOCK_DIR="$HOME/.taskdesk/update.lock"
+LOCK_WAIT="${TASKDESK_UPDATE_LOCK_WAIT:-1800}"
+LOCKED=0
+release_lock() {
+  [ "$LOCKED" = 1 ] && [ "$(cat "$LOCK_DIR/pid" 2>/dev/null)" = "$$" ] && rm -rf "$LOCK_DIR"
+  LOCKED=0
+}
+take_lock() {
+  local waited=0 pid
+  mkdir -p "$(dirname "$LOCK_DIR")"
+  until mkdir "$LOCK_DIR" 2>/dev/null; do
+    pid="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+    # Gone, or never written (a run that stopped between mkdir and writing its pid; give a live one a moment).
+    if { [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; } || { [ -z "$pid" ] && [ -n "$(find "$LOCK_DIR" -maxdepth 0 -mmin +1 2>/dev/null)" ]; }; then
+      rm -rf "$LOCK_DIR"
+      continue
+    fi
+    if [ "$AUTO" = 1 ]; then exit 0; fi
+    [ "$waited" = 0 ] && say "another update is running (pid ${pid:-?}): waiting for it"
+    if [ "$waited" -ge "$LOCK_WAIT" ]; then
+      fail_say "another update (pid ${pid:-?}) is still running after $(( LOCK_WAIT / 60 )) min. If none runs: rm -rf $LOCK_DIR"
+      exit 1
+    fi
+    sleep 2
+    waited=$(( waited + 2 ))
+  done
+  printf '%s\n' "$$" > "$LOCK_DIR/pid"
+  LOCKED=1
+}
+take_lock
 # shellcheck source=scripts/update-channel.sh
 . "$HERE/scripts/update-channel.sh"
 CHANNEL_FILE="$HOME/.taskdesk/update-channel"
