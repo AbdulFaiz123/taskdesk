@@ -8,6 +8,7 @@ import { I } from './icons.tsx';
 import { isMultiplayer } from './team.ts';
 import { ConnectModel } from './TourModel.tsx';
 import { AllowMac, canAllowMac } from './AllowMac.tsx';
+import { forgetScreen, keepScreen, resumeScreen } from './tourresume.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
 
@@ -35,7 +36,12 @@ export function Onboarding({
   developer?: boolean;
 }) {
   const SCREENS = firstRun ? FIRST_RUN : TOUR;
-  const [screen, setScreen] = useState<Screen>(SCREENS[0]);
+  // First start: go on where the tour was before a restart (macOS reopens the app after some permissions).
+  const store = typeof localStorage === 'undefined' ? null : localStorage;
+  const [screen, setScreen] = useState<Screen>(() => (firstRun ? resumeScreen(SCREENS, store) : SCREENS[0]));
+  useEffect(() => {
+    if (firstRun) keepScreen(screen, store);
+  }, [firstRun, screen, store]);
   const [name, setName] = useState('');
   const [setup, setSetup] = useState<SetupInfo | null>(null);
   // A model choice is open on the agent connection: its fields and terminal own the keys.
@@ -66,14 +72,19 @@ export function Onboarding({
     return () => clearInterval(t);
   }, [screen, load]);
   const ready = !!setup && (setup.models ? setup.models.ready : setup.claude && !!setup.login);
+  // Resumed past the agent connection but no model works (any more): back to it, it is the one mandatory step.
+  useEffect(() => {
+    if (firstRun && setup && !ready && SCREENS.indexOf(screen) > SCREENS.indexOf('model')) setScreen('model');
+  }, [firstRun, setup, ready, SCREENS, screen]);
 
   const finish = useCallback(
     (then: TourEnd) => {
       // Instant: the tour ends at once; the settings save in the background.
+      forgetScreen(store);
       onFinish(then);
       void api.saveSettings({ name: name.trim() || setup?.name, onboarded: true }).catch(() => {});
     },
-    [name, setup, onFinish],
+    [name, setup, onFinish, store],
   );
   // First start: the end is the setup task, as soon as a model can run it.
   // The model connection is the one mandatory step: on first start the tour cannot end (skip, esc) before a model is connected.
@@ -84,9 +95,11 @@ export function Onboarding({
 
   const next = useCallback(() => {
     const i = SCREENS.indexOf(screen);
+    // The name is kept as soon as the person goes on, so a restart later in the tour does not ask it again.
+    if (screen === 'hello') void api.saveSettings({ name: name.trim() || setup?.name }).catch(() => {});
     if (i >= SCREENS.length - 1) return end();
     setScreen(SCREENS[i + 1]);
-  }, [SCREENS, screen, end]);
+  }, [SCREENS, screen, end, name, setup]);
   // Everyday work or software development: saved at once as the Developer switch, then on to the next screen.
   const pickUse = useCallback(
     (d: boolean) => {
@@ -128,7 +141,6 @@ export function Onboarding({
       const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT';
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
-        if (screen === 'hello') void api.saveSettings({ name: name.trim() || setup?.name });
         if (screen === 'model' && !ready) return;
         if (screen !== 'ready') next();
         return;
