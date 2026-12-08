@@ -39,7 +39,7 @@ import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
-import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
+import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES } from './computercua.ts';
 import { computerUseOn } from '../web/features.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
@@ -202,8 +202,9 @@ const crashTries = new Map<string, number>();
  * Never a bare error that waits for the person to nudge it.
  */
 export const MAC_WAIT_MS = 15 * 60_000;
-/** How long a task waits for its Mac to come back before it moves to the server (TASKDESK_MAC_GRACE_MS overrides). */
-export const macGraceMs = () => Number(process.env.TASKDESK_MAC_GRACE_MS || 90_000);
+/** How long a task waits for its Mac to come back before it moves to the server (TASKDESK_MAC_GRACE_MS overrides;
+ *  the same grace a run_on_mac job waits before its card, macchannel.ts). */
+export { macGraceMs };
 export function macWentAway(error: string | null | undefined, connected: boolean): boolean {
   if (!error) return false;
   if (/The (Mac|computer) is not connected|Could not reach the Mac|The Mac went offline/i.test(error)) return true;
