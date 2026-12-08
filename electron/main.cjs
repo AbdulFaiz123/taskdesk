@@ -1279,8 +1279,8 @@ function keepServiceLoaded() {
   });
 }
 
-// File › Change Server… (every computer, also Settings › General): the start page with the address field (a join code
-// from Settings › Taskdesk network works too), the current address filled in, and a Cancel back to it.
+// File › Change Server… (every computer, also Settings › General and the welcome tour's "Join your server"): the start
+// page with the join-link field (a tailnet address works too), the current address filled in, and a Cancel back to it.
 function changeServer() {
   if (!win) return;
   clearTimeout(retryTimer);
@@ -1289,7 +1289,7 @@ function changeServer() {
   showingOffline = false;
   showOffline({
     ...connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC, changing: true }),
-    body: 'Enter the address of your Taskdesk server, or paste a join code from Settings › Taskdesk network. Taskdesk starts again on it.',
+    body: 'Paste the join link of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it. On a tailnet, the server’s https address works too.',
   });
 }
 

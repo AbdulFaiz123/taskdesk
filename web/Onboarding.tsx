@@ -11,6 +11,8 @@ import { AllowMac, canAllowMac } from './AllowMac.tsx';
 import { forgetScreen, keepScreen, resumeScreen } from './tourresume.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
+/** The desktop app's File › Change Server…: the start page with the field for a server's join link (electron/main.cjs). */
+const joinServerApp = () => (inElectron ? (window as Window & { taskdeskApp?: { changeServer?: () => Promise<boolean> } }).taskdeskApp?.changeServer : undefined);
 
 type Screen = 'hello' | 'use' | 'model' | 'access' | 'how' | 'practice' | 'ready';
 // The permissions screen only where the Mac app can show them (Mac, Electron).
@@ -133,6 +135,13 @@ export function Onboarding({
       // The practice handles its own keys, Esc too (a step may want it; else it skips the rest of the tour).
       if (screen === 'practice') return;
       const typing = (e.target as HTMLElement | null)?.tagName === 'INPUT';
+      // J: this computer's agents need no model of their own when a server runs them: join that server instead.
+      const join = joinServerApp();
+      if (screen === 'model' && !ready && !server && join && !typing && e.key.toLowerCase() === 'j' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        void join();
+        return;
+      }
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         if (screen === 'model' && !ready) return;
@@ -154,7 +163,7 @@ export function Onboarding({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [screen, name, setup, ready, connecting, next, back, finish, end, dev, pickUse]);
+  }, [screen, name, setup, ready, connecting, next, back, finish, end, dev, pickUse, server]);
 
   const first = (name.trim() || setup?.name || '').split(/\s+/)[0];
 
@@ -299,6 +308,14 @@ export function Onboarding({
                   </p>
                 )}
                 <ConnectModel server={server} shared={isMultiplayer()} admin={admin} onKeys={setConnecting} />
+                {!server && joinServerApp() && (
+                  <p className="tm-note">
+                    Have a Taskdesk server? Its agents run there, with the server’s model accounts: join it with the link its setup gave you (taskdesk://join?…).{' '}
+                    <button type="button" className="btn sm" onClick={() => void joinServerApp()?.()} data-tip="Paste your server's join link · J">
+                      Join your server <kbd>J</kbd>
+                    </button>
+                  </p>
+                )}
               </>
             )}
             {ready ? (

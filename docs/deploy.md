@@ -17,6 +17,13 @@ You need:
 
 About 15 minutes, most of it waiting.
 
+**The easy way, no SSH:** start in the desktop app: its start page › **Set up a new server** (File › Set Up a New
+Server… on every computer, or [taskdesk.dev/setup/](https://taskdesk.dev/setup/)). It gives you the user data for step 1
+with a setup token inside, shows the install live and ends with your **join link** (`taskdesk://join?…`), which the app
+joins by itself ([Without SSH](#without-ssh)). That link is all your other devices need too: no `root@`, host name or
+Tailscale address to type anywhere. The plain user data below works as well; then you fetch the join link over SSH
+(step 2).
+
 ## 1. The machine
 
 Pick a size with **4 vCPU and 8 GB RAM** (2 vCPU / 4 GB is the least; a team wants 8 vCPU / 16 GB), **Ubuntu 24.04**,
@@ -79,10 +86,12 @@ your devices cannot reach the server (the usual sign: the install log says the c
 | Google Cloud | VPC network → Firewall → a rule for the instance |
 | Hetzner, DigitalOcean, Vultr, Linode, Scaleway, OVH | only when you attached a cloud firewall or security group: add the four ports there |
 
-## 2. Your join code
+## 2. Your join link
 
-After 10 to 15 minutes, `ssh root@<the machine's IP>`. The login message shows a join code (`taskdesk://join?…`) and
-a QR code: paste the code into the desktop app's start page, or scan the QR code with the phone app. You are in as the
+With a setup token (the easy way above) the link shows on your setup page and the desktop app joins with it: nothing
+to do here. With the plain user data: after 10 to 15 minutes, `ssh root@<the machine's IP>`. The login message shows a join code (`taskdesk://join?…`) and
+a QR code: paste the code into the desktop app's start page (Windows, Linux; on a Mac File › Change Server…, or open
+the link), or scan the QR code with the phone app. You are in as the
 server's first person and its admin. The welcome tour connects your model account and walks you through the rest:
 GitHub for your repos, the server browser for sign-ins, passwords, the phone app.
 
@@ -96,7 +105,7 @@ Watching the install: the same SSH, `tail -f /var/log/taskdesk-bootstrap.log`.
 
 ## Without SSH
 
-You can also skip SSH completely: watch the install live and join from a page on your side.
+The recommended way: no SSH at all. You watch the install live and join from a page on your side.
 
 1. Make a setup token: the desktop app's start page › **Set up a new server** › Make a setup token (also File › Set
    Up a New Server…), or [taskdesk.dev/setup/](https://taskdesk.dev/setup/) › Make a setup token (a page with no
