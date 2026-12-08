@@ -30,6 +30,7 @@ import { here, setMode } from "./mode.ts";
 import { VOICE_SETTING } from "./Voice.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
+import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import type { Recording } from "./voice.ts";
@@ -1867,25 +1868,38 @@ export function App() {
             }
             return;
           }
-          if (msg.action === "command" && msg.id)
-            window.dispatchEvent(new CustomEvent("taskdesk:cmd", { detail: String(msg.id) }));
+          if (msg.action === "command" && msg.id) {
+            // Commands that leave the open task (next, new, a side chat, …) stay the person's own.
+            if (agentCommandAllowed(String(msg.id), selectedRef.current))
+              window.dispatchEvent(new CustomEvent("taskdesk:cmd", { detail: String(msg.id) }));
+          }
           else if (msg.action === "select_task" && msg.taskId) {
             // Pointing to another task never takes the person away from this one: the asking task would leave the
             // screen while its agent still works (it sits under Working) and look gone. A note with Open it instead.
             const target = String(msg.taskId);
             const other = tasksRef.current.find((t) => t.id === target);
-            if (!from || target === from || !other) setSelected(target);
+            if (!other || agentTarget(target, selectedRef.current)) setSelected(target);
             else flashRef.current(`This task points you to “${other.title}”`, { open: target });
           }
           else if (msg.action === "open_artifact" && msg.taskId && msg.url) {
             // The preview shows: the docked server browser would hide it.
-            setBrowserOpen(null);
+            // A preview for another task waits there: the open task stays open (web/stayput.ts).
             setPreviewFor(msg.taskId, { label: msg.label ?? "", url: msg.url });
-            setSelected(msg.taskId);
+            const show = agentTarget(String(msg.taskId), selectedRef.current);
+            if (show) {
+              setBrowserOpen(null);
+              setSelected(show);
+            } else flashRef.current(`A preview waits in “${tasksRef.current.find((t) => t.id === msg.taskId)?.title ?? "another task"}”`, { open: String(msg.taskId) });
           } else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
           else if (msg.action === "open_browser") {
-            // The agent shows the server browser for its task (docked on a wide screen), on its address.
-            if (msg.taskId) setSelected(msg.taskId);
+            // The agent shows the server browser for its task (docked on a wide screen), on its address; never by
+            // taking the person to another task.
+            const show = msg.taskId ? agentTarget(String(msg.taskId), selectedRef.current) : selectedRef.current;
+            if (msg.taskId && !show) {
+              flashRef.current(`“${tasksRef.current.find((t) => t.id === msg.taskId)?.title ?? "Another task"}” wants to show you the browser`, { open: String(msg.taskId) });
+              return;
+            }
+            if (show) setSelected(show);
             setBrowserOpen({ url: typeof msg.url === "string" && msg.url ? msg.url : undefined });
           } else if (msg.action === "close_browser") setBrowserOpen(null);
           else if (msg.action === "set_view" && msg.view) switchTabRef.current(msg.view);
@@ -2325,7 +2339,11 @@ export function App() {
     if (!fresh.length || !bringRef.current || !front) return;
     const away = !document.hasFocus();
     void Promise.resolve(front()).then((raised) => {
-      if (raised === true || (raised === undefined && away)) openNeedsYou.current(fresh[0].id);
+      if (!(raised === true || (raised === undefined && away))) return;
+      // A task the person has open stays open (web/stayput.ts): the new one shows in Needs you, with Open it.
+      const id = fresh[0].id;
+      if (openOnRaise(id, selectedRef.current, (x) => tasksRef.current.some((t) => t.id === x && !t.archivedAt))) openNeedsYou.current(id);
+      else flashRef.current(`“${fresh[0].title}” needs you`, { open: id });
     }, () => {});
   }, [needing, loaded]);
 
