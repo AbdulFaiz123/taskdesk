@@ -5,6 +5,7 @@
 // list, + adds one, ⋯ renames, recolours or removes them. Reminders fire on the server (server/todos.ts) as a push to
 // the phones; the open app shows a note (App.tsx `todo-due`).
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { t as tr } from "./i18n.ts";
 import { undoable } from "./undo.ts";
 import { api, type OwnTodo, type Task, type TodoFields, type TodoGroup } from "./api.ts";
 import { I } from "./icons.tsx";
@@ -230,7 +231,7 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
         <div className="todos-head-row">
           <button type="button" className={`side-item todos-head${sel ? " sel" : ""}`} onClick={onPage} data-tip="To-dos · G T">
             <I.check />
-            <span>To-dos</span>
+            <span>{tr("To-dos")}</span>
             {overdue > 0 && (
               <span className="count overdue" title="Overdue">
                 {overdue}

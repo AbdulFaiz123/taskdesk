@@ -3,6 +3,7 @@
 // (accounts, connectors, Your Mac, places, iPhone pairing, Taskdesk Chrome), drawn inside <Embedded> so they keep
 // their own state and calls; App passes them in `panes`. The small switches live here and call App's toggles.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { t as tr } from "./i18n.ts";
 import { api } from "./api.ts";
 import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "./links.ts";
 import { canNotify } from "./notify.ts";
@@ -191,11 +192,11 @@ export function Settings({
   return (
     <div className="settings" role="dialog" aria-label="Settings">
       <div className="settings-top">
-        <button type="button" className="page-back" onClick={onClose} data-tip="Back · esc">
+        <button type="button" className="page-back" onClick={onClose} data-tip={`${tr("Back")} · esc`}>
           <I.back />
-          <span>Back</span>
+          <span>{tr("Back")}</span>
         </button>
-        <h1>Settings</h1>
+        <h1>{tr("Settings")}</h1>
       </div>
       <div className="settings-body">
         <nav className="settings-nav" ref={navRef} aria-label="Sections">
@@ -206,7 +207,7 @@ export function Settings({
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={searchKey}
-              placeholder="Search settings"
+              placeholder={tr("Search settings")}
               spellCheck={false}
               aria-label="Search settings"
               role="combobox"
@@ -257,7 +258,7 @@ export function Settings({
           ) : (
           groups.map((g) => (
             <div className="settings-group" key={g.name}>
-              <div className="settings-group-name">{g.name}</div>
+              <div className="settings-group-name">{tr(g.name)}</div>
               {g.items.map((s) => (
                 <button
                   type="button"
@@ -267,8 +268,8 @@ export function Settings({
                   aria-current={s.id === current.id ? "page" : undefined}
                   onClick={() => onSection(s.id)}
                 >
-                  <span className="settings-item-label">{s.label}</span>
-                  {s.state && <span className={`settings-item-state ${s.warn ? "warn" : ""}`}>{s.state}</span>}
+                  <span className="settings-item-label">{tr(s.label)}</span>
+                  {s.state && <span className={`settings-item-state ${s.warn ? "warn" : ""}`}>{tr(s.state)}</span>}
                   {s.keys && !s.state && <span className="settings-item-keys">{s.keys}</span>}
                 </button>
               ))}
@@ -295,7 +296,7 @@ export function SetGroup({ title, tip, note, actions, children }: { title?: Reac
         <div className="mgroup-head" data-tip={tip}>
           <span className="mgroup-text">
             <span className="mgroup-title">
-              {title}
+              {typeof title === "string" ? tr(title) : title}
               {note && !shortNote(note) && <InfoTip>{note}</InfoTip>}
             </span>
             {note && shortNote(note) && <span className="mgroup-sub">{note}</span>}
@@ -314,7 +315,7 @@ export function SetSwitch({ label, on, onChange, keys, disabled, tip }: { label:
   return (
     <label className={`mrow set-row ${disabled ? "off" : ""}`} data-tip={tip ? `${tip}${keys ? ` · ${keys}` : ""}` : undefined}>
       <span className="set-label">
-        {label}
+        {tr(label)}
         {keys && <kbd>{keys}</kbd>}
       </span>
       <input type="checkbox" role="switch" className="switch" checked={on} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
@@ -328,11 +329,11 @@ export function SetRow({ label, sub, tip, children }: { label: ReactNode; sub?: 
     <div className="mrow set-row" data-tip={tip}>
       {sub ? (
         <span className="set-label set-label-2">
-          <span>{label}</span>
+          <span>{typeof label === "string" ? tr(label) : label}</span>
           <span className="set-sub">{sub}</span>
         </span>
       ) : (
-        <span className="set-label">{label}</span>
+        <span className="set-label">{typeof label === "string" ? tr(label) : label}</span>
       )}
       <span className="set-value">{children}</span>
     </div>
@@ -345,7 +346,7 @@ export function SetTitle({ title, sub, info, children }: { title: string; sub?: 
     <div className={`mpage-head ${sub ? "with-sub" : ""}`}>
       <span className="mpage-text">
         <h2>
-          {title}
+          {tr(title)}
           {info && <InfoTip>{info}</InfoTip>}
         </h2>
         {sub && <p className="mpage-sub">{sub}</p>}

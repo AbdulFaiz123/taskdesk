@@ -5,6 +5,7 @@
 // - BotTiles: the stat tiles on top of a Bot's chat (outcome, shipped, budget, wake-ups).
 // - HireBot.tsx (⇧N): Hire a Bot, from a blank Bot or a template. BotSettings (⇧G on a Bot): name, face, job, budget, level, end.
 import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { t as tr } from "./i18n.ts";
 import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
@@ -152,7 +153,7 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
       <div className={`side-item bots-head ${board ? "sel" : ""}`}>
         <button type="button" className="bots-head-btn" onClick={onBoard} data-tip="All Bots · G B">
           <I.orchestrator />
-          <span>Bots</span>
+          <span>{tr("Bots")}</span>
           {needing > 0 ? <span className="count strong" title="Bots that need you">{needing}</span> : bots.length > 0 && <span className="count">{bots.length}</span>}
         </button>
         <button type="button" className="bots-fold" onClick={fold} aria-expanded={open} aria-label={open ? "Fold Bots" : "Show the Bots"} data-tip={open ? "Fold" : "Show the Bots"}>

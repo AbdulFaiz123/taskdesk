@@ -2573,6 +2573,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .acct-menu-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .acct-menu-more { flex: none; display: inline-flex; color: var(--ink-faint); }
 .acct-menu-more svg { width: 12px; height: 12px; }
+.acct-menu-check { flex: none; display: inline-flex; color: var(--ink); }
+.acct-menu-check svg { width: 14px; height: 14px; }
 .acct-menu kbd { color: var(--ink-muted); }
 .acct-menu-sub { position: relative; }
 .acct-menu-flyout { left: calc(100% + 4px); right: auto; bottom: -4px; min-width: 190px; }

@@ -1,0 +1,96 @@
+// Lightweight translation layer for the web and desktop UI (English source strings, zero external dependencies).
+// Call `useT()` in React components so they re-render immediately on language change, or `t(...)` in plain modules.
+// The choice is mirrored in localStorage (instant boot, no flash) and saved per person on the server (/api/settings).
+import { useCallback, useSyncExternalStore } from 'react';
+import { DE } from './i18n/de.ts';
+
+export type Lang = 'en' | 'de';
+
+export const LANGUAGES: readonly { code: Lang; name: string; native: string }[] = [
+  { code: 'en', name: 'English', native: 'English' },
+  { code: 'de', name: 'German', native: 'Deutsch' },
+];
+
+export const LANG_KEY = 'taskdesk-lang';
+
+export const langOf = (v: unknown): Lang => (v === 'de' ? 'de' : 'en');
+
+export const DICTS: Record<Lang, Readonly<Record<string, string>>> = {
+  en: {},
+  de: DE,
+};
+
+function readInitial(): Lang {
+  try {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem(LANG_KEY) : null;
+    if (saved === 'en' || saved === 'de') return saved;
+  } catch {
+    // storage blocked
+  }
+  return 'en';
+}
+
+let current: Lang = readInitial();
+const listeners = new Set<() => void>();
+
+function applyDom(lang: Lang) {
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.lang = lang;
+  }
+}
+applyDom(current);
+
+export function getLang(): Lang {
+  return current;
+}
+
+export function setLang(next: Lang): void {
+  const clean = langOf(next);
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(LANG_KEY, clean);
+  } catch {
+    // storage blocked
+  }
+  if (clean === current) {
+    applyDom(clean);
+    return;
+  }
+  current = clean;
+  applyDom(clean);
+  for (const fn of listeners) fn();
+}
+
+export function subscribeLang(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function langLocale(lang: Lang = current): string {
+  return lang === 'de' ? 'de-DE' : 'en-GB';
+}
+
+export type Vars = Record<string, string | number>;
+
+function interpolate(text: string, vars?: Vars): string {
+  if (!vars) return text;
+  return text.replace(/\{(\w+)\}/g, (match, key: string) => (key in vars ? String(vars[key]) : match));
+}
+
+export function translate(lang: Lang, key: string, vars?: Vars): string {
+  const raw = lang === 'en' ? key : (DICTS[lang]?.[key] ?? key);
+  return interpolate(raw, vars);
+}
+
+export function t(key: string, vars?: Vars): string {
+  return translate(current, key, vars);
+}
+
+export function useLang(): [Lang, (next: Lang) => void] {
+  const lang = useSyncExternalStore(subscribeLang, getLang, (): Lang => 'en');
+  return [lang, setLang];
+}
+
+export function useT(): (key: string, vars?: Vars) => string {
+  const lang = useSyncExternalStore(subscribeLang, getLang, (): Lang => 'en');
+  return useCallback((key: string, vars?: Vars) => translate(lang, key, vars), [lang]);
+}

@@ -1,19 +1,22 @@
 // The sidebar's bottom row, like Claude Code's desktop app: the person's avatar, name and role in one line, a
-// chevron at the right. A click opens a menu above it: Settings (⌘,), Usage (⇧A), Shortcuts (?), Help (a side
-// menu: docs, welcome tour, report a bug) and, in the desktop app connected to a server, Sign out.
+// chevron at the right. A click opens a menu above it: Settings (⌘,), Usage (⇧A), Shortcuts (?), Language (English /
+// Deutsch), Help (a side menu: docs, welcome tour, report a bug) and, in the desktop app connected to a server, Sign out.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { I } from './icons.tsx';
+import { LANGUAGES, useT, type Lang } from './i18n.ts';
 import { Avatar } from './Team.tsx';
 import { personColor } from './team.ts';
 
 export const DOCS_URL = 'https://github.com/linedesk/taskdesk/tree/master/docs';
 
-export function AccountRow({ person, name, admin, connected, onSettings, onUsage, onShortcuts, onTour, onReport, onSignOut }: {
+export function AccountRow({ person, name, admin, connected, lang, onLanguage, onSettings, onUsage, onShortcuts, onTour, onReport, onSignOut }: {
   /** The person's id on a shared server; null for a single person (then the avatar shows the name's initial). */
   person: string | null;
   name: string;
   admin: boolean;
   connected: boolean;
+  lang: Lang;
+  onLanguage: (lang: Lang) => void;
   onSettings: () => void;
   onUsage: () => void;
   onShortcuts: () => void;
@@ -22,8 +25,9 @@ export function AccountRow({ person, name, admin, connected, onSettings, onUsage
   /** Only where signing out exists: the desktop app connected to a server (it leaves that server). */
   onSignOut?: () => void;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
-  const [sub, setSub] = useState<'help' | null>(null);
+  const [sub, setSub] = useState<'language' | 'help' | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return setSub(null);
@@ -45,30 +49,53 @@ export function AccountRow({ person, name, admin, connected, onSettings, onUsage
     <div className="acct-row-wrap" ref={ref}>
       {open && (
         <div className="acct-menu" role="menu">
-          {item(<I.gear />, 'Settings', onSettings, '⌘,')}
-          {item(<I.gauge />, 'Usage', onUsage, '⇧A')}
+          {item(<I.gear />, t('Settings'), onSettings, '⌘,')}
+          {item(<I.gauge />, t('Usage'), onUsage, '⇧A')}
           <button type="button" role="menuitem" onClick={go(onShortcuts)} onMouseEnter={() => setSub(null)} data-hint="help">
             <span className="acct-menu-icon"><I.keyboard /></span>
-            <span className="acct-menu-label">Shortcuts</span>
+            <span className="acct-menu-label">{t('Shortcuts')}</span>
             <kbd>?</kbd>
           </button>
+          <div className="acct-menu-sub" onMouseEnter={() => setSub('language')} onMouseLeave={() => setSub(null)}>
+            <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={sub === 'language'} className={sub === 'language' ? 'on' : ''} onClick={() => setSub('language')}>
+              <span className="acct-menu-icon"><I.globe /></span>
+              <span className="acct-menu-label">{t('Language')}</span>
+              <span className="acct-menu-more"><I.chevron /></span>
+            </button>
+            {sub === 'language' && (
+              <div className="acct-menu acct-menu-flyout" role="menu">
+                {LANGUAGES.map((l) => (
+                  <button
+                    type="button"
+                    key={l.code}
+                    role="menuitemradio"
+                    aria-checked={lang === l.code}
+                    onClick={go(() => onLanguage(l.code))}
+                  >
+                    <span className="acct-menu-label">{l.native}</span>
+                    {lang === l.code && <span className="acct-menu-check"><I.check /></span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="acct-menu-sub" onMouseEnter={() => setSub('help')} onMouseLeave={() => setSub(null)}>
             <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={sub === 'help'} className={sub === 'help' ? 'on' : ''} onClick={() => setSub('help')}>
               <span className="acct-menu-icon"><I.question /></span>
-              <span className="acct-menu-label">Help</span>
+              <span className="acct-menu-label">{t('Help')}</span>
               <span className="acct-menu-more"><I.chevron /></span>
             </button>
             {sub === 'help' && (
               <div className="acct-menu acct-menu-flyout" role="menu">
                 <button type="button" role="menuitem" onClick={go(() => window.open(DOCS_URL, '_blank', 'noopener'))}>
-                  <span className="acct-menu-label">Docs</span>
+                  <span className="acct-menu-label">{t('Docs')}</span>
                   <span className="acct-menu-more"><I.external /></span>
                 </button>
                 <button type="button" role="menuitem" onClick={go(onTour)}>
-                  <span className="acct-menu-label">Welcome tour</span>
+                  <span className="acct-menu-label">{t('Welcome tour')}</span>
                 </button>
                 <button type="button" role="menuitem" onClick={go(onReport)}>
-                  <span className="acct-menu-label">Report a bug</span>
+                  <span className="acct-menu-label">{t('Report a bug')}</span>
                   <kbd>⇧Q</kbd>
                 </button>
               </div>
@@ -77,7 +104,7 @@ export function AccountRow({ person, name, admin, connected, onSettings, onUsage
           {onSignOut && (
             <>
               <div className="rowmenu-sep" />
-              {item(<I.signOut />, 'Sign out', onSignOut)}
+              {item(<I.signOut />, t('Sign out'), onSignOut)}
             </>
           )}
         </div>
@@ -88,7 +115,7 @@ export function AccountRow({ person, name, admin, connected, onSettings, onUsage
         onClick={() => setOpen((o) => !o)}
         aria-haspopup="menu"
         aria-expanded={open}
-        data-tip={open ? undefined : `${connected ? '' : 'Service offline · '}Settings, usage, shortcuts and help`}
+        data-tip={open ? undefined : `${connected ? '' : t('Service offline · ')}${t('Settings, usage, shortcuts, language and help')}`}
       >
         <span className="acct-row-avatar">
           {person ? (
@@ -101,7 +128,7 @@ export function AccountRow({ person, name, admin, connected, onSettings, onUsage
           {!connected && <span className="acct-row-off" />}
         </span>
         <span className="acct-row-name">{name}</span>
-        {connected ? admin && <span className="acct-row-role">· admin</span> : <span className="acct-row-role bad">· offline</span>}
+        {connected ? admin && <span className="acct-row-role">· {t('admin')}</span> : <span className="acct-row-role bad">· {t('offline')}</span>}
         <span className="acct-row-chev"><I.chevron /></span>
       </button>
     </div>

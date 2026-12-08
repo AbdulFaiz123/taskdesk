@@ -32,6 +32,15 @@ test('saving a setting keeps the account order of the same file', () => {
   assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'people', 'ana', 'settings.json'), 'utf8')).onlyMine, true);
 });
 
+test('language defaults to en and saves per person', () => {
+  assert.equal(settings.getSettings('ana').language, 'en');
+  settings.saveSettings({ language: 'de' }, 'ana');
+  assert.equal(settings.getSettings('ana').language, 'de');
+  assert.equal(settings.languageOf('fr'), 'en');
+  settings.saveSettings({ language: 'en' }, 'ana');
+  assert.equal(settings.getSettings('ana').language, 'en');
+});
+
 test('requestUrl: a bad request line gives null instead of throwing', () => {
   const req = (url: string) => ({ url }) as http.IncomingMessage;
   assert.equal(requestUrl(req('//a:b')), null);

@@ -1,7 +1,7 @@
 // The person's settings: name, the welcome tour, keep awake.
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { getSettings, memoryModeOf, saveSettings, useMacOf } from '../settings.ts';
+import { getSettings, languageOf, memoryModeOf, saveSettings, useMacOf } from '../settings.ts';
 import { awakeSettingChanged } from '../awake.ts';
 import { isAdmin } from '../authz.ts';
 import { ROUTE_MODES, type RouteMode } from '../modelroute.ts';
@@ -88,6 +88,11 @@ export function register(router: Router) {
         if (typeof body.appsBoxClosed === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ appsBoxClosed: body.appsBoxClosed }));
         // Voice input (mic, ⌃⌥R, hold fn, the iPhone's mic) is each person's own too.
         if (typeof body.voice === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ voice: body.voice }));
+        // UI language (web/i18n.ts) is each person's own too.
+        if (typeof body.language === 'string' && Object.keys(body).length === 1) {
+          if (body.language !== 'en' && body.language !== 'de') return json(res, 400, { error: 'language must be en or de' });
+          return json(res, 200, saveSettings({ language: languageOf(body.language) }));
+        }
         if (typeof body.workingChip === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ workingChip: body.workingChip }));
         if (!isAdmin(ctx)) {
           if (typeof body.onboarded === 'boolean') return json(res, 200, saveSettings({ onboardedAt: body.onboarded ? Date.now() : null }));

@@ -2,6 +2,7 @@
 // takes the chat's place, the sidebar stays. A back link on top, the title, and the content in one card. Esc and Back go back; the page's
 // own component handles Esc (it may close something inside first) and calls onBack.
 import type { ReactNode } from "react";
+import { t as tr } from "./i18n.ts";
 import { I } from "./icons.tsx";
 
 export function Page({
@@ -28,9 +29,9 @@ export function Page({
     <section className={`page ${className}`} aria-label={label ?? (typeof title === "string" ? title : undefined)}>
       <header className="page-top">
         {back && (
-          <button type="button" className="page-back" onClick={onBack} data-tip="Back · esc">
+          <button type="button" className="page-back" onClick={onBack} data-tip={`${tr("Back")} · esc`}>
             <I.back />
-            <span>Back</span>
+            <span>{tr("Back")}</span>
           </button>
         )}
       </header>

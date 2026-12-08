@@ -3,6 +3,7 @@
 // per app; Install starts a setup session that installs and opens the Mac app, Pair shows the phone app's QR code
 // (⇧I). Closing it hides it for good (`appsBoxClosed` in the person's settings).
 import type { SetupChecklist } from './api.ts';
+import { t as tr } from './i18n.ts';
 import { I } from './icons.tsx';
 
 export type AppRow = 'desktop' | 'iphone';
@@ -26,7 +27,7 @@ export function AppsBox({ rows, onClose, onPair, onInstall }: Props) {
   return (
     <div className="apps-box">
       <div className="apps-head">
-        <strong>Get the Taskdesk apps</strong>
+        <strong>{tr("Get the Taskdesk apps")}</strong>
         <button type="button" className="apps-x" onClick={onClose} aria-label="Hide for good" data-tip="Hide for good (⌘K: Install the desktop app, Pair phone)">
           <I.close />
         </button>
@@ -34,14 +35,14 @@ export function AppsBox({ rows, onClose, onPair, onInstall }: Props) {
       {rows.map((r) => (
         <div key={r} className="apps-row">
           <span className="apps-icon">{r === 'desktop' ? <I.laptop /> : <I.phone />}</span>
-          <span className="apps-name">{LABEL[r]}</span>
+          <span className="apps-name">{tr(LABEL[r])}</span>
           {r === 'desktop' ? (
             <button type="button" className="apps-act" onClick={onInstall} data-tip="Starts a setup session: an agent installs the desktop app and opens it">
-              Install
+              {tr("Install")}
             </button>
           ) : (
             <button type="button" className="apps-act" onClick={onPair} data-tip="Shows the QR code for the phone · ⇧I">
-              Pair <kbd>⇧I</kbd>
+              {tr("Pair")} <kbd>⇧I</kbd>
             </button>
           )}
         </div>
