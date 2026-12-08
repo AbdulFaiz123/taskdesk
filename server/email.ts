@@ -425,7 +425,7 @@ async function onMail(person: string | null, mail: ParsedMail) {
   for (const a of mail.attachments ?? []) {
     if (a.related || a.size > 25_000_000) continue;
     if (!audio && /^audio\//.test(a.contentType)) audio = a.content;
-    else got.push(saveFile(a.content, a.filename ?? `mail-${Date.now()}`, 'em'));
+    else got.push(saveFile(a.content, a.filename ?? `mail-${Date.now()}`, 'em', person));
   }
   if (!text && !audio && !got.length) return;
   await inbound(person, 'email', { text: asCommand(fresh && body ? `${subject}\n\n${body}` : text), audio, files: got, native: { id } });

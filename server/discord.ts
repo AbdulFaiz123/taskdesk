@@ -393,7 +393,7 @@ async function onMessage(person: string | null, token: string, msg: Message) {
     if (!r.ok) continue;
     const buf = Buffer.from(await r.arrayBuffer());
     if (!audio && (msg.flags ?? 0) & VOICE_FLAG) audio = buf;
-    else got.push(saveFile(buf, a.filename ?? `discord-${a.id}`, 'dc'));
+    else got.push(saveFile(buf, a.filename ?? `discord-${a.id}`, 'dc', person));
   }
   await inbound(person, 'discord', {
     text: asCommand(text),
