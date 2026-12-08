@@ -19,7 +19,7 @@ class DemoTest {
 
     @Test fun samplesDecodeLikeTheServersJson() {
         val list = tasks()
-        assertEquals(11, list.size)
+        assertEquals(12, list.size)
         // A task that waits for room (Start now) and a reply with a quote (web/quote.ts).
         assertEquals("the server is busy and your computer is offline", list.first { it.id == "t10" }.placeWait?.reason)
         assertEquals("No, admin keys stay unlimited.", Quotes.split(events("t5").last().text.orEmpty()).second)
@@ -28,7 +28,28 @@ class DemoTest {
         assertTrue(Demo.handle("/api/browser", "GET", null).contains("\"enabled\":true"))
         assertEquals("ask", list.first { it.id == "t1" }.pending)
         assertTrue(events("t1").any { it.kind == "ask" })
-        assertEquals(3, json.decodeFromString(TodosPage.serializer(), Demo.handle("/api/todos", "GET", null)).todos.size)
+        assertEquals(4, json.decodeFromString(TodosPage.serializer(), Demo.handle("/api/todos", "GET", null)).todos.size)
+    }
+
+    @Test fun botSheetAndNewTaskAndGroups() {
+        // The Bot: its stats, a routine paused and resumed, its settings changed.
+        val bots = json.decodeFromString(ListSerializer(dev.taskdesk.mobile.api.BotStats.serializer()), Demo.handle("/api/bots", "GET", null))
+        assertEquals("Scout", bots.single { it.id == "b1" }.bot.name)
+        Demo.handle("/api/tasks/b1/resume-job", "POST", "{\"jobId\":\"bj2\"}")
+        assertEquals(null, tasks().first { it.id == "b1" }.workflow!!.jobs.first { it.id == "bj2" }.paused)
+        Demo.handle("/api/tasks/b1/bot", "POST", "{\"name\":\"Finder\",\"budget\":80}")
+        assertEquals(80.0, json.decodeFromString(ListSerializer(dev.taskdesk.mobile.api.BotStats.serializer()), Demo.handle("/api/bots", "GET", null)).single { it.id == "b1" }.bot.budget, 0.0)
+        // New task with the app's own id: the same id comes back.
+        Demo.handle("/api/tasks", "POST", "{\"id\":\"abcdef12\",\"prompt\":\"Hello\",\"cwd\":\"auto\"}")
+        assertTrue(tasks().any { it.id == "abcdef12" })
+        // A new to-do group, then removed.
+        val g = json.decodeFromString(dev.taskdesk.mobile.api.TodoGroup.serializer(), Demo.handle("/api/todos/groups", "POST", "{\"name\":\"Trips\"}"))
+        assertEquals("Trips", g.name)
+        Demo.handle("/api/todos/groups/${g.id}", "DELETE", null)
+        assertFalse(json.decodeFromString(TodosPage.serializer(), Demo.handle("/api/todos", "GET", null)).groups.any { it.id == g.id })
+        // A done card's to-do ticked and unticked moves between the lists.
+        Demo.handle("/api/tasks/t2/todo", "POST", "{\"index\":1,\"done\":false}")
+        assertEquals(listOf(0, 1), tasks().first { it.id == "t2" }.openTodos!!.map { it.i })
     }
 
     @Test fun startNowStartsAWaitingTask() {

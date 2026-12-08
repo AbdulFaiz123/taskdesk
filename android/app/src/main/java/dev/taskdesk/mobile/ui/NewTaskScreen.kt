@@ -20,6 +20,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -44,7 +45,10 @@ import dev.taskdesk.mobile.api.Folder
 import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.api.Place
 
-/** New task: what to do, the folder (recent ones first, as on the iPhone) and where it runs. */
+/**
+ * New task: what to do, the folder (Automatic first, then recent ones, as on the iPhone), where it runs and the model.
+ * `incognito`: this server has the incognito box, so the Incognito switch shows (ios NewTaskView).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewTaskScreen(
@@ -57,6 +61,7 @@ fun NewTaskScreen(
     offline: Boolean,
     voiceOn: Boolean,
     shared: Store.Shared?,
+    incognitoOn: Boolean = false,
     onBack: () -> Unit,
     onDictate: (ByteArray, (String) -> Unit) -> Unit,
     onStart: (NewTask) -> Unit,
@@ -72,10 +77,12 @@ fun NewTaskScreen(
     // "" = the default model, "auto" = Automatic, else "<provider>\u0000<model>".
     var model by rememberSaveable { mutableStateOf("") }
     val rec = rememberRecording()
-    var cwd by rememberSaveable { mutableStateOf("") }
+    // "auto": Taskdesk picks the folder from the task, or makes a new one. The default for every new task.
+    var cwd by rememberSaveable { mutableStateOf(NewTask.AUTO) }
     var place by rememberSaveable { mutableStateOf<String?>(null) }
+    // Incognito: the agent runs in an empty box and knows nothing of the person. No folder, no place.
+    var incognito by rememberSaveable { mutableStateOf(false) }
     val sorted = folders.sortedWith(compareBy<Folder> { if (it.recent) 0 else 1 }.thenBy { it.name.lowercase() })
-    LaunchedEffect(sorted) { if (cwd.isEmpty()) sorted.firstOrNull()?.let { cwd = it.path } }
     LaunchedEffect(places) { if (place == null) place = (places.firstOrNull { it.default } ?: places.firstOrNull())?.id }
     Scaffold(
         containerColor = p.bg,
@@ -104,7 +111,7 @@ fun NewTaskScreen(
             if (r != null) {
                 RecordingBar(r, rec.level, onCancel = rec::done,
                     onText = { wav -> rec.done(); onDictate(wav) { t -> if (t.isNotBlank()) prompt = if (prompt.isBlank()) t else prompt.trimEnd() + " " + t } },
-                    onSend = { wav -> rec.done(); onStart(NewTask(prompt, cwd, place, model, files, wav)) }, live = rec.live)
+                    onSend = { wav -> rec.done(); onStart(NewTask(prompt, cwd, place, model, files, wav, incognito && incognitoOn)) }, live = rec.live)
             } else {
                 OutlinedTextField(
                     value = prompt,
@@ -118,20 +125,38 @@ fun NewTaskScreen(
                 }
                 FileChips(files) { files = it }
             }
-            Picker("Folder", sorted.map { it.path to it.name.ifBlank { it.path } }, cwd) { cwd = it }
-            if (places.isNotEmpty()) Picker("Runs on", places.map { it.id to it.name }, place ?: "") { place = it }
-            Picker("Model", modelChoices(models, providerNames), model) { model = it }
+            if (incognitoOn) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text("Incognito")
+                        Text(
+                            if (incognito) "The agent runs in an empty box. It knows nothing of you, your files, memory or connectors, and nothing of the server."
+                            else "An agent that knows nothing of you.",
+                            style = MaterialTheme.typography.bodySmall, color = p.inkFaint,
+                        )
+                    }
+                    Switch(incognito, { incognito = it })
+                }
+            }
+            if (!(incognito && incognitoOn)) {
+                Picker("Folder", listOf(NewTask.AUTO to "Automatic") + sorted.map { it.path to it.name.ifBlank { it.path } }, cwd) { cwd = it }
+                if (cwd == NewTask.AUTO) Text("Taskdesk picks the folder from the task, or makes a new one.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                if (places.isNotEmpty()) Picker("Runs on", places.map { it.id to it.name }, place ?: "") { place = it }
+                Picker("Model", modelChoices(models, providerNames), model) { model = it }
+            }
             if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.bodySmall)
             if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall)
-            Button(onClick = { onStart(NewTask(prompt, cwd, place, model, files, null)) }, enabled = (prompt.isNotBlank() || files.isNotEmpty()) && cwd.isNotBlank() && !sending && !offline, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { onStart(NewTask(prompt, cwd, place, model, files, null, incognito && incognitoOn)) }, enabled = (prompt.isNotBlank() || files.isNotEmpty()) && cwd.isNotBlank() && !sending && !offline, modifier = Modifier.fillMaxWidth()) {
                 Text(if (sending) "Starting…" else "Start")
             }
         }
     }
 }
 
-/** What New task starts: `model` as picked in `modelChoices` ("" default, "auto", or provider + NUL + model). */
-data class NewTask(val prompt: String, val cwd: String, val place: String?, val model: String, val files: List<Uri>, val voice: ByteArray?) {
+/** What New task starts: `model` as picked in `modelChoices` ("" default, "auto", or provider + NUL + model); `cwd`
+ *  "auto" lets Taskdesk pick the folder. An incognito task has no folder, place or model of its own. */
+data class NewTask(val prompt: String, val cwd: String, val place: String?, val model: String, val files: List<Uri>, val voice: ByteArray?, val incognito: Boolean = false) {
+    companion object { const val AUTO = "auto" }
     val provider: String? get() = when (model) { "" -> null; "auto" -> "auto"; else -> model.substringBefore('\u0000') }
     val modelId: String? get() = when (model) { "" -> null; "auto" -> "auto"; else -> model.substringAfter('\u0000') }
 }

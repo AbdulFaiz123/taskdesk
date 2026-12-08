@@ -95,4 +95,22 @@ object TodoRules {
             }
         }
     }
+
+    /** A ticked to-do under Done: an own one (`ownId`) or a done card's (`taskId` + `index`). A tap unticks it. */
+    data class Done(val key: String, val text: String, val group: String?, val at: Double, val ownId: String?, val taskId: String?, val index: Int?)
+
+    /**
+     * To-dos › Done (the iPhone's folded section): own ticked to-dos of the group filter, newest tick first (at most 30),
+     * then the done cards' ticked ones, only without a filter (they have no group), newest first.
+     */
+    fun done(own: List<dev.taskdesk.mobile.api.OwnTodo>, tasks: List<dev.taskdesk.mobile.api.TaskItem>, me: String?, filter: String?): List<Done> {
+        val mine = own.filter { it.done == true && (filter == null || it.group == filter) }
+            .sortedByDescending { it.doneAt ?: 0.0 }.take(30)
+            .map { Done("own:${it.id}", it.text, it.group, it.doneAt ?: 0.0, it.id, null, null) }
+        if (filter != null) return mine
+        val cards = tasks.filter { me == null || it.owner == null || it.owner == me }
+            .flatMap { t -> t.doneTodos.orEmpty().map { Done("${t.id}#${it.i}", it.text, null, it.at, null, t.id, it.i) } }
+            .sortedByDescending { it.at }
+        return mine + cards
+    }
 }

@@ -518,6 +518,47 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         }
     }
 
+    /**
+     * Saves a new login or a change (the vault is open: its key reads the old values, so only changed fields go,
+     * each sealed here). `done(true)` when it is saved.
+     */
+    fun savePassword(v: PwVault, item: PwItem?, title: String, url: String, values: Map<String, String>, done: (Boolean) -> Unit) {
+        val a = api ?: return
+        if (busy.value != null) return
+        busy.value = "pwsave:" + v.slug
+        scope.launch {
+            try {
+                val person = Passwords.list.value?.person ?: throw IllegalStateException("The vaults are not loaded yet.")
+                val key = Passwords.key(v.slug) ?: throw IllegalStateException("Open the vault first.")
+                val id = item?.id ?: PwSave.newId()
+                val was = if (item != null) PwEdit.values(PwKeys.secrets(key, v.publicKey, item)) else emptyMap()
+                val body = PwEdit.body(v.slug, id, item, PwEdit.title(title, url, values["username"].orEmpty()), url, was, values) { f, plain ->
+                    PwKeys.sealField(v.publicKey, person, v.slug, id, f, plain).toMap()
+                }
+                a.call("/api/vault/passwords/item", "POST", body)
+                runCatching { Passwords.refresh(app, a) }
+                note.value = Note(true, if (item == null) "Login saved." else "Saved.")
+                done(true)
+            } catch (e: Exception) { note.value = Note(false, e.message ?: "Failed."); done(false) }
+            finally { busy.value = null }
+        }
+    }
+
+    /** Deletes an item (the server keeps it in the vault's archive). */
+    fun deletePassword(v: PwVault, item: PwItem) {
+        val a = api ?: return
+        if (busy.value != null) return
+        busy.value = "pwdel:" + v.slug
+        scope.launch {
+            try {
+                a.call("/api/vault/passwords/delete", "POST", mapOf("vault" to v.slug, "id" to item.id))
+                runCatching { Passwords.refresh(app, a) }
+                note.value = Note(true, "${item.title.ifEmpty { "The item" }} deleted.")
+            } catch (e: Exception) { note.value = Note(false, e.message ?: "Failed.") }
+            finally { busy.value = null }
+        }
+    }
+
     /** A vault's new level (less protection hands the vault's key over once, after the approval). */
     fun setPasswordLevel(v: PwVault, to: String) {
         val a = api ?: return

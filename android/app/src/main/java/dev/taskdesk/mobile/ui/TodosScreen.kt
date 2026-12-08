@@ -2,7 +2,9 @@ package dev.taskdesk.mobile.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.AlertDialog
@@ -49,11 +53,14 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,6 +79,12 @@ class TodoActions(
     val openTask: (String) -> Unit,
     /** "Let an agent do it": a new task does the to-do (`note`: the person's own text along with it) and opens. */
     val handOff: (TodoRules.Entry, String?) -> Unit = { _, _ -> },
+    /** A tap on a row under Done: it is open again. */
+    val untick: (TodoRules.Done) -> Unit = {},
+    /** A new group by name; `made` gets it (null when it failed). */
+    val addGroup: (name: String, made: (TodoGroup?) -> Unit) -> Unit = { _, _ -> },
+    /** Removes a group; its to-dos stay, without a group. */
+    val removeGroup: (String) -> Unit = {},
 )
 
 /** The to-do list (docs/todos.md): own to-dos and the open to-dos of done cards by due date, group chips to filter. */
@@ -87,9 +100,18 @@ fun TodosScreen(
     agentStatus: (String) -> String? = { null },
     /** The row being handed to an agent right now (its key). */
     handing: String? = null,
+    /** The ticked to-dos for a group filter (null: All), for the folded Done section. */
+    done: (String?) -> List<TodoRules.Done> = { emptyList() },
 ) {
     val p = LocalPalette.current
-    var filter by remember { mutableStateOf<String?>(null) }
+    var filter by rememberSaveable { mutableStateOf<String?>(null) }
+    // Folded bucket heads, kept on this device (the iPhone's `foldedBuckets`).
+    val prefs = LocalContext.current.getSharedPreferences("todos", android.content.Context.MODE_PRIVATE)
+    var folded by remember { mutableStateOf(prefs.getStringSet("folded", emptySet()).orEmpty().toSet()) }
+    fun fold(b: String) { folded = if (b in folded) folded - b else folded + b; prefs.edit().putStringSet("folded", folded).apply() }
+    var showDone by rememberSaveable { mutableStateOf(false) }
+    var newGroup by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf<TodoGroup?>(null) }
     var editing by remember { mutableStateOf<TodoRules.Entry?>(null) }
     var adding by remember { mutableStateOf(false) }
     Scaffold(
@@ -98,16 +120,17 @@ fun TodosScreen(
         floatingActionButton = { if (!offline) FloatingActionButton(onClick = { adding = true }, containerColor = p.ink, contentColor = p.onInk) { Icon(Icons.Filled.Add, "New to-do") } },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            if (groups.isNotEmpty()) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text("All") })
-                    groups.forEach { g -> FilterChip(selected = filter == g.id, onClick = { filter = if (filter == g.id) null else g.id }, label = { Text(g.name) }) }
-                }
+            // All, each group (a long press removes it) and + for a new one.
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text("All") })
+                groups.forEach { g -> GroupChip(g, filter == g.id, onClick = { filter = if (filter == g.id) null else g.id }, onLongClick = if (offline) null else ({ removing = g })) }
+                if (!offline) FilterChip(selected = false, onClick = { newGroup = true }, label = { Icon(Icons.Filled.Add, "New group", Modifier.size(16.dp)) })
             }
             if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             val shown = entries.filter { filter == null || it.group == filter }
-            if (shown.isEmpty()) {
+            val doneRows = done(filter)
+            if (shown.isEmpty() && doneRows.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Nothing to do.", color = p.inkFaint) }
                 return@Column
             }
@@ -115,10 +138,17 @@ fun TodosScreen(
             LazyColumn(Modifier.fillMaxSize()) {
                 TodoRules.BUCKETS.forEach { b ->
                     val rows = byBucket[b] ?: return@forEach
+                    val isFolded = b in folded
                     item(key = "h-$b") {
-                        Text(b, style = MaterialTheme.typography.labelMedium, color = if (b == "Overdue") p.danger else p.inkFaint, modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp))
+                        // A tap folds the bucket; folded, it shows its count (the iPhone's heads).
+                        Row(Modifier.fillMaxWidth().clickable { fold(b) }.padding(start = 12.dp, top = 12.dp, bottom = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val tint = if (b == "Overdue") p.danger else p.inkFaint
+                            Icon(if (isFolded) Icons.Filled.KeyboardArrowRight else Icons.Filled.KeyboardArrowDown, if (isFolded) "Unfold" else "Fold", tint = tint, modifier = Modifier.size(18.dp))
+                            Text(b, style = MaterialTheme.typography.labelMedium, color = tint, modifier = Modifier.padding(start = 4.dp))
+                            if (isFolded) Text("${rows.size}", style = MaterialTheme.typography.labelMedium, color = tint, modifier = Modifier.padding(start = 6.dp))
+                        }
                     }
-                    items(rows, key = { it.key }) { e ->
+                    if (!isFolded) items(rows, key = { it.key }) { e ->
                         val agent = e.agentTask?.takeIf { agentStatus(it) != null }
                         TodoRow(
                             e, groups.firstOrNull { it.id == e.group }, enabled = !offline, onTick = { actions.tick(e) },
@@ -135,14 +165,36 @@ fun TodosScreen(
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 52.dp))
                     }
                 }
+                if (doneRows.isNotEmpty()) {
+                    item(key = "h-done") {
+                        Row(Modifier.fillMaxWidth().clickable { showDone = !showDone }.padding(start = 16.dp, top = 16.dp, bottom = 4.dp, end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Done ${doneRows.size}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = p.inkFaint)
+                            Icon(if (showDone) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight, if (showDone) "Hide done to-dos" else "Show done to-dos", tint = p.inkFaint, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    if (showDone) items(doneRows, key = { "d-" + it.key }) { d ->
+                        DoneRow(d, groups.firstOrNull { it.id == d.group }, enabled = !offline) { actions.untick(d) }
+                        HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 52.dp))
+                    }
+                }
             }
         }
     }
-    if (adding) TodoEditor(null, groups, onDismiss = { adding = false }, onDelete = null) { t, n, g, d, r -> adding = false; actions.save(null, t, n, g, d, r) }
+    if (newGroup) NewGroupDialog("Name, e.g. Private", onDismiss = { newGroup = false }) { n -> newGroup = false; actions.addGroup(n) { g -> if (g != null) filter = g.id } }
+    removing?.let { g ->
+        AlertDialog(
+            onDismissRequest = { removing = null },
+            title = { Text(g.name) },
+            text = { Text("Remove the group? Its to-dos stay, without a group.") },
+            confirmButton = { TextButton(onClick = { removing = null; if (filter == g.id) filter = null; actions.removeGroup(g.id) }) { Text("Remove group", color = p.danger) } },
+            dismissButton = { TextButton(onClick = { removing = null }) { Text("Cancel") } },
+        )
+    }
+    if (adding) TodoEditor(null, groups, addGroup = actions.addGroup, onDismiss = { adding = false }, onDelete = null) { t, n, g, d, r -> adding = false; actions.save(null, t, n, g, d, r) }
     editing?.let { e ->
         val agent = e.agentTask?.takeIf { agentStatus(it) != null }
         TodoEditor(
-            e, groups, onDismiss = { editing = null }, onDelete = { editing = null; e.ownId?.let(actions.delete) },
+            e, groups, addGroup = actions.addGroup, onDismiss = { editing = null }, onDelete = { editing = null; e.ownId?.let(actions.delete) },
             onAgent = when {
                 agent != null -> ({ _ -> editing = null; actions.openTask(agent) })
                 offline || handing != null -> null
@@ -151,6 +203,51 @@ fun TodosScreen(
             agentIsOpen = agent != null,
         ) { t, n, g, d, r ->
             editing = null; actions.save(e.ownId, t, n, g, d, r)
+        }
+    }
+}
+
+/** A group's chip: a tap filters, a long press offers to remove it. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun GroupChip(g: TodoGroup, on: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(8.dp)
+    Row(
+        Modifier.clip(shape).background(if (on) p.ink.copy(alpha = 0.1f) else Color.Transparent, shape).border(1.dp, if (on) p.ink.copy(alpha = 0.4f) else p.line, shape)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = "Remove group")
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (on) Icon(Icons.Filled.Check, null, Modifier.size(16.dp).padding(end = 4.dp), tint = p.ink)
+        Box(Modifier.size(7.dp).background(groupColor(g.color, p.inkFaint), CircleShape))
+        Text(g.name, style = MaterialTheme.typography.labelLarge, color = p.ink, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+/** A name for a new group. */
+@Composable
+private fun NewGroupDialog(hint: String, onDismiss: () -> Unit, onAdd: (String) -> Unit) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("New group") },
+        text = { OutlinedTextField(value = name, onValueChange = { name = it }, placeholder = { Text(hint) }, singleLine = true, modifier = Modifier.fillMaxWidth()) },
+        confirmButton = { TextButton(enabled = name.isNotBlank(), onClick = { onAdd(name.trim()) }) { Text("Add") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
+}
+
+/** A ticked to-do under Done: struck through; a tap makes it open again. */
+@Composable
+private fun DoneRow(d: TodoRules.Done, group: TodoGroup?, enabled: Boolean, onUntick: () -> Unit) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClickLabel = "Not done", onClick = onUntick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.Top) {
+        Box(Modifier.padding(top = 2.dp).size(22.dp).background(p.inkFaint.copy(alpha = 0.25f), CircleShape), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Check, null, tint = p.inkMuted, modifier = Modifier.size(16.dp)) }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(d.text, color = p.inkFaint, textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            group?.let { Text(it.name, style = MaterialTheme.typography.labelSmall, color = p.inkFaint) }
         }
     }
 }
@@ -214,6 +311,7 @@ fun groupColor(hex: String, fallback: Color): Color =
 private fun TodoEditor(
     e: TodoRules.Entry?,
     groups: List<TodoGroup>,
+    addGroup: (name: String, made: (TodoGroup?) -> Unit) -> Unit,
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)?,
     /** "Let an agent do it" (changed notes go along), or open the agent's task when `agentIsOpen`; null hides it. */
@@ -227,6 +325,11 @@ private fun TodoEditor(
     var group by remember { mutableStateOf(e?.group) }
     var due by remember { mutableStateOf(e?.due) }
     var remind by remember { mutableStateOf(e?.remind.orEmpty().toSet()) }
+    var newGroup by remember { mutableStateOf(false) }
+    // A group made here shows at once, before the list loads again.
+    var made by remember { mutableStateOf<List<TodoGroup>>(emptyList()) }
+    val allGroups = groups + made.filter { m -> groups.none { it.id == m.id } }
+    if (newGroup) NewGroupDialog("Name", onDismiss = { newGroup = false }) { n -> newGroup = false; addGroup(n) { g -> if (g != null) { made = made + g; group = g.id } } }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (e == null) "New to-do" else "To-do") },
@@ -235,11 +338,12 @@ private fun TodoEditor(
                 OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text("To-do") }, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 2)
                 DueAndReminders(due, { due = it }, remind) { remind = it }
-                if (groups.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    groups.forEach { g ->
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    allGroups.forEach { g ->
                         FilterChip(selected = group == g.id, onClick = { group = if (group == g.id) null else g.id }, label = { Text(g.name) },
                             leadingIcon = if (group == g.id) ({ Icon(Icons.Filled.Check, null, Modifier.size(16.dp)) }) else null)
                     }
+                    FilterChip(selected = false, onClick = { newGroup = true }, label = { Text("New group…") })
                 }
                 if (onAgent != null) {
                     TextButton(onClick = { onAgent(notes.takeIf { !agentIsOpen && it.trim() != e?.notes.orEmpty().trim() && it.isNotBlank() }) }) {

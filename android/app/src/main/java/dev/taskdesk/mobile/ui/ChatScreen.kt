@@ -157,6 +157,8 @@ fun ChatScreen(
     places: List<dev.taskdesk.mobile.api.Place> = emptyList(),
     /** The task's Bot stats when it is a Bot: its tiles show at the top of the chat. */
     bot: dev.taskdesk.mobile.api.BotStats? = null,
+    /** A Bot's sheet (BotSheet): settings, work list and routines; shown while `working` is set. */
+    botSheet: (@Composable (onDismiss: () -> Unit) -> Unit)? = null,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val p = LocalPalette.current
@@ -279,7 +281,7 @@ fun ChatScreen(
                                 }
                                 if (task.busy) DropdownMenuItem(text = { Text("Stop") }, onClick = { menu = false; actions.stop() })
                                 else if (task.pending in setOf("stopped", "error", "limit")) DropdownMenuItem(text = { Text("Resume") }, onClick = { menu = false; actions.resume() })
-                                if (task.isBot) DropdownMenuItem(text = { Text("Work") }, onClick = { menu = false; working = true })
+                                if (task.isBot && botSheet != null) DropdownMenuItem(text = { Text("Bot") }, onClick = { menu = false; working = true })
                                 DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
                                 // Compact the session now (Claude Code's /compact), only while the agent is idle.
                                 if (ChatMenu.compacts(task)) DropdownMenuItem(
@@ -420,7 +422,7 @@ fun ChatScreen(
         }
         }
     }
-    if (working && task != null) WorkDialog(task) { working = false }
+    if (working && task != null) botSheet?.invoke { working = false }
     if (remindAt && task != null) RemindAtDialog(onPick = { at -> remindAt = false; actions.later(at) }, onDismiss = { remindAt = false })
     if (picking && task != null) {
         ModelDialog(task, models, providerNames, onDismiss = { picking = false }) { prov, m -> picking = false; actions.model(prov, m) }

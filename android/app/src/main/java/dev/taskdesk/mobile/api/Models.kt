@@ -32,6 +32,8 @@ data class TaskItem(
     val route: Route? = null,
     /** The open to-dos of the newest done card (server Task.openTodos): the To-dos page lists them too. */
     val openTodos: List<OpenTodo>? = null,
+    /** The done card's ticked to-dos (server Task.doneTodos): To-dos › Done, where a tap brings one back. */
+    val doneTodos: List<DoneTodo>? = null,
     override val owner: String? = null,
     /** Multiplayer: the people who follow a task a Bot started (server store.ts `followersOf`): its cards reach them. */
     override val followers: List<String>? = null,
@@ -53,6 +55,7 @@ data class TaskItem(
     @Serializable data class PlaceWait(val since: Double = 0.0, val reason: String = "")
     /** One item of a Bot's work list. `status`: backlog | doing | done. */
     @Serializable data class WorkItem(val id: String = "", val title: String = "", val status: String = "backlog", val note: String? = null, val from: String? = null, val url: String? = null, val createdAt: Double = 0.0, val updatedAt: Double = 0.0, val doneAt: Double? = null)
+    @Serializable data class DoneTodo(val i: Int = 0, val text: String = "", val at: Double = 0.0)
     @Serializable data class OpenTodo(val i: Int = 0, val text: String = "", val due: String? = null, val group: String? = null, val agentTask: String? = null, val remind: List<Int>? = null)
     @Serializable data class Route(val pick: String? = null)
     @Serializable data class Workflow(val jobs: List<Job> = emptyList()) {
@@ -200,6 +203,8 @@ data class ChatEvent(
     /** Voice input (the mic); null from an older server: on. */
     val voice: Boolean? = null,
     val caps: Caps? = null,
+    /** This server has the incognito box (server/incognito.ts): New task offers the Incognito switch. */
+    val incognito: Boolean? = null,
 ) {
     @Serializable data class Caps(val bots: Boolean? = null)
 }
@@ -329,6 +334,8 @@ data class ChatEvent(
     val stuck: Stuck? = null,
     val working: Boolean = false,
     val channel: String? = null,
+    /** Claude use this week, information only. */
+    val aiCost: Double? = null,
 ) {
     @Serializable data class Info(val name: String = "", val face: String = "", val job: String = "", val budget: Double = 0.0, val level: Int = 0, val company: String? = null, val metric: Metric? = null)
     /** The Bot's outcome in a few words (the first of its tiles). */

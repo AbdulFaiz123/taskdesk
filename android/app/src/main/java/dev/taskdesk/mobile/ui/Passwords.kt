@@ -44,12 +44,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.Lifecycle
 import dev.taskdesk.mobile.autofill.TaskdeskCredentials
 import dev.taskdesk.mobile.secure.Auth
 import dev.taskdesk.mobile.vault.Passwords
+import dev.taskdesk.mobile.vault.PwEdit
 import dev.taskdesk.mobile.vault.PwItem
 import dev.taskdesk.mobile.vault.PwLevel
 import dev.taskdesk.mobile.vault.PwList
@@ -137,10 +143,13 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var shown by remember { mutableStateOf<PwItem?>(null) }
     var level by remember { mutableStateOf<String?>(null) }
+    // The editor: an item to change, or NEW for a new login.
+    var editing by remember { mutableStateOf<PwItem?>(null) }
+    var deleting by remember { mutableStateOf<PwItem?>(null) }
     val p = LocalPalette.current
     DisposableEffect(slug) { onDispose { Passwords.lock() } }
     // Leaving the app closes the vault too.
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { Passwords.lock(); shown = null }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { Passwords.lock(); shown = null; editing = null }
     val v = list?.vaults?.firstOrNull { it.slug == slug }
     if (v == null) { Page("Passwords", onBack) { item { Foot("This vault is gone.") } }; return }
     val unlocked = slug in open && Passwords.key(slug) != null
@@ -158,7 +167,10 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
                     if (v.keep == null) Text(Passwords.notHere(v.name), color = p.danger, style = MaterialTheme.typography.bodySmall)
                     else if (!unlocked) Button(onClick = { vm.openPasswords(v) }, enabled = busy == null) {
                         if (busy == "pw:" + slug) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Open")
-                    } else OutlinedButton(onClick = { Passwords.lock() }) { Text("Close") }
+                    } else {
+                        Button(onClick = { editing = NEW }, enabled = busy == null) { Text("New login") }
+                        OutlinedButton(onClick = { Passwords.lock() }) { Text("Close") }
+                    }
                     OutlinedButton(onClick = { level = v.level }, enabled = busy == null) {
                         if (busy == "pwlevel:" + slug) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Level")
                     }
@@ -179,9 +191,25 @@ fun PasswordVaultScreen(vm: VaultModel, slug: String, onBack: () -> Unit) {
                 }
             }
         }
-        item { Foot("Open shows the logins on this phone after your ${Auth.NAME}; the vault closes when you leave this page or after 5 minutes. Add and change logins in Settings › Passwords on your computer, or let an agent save them.") }
+        item { Foot("Open shows the logins on this phone after your ${Auth.NAME}; the vault closes when you leave this page or after 5 minutes. While it is open you can add, change and delete logins here; every change is sealed on this phone, and Taskdesk keeps earlier versions.") }
     }
-    shown?.let { i -> ItemDialog(vm, v, i, unlocked) { shown = null } }
+    shown?.let { i ->
+        ItemDialog(
+            vm, v, i, unlocked,
+            onEdit = if (unlocked && i.kind != "card" && i.kind != "passkey") ({ shown = null; editing = i }) else null,
+            onDelete = { shown = null; deleting = i },
+        ) { shown = null }
+    }
+    editing?.let { i -> ItemEditor(vm, v, i.takeIf { it !== NEW }, busy != null) { editing = null } }
+    deleting?.let { i ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Delete ${i.title.ifEmpty { "this item" }}?") },
+            text = { Text("It goes to the vault's archive; you can bring it back in Settings › Passwords.") },
+            confirmButton = { TextButton(onClick = { deleting = null; vm.deletePassword(v, i) }) { Text("Delete", color = p.danger) } },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Cancel") } },
+        )
+    }
     level?.let { cur -> LevelDialog(v, cur, onDismiss = { level = null }) { to -> level = null; if (to != v.level) vm.setPasswordLevel(v, to) } }
 }
 
@@ -203,8 +231,63 @@ private fun copy(ctx: Context, label: String, value: String) {
     }, 60_000)
 }
 
+/** Marks "a new login" for the editor. */
+private val NEW = PwItem(id = "")
+
+/**
+ * New login and Edit (the iPhone's PwItemEditor): title, website, username, password (show, copy, "Generate a strong
+ * password"), one-time code secret and notes. Only what changed goes to the server, sealed on this phone.
+ */
 @Composable
-private fun ItemDialog(vm: VaultModel, v: PwVault, i: PwItem, unlocked: Boolean, onDone: () -> Unit) {
+private fun ItemEditor(vm: VaultModel, v: PwVault, item: PwItem?, busy: Boolean, onDone: () -> Unit) {
+    val ctx = LocalContext.current
+    val p = LocalPalette.current
+    val start = remember(item?.id) { item?.let { runCatching { PwEdit.values(Passwords.secrets(v.slug, it)) }.getOrNull() } ?: emptyMap() }
+    var title by remember { mutableStateOf(item?.title.orEmpty()) }
+    var url by remember { mutableStateOf(item?.urls?.firstOrNull().orEmpty()) }
+    var username by remember { mutableStateOf(start["username"].orEmpty()) }
+    var password by remember { mutableStateOf(start["password"].orEmpty()) }
+    var otp by remember { mutableStateOf(start["otp"].orEmpty()) }
+    var notes by remember { mutableStateOf(start["notes"].orEmpty()) }
+    var show by remember { mutableStateOf(false) }
+    val canSave = !busy && (title.isNotBlank() || url.isNotBlank() || username.isNotBlank())
+    AlertDialog(
+        onDismissRequest = onDone,
+        modifier = Modifier.widthIn(max = 560.dp),
+        title = { Text(if (item == null) "New login" else item.title.ifEmpty { "Login" }) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(title, { title = it }, label = { Text("Title") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(url, { url = it }, label = { Text("Website") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    password, { password = it }, label = { Text("Password") }, singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = if (show) FontFamily.Monospace else null),
+                    visualTransformation = if (show) VisualTransformation.None else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { show = !show }) { Text(if (show) "Hide" else "Show") }
+                    TextButton(onClick = { copy(ctx, "Password", password) }, enabled = password.isNotEmpty()) { Text("Copy") }
+                }
+                TextButton(onClick = { password = PwEdit.generate(); show = true }) { Text("Generate a strong password") }
+                OutlinedTextField(otp, { otp = it }, label = { Text("One-time code secret") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(notes, { notes = it }, label = { Text("Notes") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                item?.versions?.takeIf { it > 0 }?.let { n -> Text("$n earlier version${if (n == 1) "" else "s"} kept in Taskdesk.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint) }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = canSave, onClick = {
+                vm.savePassword(v, item, title, url, mapOf("username" to username, "password" to password, "otp" to otp.trim(), "notes" to notes)) { ok -> if (ok) onDone() }
+            }) { if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = onDone) { Text("Cancel") } },
+    )
+}
+
+@Composable
+private fun ItemDialog(vm: VaultModel, v: PwVault, i: PwItem, unlocked: Boolean, onEdit: (() -> Unit)?, onDelete: () -> Unit, onDone: () -> Unit) {
     val ctx = LocalContext.current
     val p = LocalPalette.current
     val secrets: PwSecrets? = remember(i.id, unlocked) { if (unlocked) runCatching { Passwords.secrets(v.slug, i) }.getOrNull() else null }
@@ -236,6 +319,12 @@ private fun ItemDialog(vm: VaultModel, v: PwVault, i: PwItem, unlocked: Boolean,
             }
         },
         confirmButton = { TextButton(onClick = onDone) { Text("Done") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDelete) { Text("Delete", color = p.danger) }
+                if (onEdit != null) TextButton(onClick = onEdit) { Text("Edit") }
+            }
+        },
     )
 }
 

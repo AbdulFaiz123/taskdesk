@@ -72,6 +72,8 @@ data class PwItem(
     /** A free vault's username (the server reads those anyway); null for protected vaults until the phone opens them. */
     val user: String? = null,
     val archived: Boolean = false,
+    /** Earlier versions the server keeps of it (pwstore.ts history). */
+    val versions: Int = 0,
     val fields: Map<String, Sealed> = emptyMap(),
 )
 
@@ -485,6 +487,53 @@ object Passwords {
  * whether it changes a login already there, and the body of POST /api/vault/passwords/item with every secret field
  * sealed here to the vault's public key (pwstore.ts putSealedItem). Plain rules, tested in PasswordsTest.
  */
+/**
+ * New login and Edit on the phone (the iPhone's PwItemEditor and `PwSession.save`): only the fields that changed go,
+ * each sealed here to the vault's key; an emptied field goes as null (the server drops it); `urls` only when the
+ * website changed; `kind: "login"` for a new item. Pure apart from `seal`, tested.
+ */
+object PwEdit {
+    /** The fields the editor shows for a login. */
+    val FIELDS = listOf("username", "password", "otp", "notes")
+
+    private val SETS = listOf("abcdefghijkmnopqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "-_.!@#%+=")
+    private val random = java.security.SecureRandom()
+
+    /** A strong password like the iPhone's: 24 characters without look-alikes, every kind of character in it. */
+    fun generate(length: Int = 24, rnd: java.util.Random = random): String {
+        val all = SETS.joinToString("")
+        while (true) {
+            val s = String(CharArray(length) { all[rnd.nextInt(all.length)] })
+            if (SETS.all { set -> s.any { it in set } }) return s
+        }
+    }
+
+    /** The values an item has now (what Edit starts from). */
+    fun values(s: PwSecrets): Map<String, String> = mapOf("username" to (s.username ?: ""), "password" to (s.password ?: ""), "otp" to (s.otp ?: ""), "notes" to (s.notes ?: ""))
+
+    /**
+     * POST /api/vault/passwords/item's body. `was`: the item's values before (empty for a new one); `values`: the
+     * editor's; `seal(field, plain)` seals one field for item `id`.
+     */
+    fun body(vault: String, id: String, item: PwItem?, title: String, url: String, was: Map<String, String>, values: Map<String, String>, seal: (field: String, plain: String) -> Map<String, Any?>): Map<String, Any?> {
+        val fields = LinkedHashMap<String, Any?>()
+        for ((f, v) in values) {
+            if (v == (was[f] ?: "")) continue
+            fields[f] = if (v.isEmpty()) null else seal(f, v)
+        }
+        return buildMap {
+            put("vault", vault); put("id", id); put("title", title.trim()); put("fields", fields)
+            val u = url.trim()
+            if ((item?.urls?.firstOrNull() ?: "") != u) put("urls", if (u.isEmpty()) emptyList<String>() else listOf(u))
+            if (item == null) put("kind", "login")
+        }
+    }
+
+    /** A title when the person left it empty: the website's host, else the username. */
+    fun title(title: String, url: String, username: String): String =
+        title.trim().ifEmpty { url.trim().substringAfter("://").substringBefore('/').removePrefix("www.").ifEmpty { username.trim() } }
+}
+
 object PwSave {
     private val random = java.security.SecureRandom()
 

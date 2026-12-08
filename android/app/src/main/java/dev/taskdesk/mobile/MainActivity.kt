@@ -158,6 +158,17 @@ class MainActivity : ComponentActivity() {
                 var notifications by rememberSaveable { mutableStateOf(false) }
                 // Something shared from another app starts a new task with it.
                 LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }
+                // A new task that did not start (like the iPhone): its text and files go back into New task on a tap.
+                val notStarted by store.notStarted.collectAsState()
+                notStarted?.let { ns ->
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { store.keptDraft = ns.draft; store.notStarted.value = null },
+                        title = { Text("Not started") },
+                        text = { Text(ns.why) },
+                        confirmButton = { TextButton(onClick = { store.notStarted.value = null; store.shared.value = ns.draft }) { Text("Open New task") } },
+                        dismissButton = { TextButton(onClick = { store.keptDraft = ns.draft; store.notStarted.value = null }) { Text("Later") } },
+                    )
+                }
                 val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }
                 val voiceOn = me?.voice != false
                 val names = providers.associate { it.id to it.name.ifBlank { it.id } }
@@ -213,9 +224,10 @@ class MainActivity : ComponentActivity() {
                             BackHandler { close() }
                             NewTaskScreen(
                                 folders, places, models, names, sending, error, offline, voiceOn, shared,
+                                incognitoOn = me?.incognito == true,
                                 onBack = close,
                                 onDictate = store::dictate,
-                                onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice) { newTask = false } },
+                                onStart = { n -> store.newTask(n.prompt, n.cwd, n.place, n.provider, n.modelId, n.files, n.voice, n.incognito) { newTask = false } },
                                 onOpenTask = { tid -> close(); store.refresh(); store.open(tid) },
                             )
                         }
@@ -231,6 +243,13 @@ class MainActivity : ComponentActivity() {
                                     // With room beside the chat a page the agent opens shows there at once; else a banner offers it.
                                     previewBeside = split != null,
                                     me = me?.person,
+                                    botSheet = { close ->
+                                        androidx.compose.runtime.LaunchedEffect(id) { store.loadBots() }
+                                        tasks.firstOrNull { it.id == id }?.let { t ->
+                                            dev.taskdesk.mobile.ui.BotSheet(t, bots.firstOrNull { it.id == id }, offline,
+                                                run = { name, body, done -> store.botAction(id, name, body, done) }, onDismiss = close)
+                                        }
+                                    },
                                     actions = TaskActions(
                                         later = { store.remind(id, it) },
                                         archive = { store.archive(id) },
@@ -310,9 +329,13 @@ class MainActivity : ComponentActivity() {
                                             delete = store::deleteTodo,
                                             openTask = { tid -> store.setTab(Store.Tab.TASKS); store.open(tid) },
                                             handOff = store::todoToAgent,
+                                            untick = { d -> if (d.ownId != null) store.setTodoDone(d.ownId, false) else if (d.taskId != null && d.index != null) store.action(d.taskId, "todo", mapOf("index" to d.index, "done" to false)) },
+                                            addGroup = store::addTodoGroup,
+                                            removeGroup = { store.deleteTodoGroup(it) },
                                         ),
                                         agentStatus = { id -> tasks.firstOrNull { it.id == id }?.status },
                                         handing = handingTodo,
+                                        done = { f -> TodoRules.done(todos.todos, tasks, me?.person, f) },
                                     )
                                     Store.Tab.ISSUES -> issues?.let { list ->
                                         dev.taskdesk.mobile.ui.IssuesScreen(

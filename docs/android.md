@@ -28,7 +28,8 @@ every platform: `web/view.cases.json` (which list a task is in) runs in `android
 | `Drafts`, `QuoteDrafts` | `Drafts.kt`: the reply box's text and quote per task, kept across leaving the task and app restarts; a reply that did not go out (also from a notification) comes back into it | Unpairing forgets them. |
 | `Push.swift` (APNs, categories, actions, retract) | `FirebaseMessagingService`, notification channels per kind, actions | Data-only messages: the app builds the notification itself. |
 | `MediaViewer.swift`, `AttachmentDraft.swift`, `FilePaste.swift` | `MediaLoader` (no image library) + a zoomable pager; Photo Picker; share target; images and files pasted into the reply box (keyboard image insert, clipboard; `ui/Paste.kt`, copied into `cache/paste`) and the attach menu's Paste | `/media`, `/api/upload`. |
-| `UsageView.swift`, `BotSheet.swift`, `SettingsView.swift`, `BehaviorView`, `NotificationsView` | Same screens (`ui/SettingsScreen.kt`, `ui/SettingsPages.kt`, `SettingsRules.kt`) | Links in the app open as a Custom Tab instead of SFSafariViewController. |
+| `UsageView.swift`, `SettingsView.swift`, `BehaviorView`, `NotificationsView` | Same screens (`ui/SettingsScreen.kt`, `ui/SettingsPages.kt`, `SettingsRules.kt`) | Links in the app open as a Custom Tab instead of SFSafariViewController. |
+| `BotSheet.swift` | `ui/BotSheet.kt` (`BotRules.kt`) | Edits the Bot, routines with Run now / Pause / Resume, the work list read only. |
 | `LiveBrowserView.swift`, `LiveVideo.swift` | `LiveBrowser.kt` (WebSocket `/browser/<profile>` with a ticket), `LiveVideo.kt`, `ui/LiveBrowserScreen.kt`, `ui/LiveKeys.kt`, pure rules in `Live.kt` | Same listener upgrade (`mobileUpgrade`), no new server rights. |
 | Protected: `VaultView`, `ApprovalPrompt`, `ApproveActions`, `MacGuard`, `WebLogins`, `OnePassword`, `SMSCodes` | Keystore (StrongBox when there) P-256 keys bound to `BiometricPrompt` | ECDSA P-256 / SHA-256 DER and the ECIES of `sealed.ts` work with Keystore (ECDH from API 31). The 1Password SDK and the Mac guard pairing are the biggest pieces. |
 | TestFlight (`.github/workflows/testflight.yml`) | GitHub Actions: build + tests on every PR; signed APK as a release asset, later Play internal testing | |
@@ -94,7 +95,7 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   first load and an "Updating…" line while the list is read after coming to the front.
 - Chat menu: Later › At… (date, then time), Unremind, Compact session (a Claude session while idle), Runs on (the
   places but Auto, when there is a choice; never incognito). A queued message shows Queued · Send now · Cancel. A Bot's
-  chat starts with its tiles (Outcome, Shipped, Spend, Next; a tap opens its work list). Rules in `ui/ChatExtras.kt`
+  chat starts with its tiles (Outcome, Shipped, Spend, Next; a tap opens its Bot sheet). Rules in `ui/ChatExtras.kt`
   (`ChatMenu`), tested in `ListChatTest`.
 - Commands with `secret` are not run from the phone ("run it from the web"), as on the iPhone (`card-command` refuses them).
 
@@ -106,8 +107,14 @@ then the app installs as an APK from the GitHub Actions run and works without pu
   task's ⋮ menu has Model…, which posts the `model` action (`provider: "auto"` for Automatic). The phone listener allows
   both (`server/mobile.ts`, tested in `mobileallow.test.ts`).
 - To-dos: own to-dos and the open to-dos of done cards in one list by due day (Overdue, Today, Next 7 days, Later, No
-  date), group chips to filter, an editor for text, notes, group and due day (`TodoRules.kt`, the rules of
-  `web/todos.ts` and `ios/Taskdesk/Todos.swift`, tested). A done card's to-do opens its task.
+  date), group chips to filter (+ makes a group, a long press removes one; "New group…" in the editor too), bucket
+  heads that fold (kept on this phone), a folded "Done n" section where a tap makes a to-do open again, an editor for
+  text, notes, group and due day (`TodoRules.kt`, the rules of `web/todos.ts` and `ios/Taskdesk/Todos.swift`,
+  tested). A done card's to-do opens its task.
+- New task: the Automatic folder by default, Incognito when the server has it (`/api/me` `incognito`), and the task
+  opens at once: the app picks its id (`NewTaskRules.kt`) and shows it while it uploads and starts; a failure takes it
+  out again and says "Not started" with "Open New task" (the text and files wait there). A voice task goes through
+  the voice outbox.
 - Voice: the mic records 16 kHz mono WAV (`Recorder`, `Wav` in `Voice.kt`); the recording bar sends it as a voice
   message (`/api/voice`, then the reply or new task with `voice`) or turns it into text in the box (`/api/dictate`).
   The mic shows only while the person's Voice input is on. RECORD_AUDIO is asked on the first tap.
@@ -201,7 +208,9 @@ The pages an agent opens with `ui` open_artifact (`Task.previews`) show like on 
 
 - Taskdesk's own vaults (docs/passwords.md, "On the phone"): Settings › Protected › Passwords lists them; a vault
   opens with one approval (its `keep` box, then the fields on the phone), shows logins, cards, notes and one-time
-  codes, and changes its level (less protection hands the key over once). Taskdesk is also the phone's autofill
+  codes, and changes its level (less protection hands the key over once). While a vault is open, New login, Edit
+  ("Generate a strong password") and Delete work on the phone: only changed fields go, each sealed here to the
+  vault's key (`PwEdit` in `vault/Passwords.kt`, tested in `PwEditTest`). Taskdesk is also the phone's autofill
   service and, from Android 14, a Credential Manager provider (`autofill/`): locked suggestions from the cached vaults,
   each fill behind the approval in `FillActivity`. Tests `PasswordsTest` (a vault the real `pwstore.ts` made,
   `server/pwstore.cases.json` from `scripts/pwstore-cases.ts`).

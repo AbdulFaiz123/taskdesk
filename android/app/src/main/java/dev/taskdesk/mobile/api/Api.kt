@@ -180,6 +180,10 @@ class Api(private val pairing: Pairing) {
     suspend fun addTodo(body: Map<String, Any?>) { send("/api/todos", "POST", body) }
     suspend fun editTodo(id: String, body: Map<String, Any?>) { send("/api/todos/$id", "POST", body) }
     suspend fun deleteTodo(id: String) { send("/api/todos/$id", "DELETE") }
+    /** A new to-do group (an existing one of that name comes back if there is one). */
+    suspend fun addTodoGroup(name: String): TodoGroup = json.decodeFromString(TodoGroup.serializer(), send("/api/todos/groups", "POST", mapOf("name" to name)))
+    /** Removes a group; its to-dos stay, without a group. */
+    suspend fun deleteTodoGroup(id: String) { send("/api/todos/groups/$id", "DELETE") }
     /** "Let an agent do it": a new task does the to-do and ticks it. `todo`: `id` for an own to-do, `task` + `index`
      *  for one of a done card. `note`: the person's own text along with it. */
     suspend fun todoTask(todo: Map<String, Any?>, note: String? = null): TaskItem =
@@ -230,12 +234,15 @@ class Api(private val pairing: Pairing) {
         send("/api/tasks/$id/$name", "POST", body)
     }
 
-    /** `model`: a model of `provider`, or "auto" (Automatic); null: the person's default. `voice`: a recording as the task. */
-    /** `id`: picked by the app (8 hex digits), so the same request again is the same task (routes/tasks.ts). */
-    suspend fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, voice: String? = null, id: String? = null): TaskItem =
+    /** `model`: a model of `provider`, or "auto" (Automatic); null: the person's default. `voice`: a recording as the task.
+     *  `id`: picked by the app, so the task shows before Taskdesk answers (the same id again is the same request).
+     *  `incognito`: the agent runs in a box of its own (no folder, place or model). */
+    suspend fun newTask(prompt: String, cwd: String, place: String?, provider: String? = null, model: String? = null, voice: String? = null, id: String? = null, incognito: Boolean = false): TaskItem =
         json.decodeFromString(TaskItem.serializer(), send("/api/tasks", "POST", buildMap {
-            put("prompt", prompt); put("cwd", cwd); if (id != null) put("id", id)
-            if (place != null) put("place", place)
+            put("prompt", prompt); put("cwd", if (incognito) "" else cwd)
+            if (id != null) put("id", id)
+            if (incognito) put("incognito", true)
+            if (place != null && !incognito) put("place", place)
             if (provider != null) put("provider", provider)
             if (model != null) put("model", model)
             if (voice != null) put("voice", voice)

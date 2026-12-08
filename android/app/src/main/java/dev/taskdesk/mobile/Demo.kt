@@ -47,8 +47,10 @@ object Demo {
         val issueLabels = listOf<Obj>(mutableMapOf("name" to "bug", "color" to "#e5484d"), mutableMapOf("name" to "ui", "color" to "#8b5cf6"),
             mutableMapOf("name" to "docs", "color" to "#10b981"), mutableMapOf("name" to "infra", "color" to "#f59e0b"))
         val issueSeq = mutableMapOf("WEB" to 9, "API" to 10, "I" to 0)
-        val groups = listOf<Obj>(mutableMapOf("id" to "g1", "name" to "Home", "color" to "#2f855a"), mutableMapOf("id" to "g2", "name" to "Work", "color" to "#2b6cb0"))
-        val me: Obj = mutableMapOf("person" to "demo", "name" to "Alice", "multiplayer" to false, "workingChip" to false, "voice" to false)
+        val groups = mutableListOf<Obj>(mutableMapOf("id" to "g1", "name" to "Home", "color" to "#2f855a"), mutableMapOf("id" to "g2", "name" to "Work", "color" to "#2b6cb0"))
+        val me: Obj = mutableMapOf("person" to "demo", "name" to "Alice", "multiplayer" to false, "workingChip" to false, "voice" to false, "incognito" to true)
+        /** The demo Bot's settings (GET /api/bots reads them; the Bot sheet changes them). */
+        val bot: Obj = mutableMapOf("name" to "Scout", "face" to "🔭", "job" to "Finds new customers on forums and drafts a short reply for each.", "budget" to 50.0, "level" to 1)
         val workUntil = mutableMapOf<String, Long>()
         var bugOffers = true
         val reports = mutableListOf<Obj>()
@@ -172,6 +174,20 @@ object Demo {
             issue("WEB-4", "New landing page copy", "done", 0, "me", listOf("docs"), 40 * 86_400_000L, "doneAt" to now - 30 * 86_400_000L)
             issue("API-5", "Drop the v1 endpoints", "canceled", 4, null, emptyList(), 30 * 86_400_000L, "doneAt" to now - 20 * 86_400_000L)
             (tasks.first { it["id"] == "t2" })["openTodos"] = listOf(mutableMapOf("i" to 0, "text" to "Turn on live mode in Stripe"))
+            (tasks.first { it["id"] == "t2" })["doneTodos"] = listOf(mutableMapOf("i" to 1, "text" to "Add the Stripe keys to staging", "at" to now - 600_000))
+            todos.add(mutableMapOf("id" to "o4", "text" to "Renew the passport", "at" to now - 9000, "group" to "g1", "done" to true, "doneAt" to now - 86_400_000))
+            // A Bot with two routines and a work list (the Bot sheet).
+            task("b1", "🔭 Scout", "docs", 40 * 60_000L, "preview" to "Two new threads worth a reply.", "bot" to mutableMapOf("name" to "Scout"),
+                "workflow" to mutableMapOf("jobs" to listOf(
+                    mutableMapOf("cron" to "0 9 * * 1-5", "id" to "bj1", "title" to "Morning scan", "about" to "Reads the forums and drafts replies", "nextRunAt" to at9(1) + 3_600_000L, "last" to mutableMapOf("at" to now - 40 * 60_000, "end" to "report", "text" to "2 new threads")),
+                    mutableMapOf("cron" to "0 17 * * 5", "id" to "bj2", "title" to "Weekly summary", "about" to "Sums up the week's leads", "paused" to now - 86_400_000.0),
+                )),
+                "work" to listOf(
+                    mutableMapOf("id" to "w1", "title" to "Reply to the pricing thread", "status" to "progress", "createdAt" to now - 3_600_000, "updatedAt" to now - 600_000),
+                    mutableMapOf("id" to "w2", "title" to "List the top 10 forums", "status" to "backlog", "createdAt" to now - 7_200_000, "updatedAt" to now - 7_200_000),
+                    mutableMapOf("id" to "w3", "title" to "Draft the intro post", "status" to "done", "createdAt" to now - 86_400_000, "updatedAt" to now - 80_000_000, "doneAt" to now - 80_000_000),
+                ))
+            events["b1"] = mutableListOf(said("bw1", "Two new threads worth a reply. Drafts are in the work list."))
         }
     }
 
@@ -197,7 +213,10 @@ object Demo {
                     "nextWake" to now + 5 * 3_600_000L, "working" to false,
                     "bot" to mapOf("name" to "Scribe", "face" to "📝", "job" to "Writes the release notes for every merge", "budget" to 50, "level" to 2,
                         "metric" to mapOf("text" to "4 notes this week", "at" to now)),
-                )))
+                ),
+                mapOf("id" to "b1", "title" to s.tasks.first { it["id"] == "b1" }["title"], "bot" to s.bot, "spent" to 12.4, "budget" to s.bot["budget"],
+                    "budgetState" to "ok", "shipped" to 3, "lastWake" to now - 40 * 60_000, "nextWake" to now + 3_600_000, "aiCost" to 4.2),
+                ))
                 // The server browser: a profile, so the Browser tab shows; the live view itself is DemoLive.
                 url == "/api/browser" -> encode(mapOf("enabled" to true, "profiles" to listOf(mapOf("name" to "demo", "state" to "running"))))
                 url == "/api/bug-reports" -> encode(mapOf("sending" to false, "offers" to s.bugOffers, "reports" to s.reports, "repo" to "taskdeskdev/taskdesk", "github" to null))
@@ -234,6 +253,12 @@ object Demo {
             }
             url.startsWith("/api/upload") -> return encode(mapOf("path" to "/home/alice/.taskdesk/uploads/" + (path.substringAfter("name=", "file")), "name" to "file", "size" to 0))
             url.startsWith("/api/voice") || url.startsWith("/api/dictate") -> throw dev.taskdesk.mobile.api.ApiException(400, "Voice is off in the demo.")
+            p.getOrNull(1) == "todos" && p.getOrNull(2) == "groups" -> {
+                if (method == "DELETE") { s.groups.removeAll { it["id"] == p.getOrNull(3) }; s.todos.filter { it["group"] == p.getOrNull(3) }.forEach { it["group"] = null }; return OK }
+                val g: Obj = mutableMapOf("id" to "g${++s.n}", "name" to (b["name"] as? String).orEmpty(), "color" to "#9f7aea")
+                s.groups.add(g)
+                return encode(g)
+            }
             p.getOrNull(1) == "todos" -> {
                 val id = p.getOrNull(2)
                 when {
@@ -267,7 +292,10 @@ object Demo {
                 // "Start with an agent" on an issue (`todo: {id}`): the agent's task does it.
                 @Suppress("UNCHECKED_CAST") val issue = ((b["todo"] as? Map<String, Any?>)?.get("id"))?.let { id -> s.issues.firstOrNull { it["id"] == id } }
                 val prompt = (b["prompt"] as? String).orEmpty().ifBlank { (issue?.get("text") as? String) ?: "New task" }
-                val t: Obj = mutableMapOf("id" to "t${++s.n}", "title" to prompt.lineSequence().first().take(48), "cwd" to (b["cwd"] ?: S + "api"),
+                // The app picks the id (it opens the task at once); the same id again is the same task.
+                (b["id"] as? String)?.let { want -> s.tasks.firstOrNull { it["id"] == want }?.let { return encode(it) } }
+                val cwd = (b["cwd"] as? String)?.takeIf { it.isNotBlank() && it != "auto" } ?: (S + "api")
+                val t: Obj = mutableMapOf("id" to ((b["id"] as? String) ?: "t${++s.n}"), "title" to prompt.lineSequence().first().take(48), "cwd" to cwd, "incognito" to (b["incognito"] == true),
                     "status" to "working", "busy" to true, "pending" to null, "updatedAt" to now, "now" to mutableMapOf("text" to "Reading the code"))
                 s.tasks.add(0, t)
                 s.events[t["id"] as String] = mutableListOf(mutableMapOf("id" to "u${s.n}", "at" to now, "kind" to "user", "text" to prompt, "by" to "person", "mode" to "continue"))
@@ -307,7 +335,30 @@ object Demo {
             }
             "todo" -> {
                 @Suppress("UNCHECKED_CAST") val todos = lastDone()?.get("todos") as? List<Obj>
-                todos?.getOrNull((b["index"] as? Number)?.toInt() ?: -1)?.set("done", b["done"] == true)
+                val i = (b["index"] as? Number)?.toInt() ?: -1
+                todos?.getOrNull(i)?.set("done", b["done"] == true)
+                // The task's open and done lists, as the server keeps them (now.ts).
+                @Suppress("UNCHECKED_CAST") val open = (t["openTodos"] as? List<Obj>).orEmpty()
+                @Suppress("UNCHECKED_CAST") val done = (t["doneTodos"] as? List<Obj>).orEmpty()
+                val row = (open + done).firstOrNull { (it["i"] as? Number)?.toInt() == i }
+                if (row != null) {
+                    t["openTodos"] = open.filter { it !== row } + if (b["done"] == true) emptyList() else listOf(row)
+                    t["doneTodos"] = done.filter { it !== row } + if (b["done"] == true) listOf(row.also { it["at"] = now }) else emptyList()
+                }
+            }
+            "bot" -> {
+                if (b["off"] == true) { t["bot"] = null; t["title"] = (t["title"] as String).substringAfter(' ') }
+                else for (k in listOf("name", "face", "job", "budget", "level")) b[k]?.let { s.bot[k] = it }
+                (t["bot"] as? MutableMap<String, Any?>)?.set("name", s.bot["name"])
+            }
+            "pause-job", "resume-job", "run-job" -> {
+                @Suppress("UNCHECKED_CAST") val jobs = ((t["workflow"] as? Map<String, Any?>)?.get("jobs") as? List<Obj>).orEmpty()
+                val j = jobs.firstOrNull { it["id"] == b["jobId"] }
+                when (p[3]) {
+                    "pause-job" -> j?.set("paused", now.toDouble())
+                    "resume-job" -> j?.set("paused", null)
+                    else -> work()
+                }
             }
             "explain" -> {
                 val i = (b["index"] as? Number)?.toInt() ?: 0
