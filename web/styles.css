@@ -2637,6 +2637,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .acct-menu kbd { color: var(--ink-muted); }
 .acct-menu-sub { position: relative; }
 .acct-menu-flyout { left: calc(100% + 4px); right: auto; bottom: -4px; min-width: 190px; }
+/* An invisible bridge over the gap to the side menu, so the pointer never leaves it on the way there. */
+.acct-menu-flyout::before { content: ''; position: absolute; top: 0; bottom: 0; right: 100%; width: 10px; }
 
 /* Header: title + status badge + "…" menu */
 .chat-head { height: 48px; padding: 0 12px 0 20px; }
