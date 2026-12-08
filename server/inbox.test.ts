@@ -445,3 +445,27 @@ test('the conversation agent is told to record its own sends', () => {
   assert.match(note, /\/api\/inbox\/threads\/x1\/sent \{"text"/);
   assert.match(note, /unless Tim tells you to/);
 });
+
+test('Done by the person puts the conversation\'s session away too; back from Done or a new message brings it back', async () => {
+  const src = inbox.readInbox(null).sources[0];
+  const r = await api('POST', '/api/inbox/threads', { source: src.id, ext: 'done-archives', messages: [{ id: 'd1', from: 'Ann', at: Date.now(), text: 'Quick question' }] }, agentCtx);
+  const id = r.body.id;
+  const task = (await api('POST', `/api/inbox/threads/${id}/session`)).body.task;
+  assert.ok(task);
+  // The agent sorting it to Done leaves its own session alone.
+  await api('POST', `/api/inbox/threads/${id}`, { state: 'done' }, agentCtx);
+  assert.notEqual(getTask(task)?.status, 'archived');
+  await api('POST', `/api/inbox/threads/${id}`, { state: 'needs' });
+  // The person's Done archives it.
+  await api('POST', `/api/inbox/threads/${id}`, { state: 'done' });
+  assert.equal(getTask(task)?.status, 'archived');
+  // Back from Done: the same session comes back.
+  await api('POST', `/api/inbox/threads/${id}`, { state: 'needs' });
+  assert.equal(getTask(task)?.status, 'input');
+  // Done again, then a new message: research goes on in the same session, not a new one.
+  await api('POST', `/api/inbox/threads/${id}`, { state: 'done' });
+  assert.equal(getTask(task)?.status, 'archived');
+  const again = await api('POST', `/api/inbox/threads/${id}/research`);
+  assert.equal(again.body.task, task);
+  assert.notEqual(getTask(task)?.status, 'archived');
+});

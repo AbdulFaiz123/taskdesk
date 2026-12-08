@@ -25,13 +25,13 @@ import { json, readBody, route } from './router.ts';
 import { mirrorActions, mirrorInCode, type MirrorState, readableConnectors, sendInCode, sendInput, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
 import { addSource, autoOf, rulesOf, setRules, threadOfTask, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
-import { send } from '../runner.ts';
+import { send, stop } from '../runner.ts';
 import { userName } from '../settings.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createTask, getTask, type Task } from '../store.ts';
+import { createTask, getTask, updateTask, type Task } from '../store.ts';
 import { getProvider, listProviders, providerModels } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
 import { openModel } from '../openmodels.ts';
@@ -76,6 +76,9 @@ async function startSession(person: string | null, title: string, text: string):
 
 /** Message the thread's own session, or start it. */
 async function toThread(person: string | null, t: InboxThread, text: string): Promise<string> {
+  // A session put away with its conversation (Done) comes back with it: same chat, same history.
+  const put = t.task ? getTask(t.task) : undefined;
+  if (put && put.status === 'archived') updateTask(put.id, { status: 'input', pending: null });
   const cur = live(t.task);
   if (cur) {
     void send(cur.id, text, 'continue', 'system').catch(() => {});
@@ -98,6 +101,16 @@ async function mirror(person: string | null, before: MirrorState | undefined, t:
   if (s) await mirrorInCode(person, t, s, mirrorActions(before, t, s.channel));
 }
 const stateOf = (t: InboxThread | undefined): MirrorState | undefined => (t ? { state: t.state, unread: t.unread, snoozeUntil: t.snoozeUntil } : undefined);
+
+/** The person put a conversation away (Done): its session goes to the archive too, and stops if it still works.
+ *  It comes back with the conversation's next message (toThread). */
+export function archiveSession(t: Pick<InboxThread, 'task'>): boolean {
+  const task = live(t.task);
+  if (!task) return false;
+  stop(task.id);
+  updateTask(task.id, { status: 'archived', pending: null, remindAt: null });
+  return true;
+}
 
 /** A new message from someone else: its session researches it and drafts (when drafts on their own are on). Automatic
  *  mail (`triage`) only gets sorted by the person's rules. */
@@ -207,6 +220,12 @@ export function register(router: Router) {
           const was = stateOf(findThread(person, id));
           const t = updateThread(person, id, body, by);
           await mirror(person, was, t);
+          if (by === 'person' && was?.state !== 'done' && t.state === 'done') archiveSession(t);
+          // Back from Done (or its undo): the session comes back too.
+          if (by === 'person' && was?.state === 'done' && t.state !== 'done') {
+            const put = t.task ? getTask(t.task) : undefined;
+            if (put && put.status === 'archived') updateTask(put.id, { status: 'input', pending: null });
+          }
           // An agent that sorts a conversation has often just written in it: its message shows without waiting 2 minutes.
           if (by === 'agent') syncSoon(person, research);
           return json(res, 200, t);
