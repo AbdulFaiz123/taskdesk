@@ -214,10 +214,14 @@ export function readKey(name: string | undefined): string | null {
 
 /** The command the person runs in the terminal to type a key (hidden input). */
 const KEY_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
+const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+const kitCommand = () => `${shellQuote(process.execPath)} ${shellQuote(path.join(ROOT, 'kit/bin/taskdesk'))}`;
+
 export const keyCommand = (name: string) => {
   if (!KEY_NAME.test(name)) throw new Error('Bad key name.');
   // Server mode: the person adds TASKDESK_SECRET_<NAME>=… to the root-only env file and restarts the service.
   if (!caps.keychain) return `sudoedit /etc/taskdesk/env && sudo systemctl restart taskdesk   # add the line TASKDESK_SECRET_${name}=<key>`;
+  if (process.platform !== 'darwin') return `${kitCommand()} secret set ${name}`;
   return KIT ? `taskdesk secret set ${name}` : `security add-generic-password -U -s taskdesk -a ${name} -w`;
 };
 
@@ -252,7 +256,7 @@ export function providerSecrets(p: Provider, person: string | null | undefined):
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 let codexPath: string | null | undefined;
 export function codexBin(): string | null {
-  if (codexPath !== undefined) return codexPath;
+  if (codexPath && fs.existsSync(codexPath)) return codexPath;
   codexPath = null;
   const pnpm = path.join(ROOT, 'node_modules/.pnpm');
   try {
@@ -491,6 +495,7 @@ export function claudeSettings(p: Provider, person?: string | null): { apiKeyHel
     // there, so it is not in the session's environment. Same Unix user as the service: no isolation from the agent
     // (that comes with per-task containers).
     if (!caps.keychain) return { apiKeyHelper: `tr '\\0' '\\n' < /proc/${process.pid}/environ | sed -n 's/^TASKDESK_SECRET_${p.key}=//p'` };
+    if (process.platform !== 'darwin') return { apiKeyHelper: `${kitCommand()} secret get ${p.key}` };
     return { apiKeyHelper: `/usr/bin/security find-generic-password -s taskdesk -a ${p.key} -w` };
   }
   // Local servers take any token; a helper also stops Claude Code from using the Claude login.
@@ -505,7 +510,7 @@ export function claudeEnv(p: Provider, model: string, person?: string | null): R
   if (!url) throw new Error(`${p.name} has no address. Remove it and add it again (⇧A).`);
   if (!model) throw new Error(`No model chosen for ${p.name}. Pick one: ⌘K → Change the model of this task.`);
   if (!info.keyOptional && !readKeyFor(p.key, person))
-    throw new Error(perPerson() ? `Your key ${p.key} for ${p.name} is not set. Add it: ⇧A → ${p.name} → Enter key.` : caps.keychain ? `The key ${p.key} for ${p.name} is not in the Keychain. Add it: ⇧A → ${p.name} → Enter key.` : `The key ${p.key} for ${p.name} is not set: add TASKDESK_SECRET_${p.key} to /etc/taskdesk/env and restart the service.`);
+    throw new Error(perPerson() ? `Your key ${p.key} for ${p.name} is not set. Add it: ⇧A → ${p.name} → Enter key.` : caps.keychain ? `The key ${p.key} for ${p.name} is not in the key store. Add it: ⇧A → ${p.name} → Enter key.` : `The key ${p.key} for ${p.name} is not set: add TASKDESK_SECRET_${p.key} to /etc/taskdesk/env and restart the service.`);
   return {
     ANTHROPIC_BASE_URL: url,
     // Every model alias (also the small one Claude Code uses for titles and subagents) goes to the chosen model.

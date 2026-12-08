@@ -99,3 +99,15 @@ test('without the Claude Code binary only Codex can count', () => {
   const r = run({ BIN: '/nonexistent/claude' }, [CUSTOM], probe);
   assert.deepEqual(r.ready, { ready: false, which: [] });
 });
+
+test('Linux desktop reads a provider key through the kit file store', { skip: process.platform !== 'linux' }, () => {
+  const result = run({ TASKDESK_MODE: 'mac' }, [OR], `
+    const { execSync } = await import('node:child_process');
+    const p = await import('./providers.ts');
+    p.setLocalKey('OPENROUTER_API_KEY', 'provider-test-value');
+    const helper = p.claudeSettings(p.getProvider('openrouter')).apiKeyHelper;
+    const value = execSync(helper, { encoding: 'utf8' }).trim();
+    console.log(JSON.stringify({ matches: value === 'provider-test-value', keyInCommand: helper.includes(value) }));
+  `);
+  assert.deepEqual(result, { matches: true, keyInCommand: false });
+});

@@ -4936,6 +4936,7 @@ export function App() {
     <Chat
       key={task.id}
       task={task}
+      setupSession={setupTaskOpen}
       events={events[task.id]}
       stream={streams[task.id] ?? ""}
       info={info[task.id] ?? null}
@@ -5747,12 +5748,18 @@ export function App() {
       {tour && (
         <Onboarding
           firstRun={firstStart.current}
-          developer={featOn("developer")}
-          onFinish={(then) => {
+          onFinish={(then, task) => {
             setTour(false);
             firstStart.current = false;
             if (then === "task") return setCreating(true);
             if (then !== "agent") return;
+            // An outside agent finished the tour and the server already started the setup task: open that one.
+            if (task) {
+              window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
+              setTab("working");
+              setSelected(task);
+              return;
+            }
             // The first start ends in the setup task: the agent sets up the rest, its checklist on the right.
             api
               .setupAgent()

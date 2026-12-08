@@ -31,6 +31,13 @@ export function parseAuthStatus(out: string): boolean | null {
 }
 
 let authCache: { bin: string; at: number; value: boolean | null } | null = null;
+let authGeneration = 0;
+
+/** A browser sign-in completed, so polling or returning to the app should check the new login immediately. */
+export function invalidateClaudeLogin() {
+  authGeneration += 1;
+  authCache = null;
+}
 
 /**
  * Does Claude Code's own login work right now (Mac mode)? An account name in ~/.claude.json stays after the token has
@@ -39,10 +46,11 @@ let authCache: { bin: string; at: number; value: boolean | null } | null = null;
  */
 export function claudeLoginWorks(bin: string): Promise<boolean | null> {
   if (authCache && authCache.bin === bin && Date.now() - authCache.at < 10_000) return Promise.resolve(authCache.value);
+  const generation = authGeneration;
   return new Promise((resolve) =>
     execFile(bin, ['auth', 'status'], { timeout: 8000 }, (_e, stdout) => {
       const value = parseAuthStatus(String(stdout ?? ''));
-      authCache = { bin, at: Date.now(), value };
+      if (generation === authGeneration) authCache = { bin, at: Date.now(), value };
       resolve(value);
     }),
   );

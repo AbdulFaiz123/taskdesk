@@ -545,11 +545,15 @@ function kit(args: string[]): Promise<{ ok: boolean; out: string }> {
 const shellQuote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
 /** The interactive command that adds a Claude account (or signs a saved one in again) with taskdesk and makes it the CLI login. */
-export function accountLoginCommand(email: string): string {
+export function accountLoginCommand(email: string, method: unknown = 'subscription'): string {
   if (isServer()) throw new Error('Sign in on the computer with taskdesk, not on the server.');
   const e = email.trim().toLowerCase();
-  if (!/^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]{2,}$/.test(e)) throw new Error('Enter the email address of the Claude account.');
-  return `${shellQuote(KIT)} account add --email ${shellQuote(e)}`;
+  if (e && !/^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]{2,}$/.test(e)) throw new Error('Enter the email address of the Claude account.');
+  const hint = e ? ` --email ${shellQuote(e)}` : '';
+  if (method === 'subscription') return `${shellQuote(KIT)} account add${hint}`;
+  if (method === 'console') return `claude auth login --console${hint}`;
+  if (method === 'sso') return `claude auth login --sso${hint}`;
+  throw new Error('Choose a Claude sign-in method.');
 }
 
 /** Switches the CLI login (never the desktop app) and, if asked, Claude in Chrome. The person picked the account in the app. */

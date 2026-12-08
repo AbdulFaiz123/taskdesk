@@ -1,4 +1,5 @@
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
+import { compactCodexThread, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
 import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, mayRetitle, parseBriefTitle } from './firsttitle.ts';
 import { notABug, offerReport, reportRepo } from './bugreport.ts';
 import { REPAIR_WAIT_MS, addFailure, careForJob, jobRanFine, loadCare, queueRepair, queuedRepairs, saveCare, setRepair, wantsRepair, withCare, type FailureInput } from './care.ts';
@@ -66,7 +67,7 @@ import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSample
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, bridgeServer, type AcpChild } from './antigravity.ts';
-import { type Provider, KINDS, providerStatus, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
+import { type Provider, KINDS, agyRun, providerStatus, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
 import { LimitBook, firstLive, flatRate, quotaText, rankFallbacks, resetsIn, signedOutError } from './fallback.ts';
 import { looksReady } from './modelready.ts';
 import {
@@ -91,8 +92,7 @@ import { joinVoice, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
 import { heavyHooks, heavyOn, heavyPoll } from './heavy.ts';
 
-const CLAUDE_BIN = process.env.TASKDESK_CLAUDE ?? findClaude();
-export const claudeBin = () => CLAUDE_BIN;
+export const claudeBin = () => process.env.TASKDESK_CLAUDE ?? findClaude();
 const MAX_AUTO_TURNS = 8;
 /** How long the orchestrator may think about one stop; after that the person decides (a hung judge never leaves a task in Working). */
 const JUDGE_TIMEOUT_MS = Number(process.env.TASKDESK_JUDGE_TIMEOUT_MS) || 3 * 60_000;
@@ -1651,7 +1651,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       ...(resumeAt ? { resumeSessionAt: resumeAt } : {}),
       // Checkpoints of the files the agent edits: rewind restores the code to any message (like Esc Esc in Claude Code).
       enableFileCheckpointing: true,
-      pathToClaudeCodeExecutable: CLAUDE_BIN,
+      pathToClaudeCodeExecutable: claudeBin(),
       permissionMode: 'bypassPermissions',
       allowDangerouslySkipPermissions: true,
       // Incognito: Claude Code's own prompt and nothing else (no CLAUDE.md, settings, memory, skills, hooks).
@@ -1820,14 +1820,19 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
 /** The URL of one of the task's connectors for engines that are not the Claude Agent SDK. */
 const engineUrl = (taskId: string, name: string) => `http://127.0.0.1:${PORT}/mcp/${taskId}/${encodeURIComponent(name)}`;
 
+function codexEnv(useServiceKey: boolean) {
+  const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$/.test(k)));
+  // A single-user service can use its own OpenAI key if no provider key is set.
+  if (useServiceKey && process.env.OPENAI_API_KEY) env.OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+  return env;
+}
+
 /** The Codex SDK for a task. On a shared server the CLI runs as the task's owner (codexas.ts through the run-as
  *  wrapper, in the unit `unit`), with the owner's own key or ChatGPT sign-in; elsewhere as this user. */
 function codexClient(task: Task, p: Provider, extra: Record<string, unknown> = {}, unit = unitForTask(task.id), relay = false) {
   const owner = isMultiplayer() ? taskOwner(task) : null;
   const key = readKeyFor(p.key, owner?.id ?? null);
-  const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$/.test(k)));
-  // Single-user: Codex may bill the service's own OPENAI_API_KEY (flatRate in limitFallback counts it); never another person's.
-  if (!owner && !key && process.env.OPENAI_API_KEY) env.OPENAI_API_KEY = process.env.OPENAI_API_KEY;
+  const env = codexEnv(!owner && !key);
   if (owner) {
     if (!codexCli()) throw new Error('Codex is not installed on this server (scripts/install-codex.sh).');
     // TASKDESK_MCP_TOKEN: the task's token for its connectors (env_http_headers), a secret of the unit, never argv.
@@ -1927,9 +1932,85 @@ function endEngineTurn(task: Task) {
   if (isServer() && !task.incognito) sensitiveAfterTurn(isMultiplayer() ? (task.owner ?? null) : null);
 }
 
-async function runCodex(task: Task, run: Run, provider: Provider, message: string) {
+function codexAppServer(task: Task, provider: Provider, operation = 'context') {
+  // A task owner on a shared server runs the root-owned CLI through the wrapper (codexCli), not the vendored copy.
+  const bin = isMultiplayer() && task.owner ? codexCli() : codexBin();
+  if (!bin) return;
+  const args = ['app-server', '--listen', 'stdio://', '-c', 'mcp_servers={}'];
+  if (provider.baseUrl) args.push('-c', `openai_base_url=${JSON.stringify(provider.baseUrl)}`);
+  if (task.model) args.push('-c', `model=${JSON.stringify(task.model)}`);
+  const owner = isMultiplayer() ? taskOwner(task) : null;
+  const key = readKeyFor(provider.key, owner?.id ?? null);
+  const credentials: Record<string, string> = key ? { CODEX_API_KEY: key } : {};
+  return owner
+    ? runAs(owner, 'codex', args, { cwd: task.cwd, unit: unitForTask(`${operation}-${task.id}`), secrets: credentials })
+    : spawn(bin, args, { cwd: task.cwd, env: { ...codexEnv(!key), ...credentials }, stdio: ['pipe', 'pipe', 'pipe'] });
+}
+
+async function refreshCodexContext(task: Task, provider: Provider) {
+  const sessionId = getTask(task.id)?.sessionId;
+  if (!sessionId) return;
   try {
+    const child = codexAppServer(task, provider);
+    if (!child) return;
+    const usage = await readCodexContext(child, sessionId);
+    const current = getTask(task.id);
+    if (usage && current?.sessionId === sessionId && current.provider === provider.id) {
+      updateTask(task.id, { reportedContext: { provider: provider.id, ...usage } });
+    }
+  } catch {
+    // Older Codex versions can run tasks without reporting context through the app server.
+  }
+}
+
+async function compactCodex(task: Task, run: Run, provider: Provider) {
+  run.inbox.close();
+  const current = getTask(task.id);
+  if (!current?.sessionId || current.provider !== provider.id) {
+    run.outcome.error = 'Send a message to Codex before compacting this conversation.';
+    return;
+  }
+  const child = codexAppServer(task, provider, 'compact');
+  const result = child && await compactCodexThread(child, current.sessionId, run.abort.signal);
+  if (run.abort.signal.aborted) return;
+  if (!result) {
+    run.outcome.error = 'Codex could not compact this conversation.';
+    return;
+  }
+  const before = current.reportedContext?.provider === provider.id ? current.reportedContext.used : 0;
+  const after = result.usage?.used;
+  updateTask(task.id, { reportedContext: result.usage ? { provider: provider.id, ...result.usage } : undefined });
+  const row = addEvent(task.id, { kind: 'compact', before, after, trigger: 'manual' });
+  run.compact = { before, after, manual: true, row: row.id };
+}
+
+async function runCodex(task: Task, run: Run, provider: Provider, message: string, evIds: string[]) {
+  try {
+    if (message.trim() === '/compact') {
+      await compactCodex(task, run, provider);
+      return;
+    }
+    // Several queued messages can be sent together as one Codex turn. They don't have individual boundaries.
+    const eventId = evIds.length === 1 && !task.incognito ? evIds[0] : undefined;
+    let parentId: string | undefined;
+    if (task.sessionId && eventId) {
+      const child = codexAppServer(task, provider, 'boundary');
+      parentId = child && await lastCodexTurn(child, task.sessionId);
+      if (parentId && !run.abort.signal.aborted) {
+        patchEvent(task.id, eventId, { codexPosition: { threadId: task.sessionId, parentId } });
+      }
+    }
+    if (run.abort.signal.aborted) return;
     await codexTurn(task, run, provider, message);
+    if (!run.outcome.error && !run.outcome.limit && !run.abort.signal.aborted) {
+      await refreshCodexContext(task, provider);
+      const threadId = getTask(task.id)?.sessionId;
+      if (eventId && threadId) {
+        const child = codexAppServer(task, provider, 'completed');
+        const turnId = child && await lastCodexTurn(child, threadId);
+        if (turnId && turnId !== parentId) patchEvent(task.id, eventId, { codexPosition: { threadId, parentId, turnId } });
+      }
+    }
   } finally {
     endEngineTurn(task);
   }
@@ -1980,6 +2061,7 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
         if (CODEX_SIGNED_OUT.test(stderr)) throw new Error(codexSignedOut(provider, ownerName(task)));
         throw new Error(`Codex Exec exited with code ${code ?? 1}: ${stderr}`);
       }
+      if (!run.outcome.error && !run.outcome.limit) await refreshCodexContext(task, provider);
     } finally {
       run.abort.signal.removeEventListener('abort', onAbort);
     }
@@ -2006,13 +2088,14 @@ async function memoryText(task: Task, who: MemoryWho): Promise<string> {
 /** One turn of a task, per engine (engines.ts says what each can do). A new engine is one entry here. */
 const ENGINE_TURNS: Record<Engine, (task: Task, run: Run, provider: Provider, message: string, evIds: string[]) => Promise<void>> = {
   claude: runClaude,
-  codex: (task, run, provider, message) => runCodex(task, run, provider, message),
+  codex: runCodex,
   antigravity: (task, run, provider, message) => runAntigravity(task, run, provider, message),
 };
 
 function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, outcome: TurnOutcome, toolEvents: Map<string, string>) {
   if (e.type === 'thread.started') {
-    updateTask(taskId, { sessionId: e.thread_id, sessionProvider: provider.id });
+    const newSession = getTask(taskId)?.sessionId !== e.thread_id;
+    updateTask(taskId, { sessionId: e.thread_id, sessionProvider: provider.id, ...(newSession && { reportedContext: undefined }) });
     return;
   }
   if (e.type === 'turn.failed' || e.type === 'error') {
@@ -2129,7 +2212,7 @@ function agyUpdates(task: Task, names: string[], toolEvents: Map<string, string>
       if (known) patchEvent(task.id, known, ev);
       else toolEvents.set(id, addEvent(task.id, ev).id);
     },
-    context: (used) => updateTask(task.id, { contextUsed: used, contextUsedAt: Date.now() }),
+    context: (used, capacity) => updateTask(task.id, { reportedContext: { provider: task.provider ?? 'antigravity', used, capacity } }),
   }, ['taskdesk', ...names]);
 }
 
@@ -2139,7 +2222,7 @@ const agyAcp = (child: AgyChild, updates: Updates) => new Acp(child, (u) => upda
  * The part of an agy turn from its prompt on, also for a reattach: waits for the prompt's answer, maps errors, and
  * ends the process and its unit. A detach (the service stops) leaves the prompt open: this never returns then.
  */
-async function agyTurnEnd(task: Task, run: Run, provider: Provider, t: { child: () => AgyChild; acp: () => Acp; updates: Updates; sessionId: () => string | null }, body: () => Promise<{ stopReason?: string }>) {
+async function agyTurnEnd(task: Task, run: Run, provider: Provider, t: { child: () => AgyChild; acp: () => Acp; updates: Updates; sessionId: () => string | null; compactBefore?: number }, body: () => Promise<{ stopReason?: string }>) {
   const stop = () => {
     const sessionId = t.sessionId();
     if (sessionId) t.acp().notify('session/cancel', { sessionId });
@@ -2156,6 +2239,12 @@ async function agyTurnEnd(task: Task, run: Run, provider: Provider, t: { child: 
     run.outcome.lastText = t.updates.last;
     if (r.stopReason === 'cancelled' || run.abort.signal.aborted) run.outcome.aborted = true;
     else if (r.stopReason === 'refusal') run.outcome.error = 'Antigravity refused to go on with this request.';
+    else if (t.compactBefore !== undefined && r.stopReason === 'end_turn') {
+      // ACP reports the tokens used to generate the summary. The next normal turn reports the compacted context.
+      const row = addEvent(task.id, { kind: 'compact', before: t.compactBefore, trigger: 'manual' });
+      run.compact = { before: t.compactBefore, manual: true, row: row.id };
+      updateTask(task.id, { reportedContext: undefined });
+    }
   } catch (e) {
     t.updates.flush();
     run.outcome.lastText = t.updates.last;
@@ -2186,6 +2275,25 @@ async function agyTurnEnd(task: Task, run: Run, provider: Provider, t: { child: 
  */
 async function agyTurn(task: Task, run: Run, provider: Provider, message: string) {
   run.inbox.close();
+  const compact = message.trim() === '/compact';
+  if (compact && !task.sessionId) {
+    run.outcome.error = 'Send a message to Antigravity before compacting this conversation.';
+    return;
+  }
+  if (compact) {
+    // Resumed ACP sessions only advertise commands after a prompt. Check the installed version before
+    // sending /compact, so older versions don't process it as an ordinary model prompt.
+    const version = await agyRun(['--version'], task.owner, 5000);
+    const parsed = version.out.match(/^(\d+)\.(\d+)\.(\d+)\b/);
+    const [major, minor, patch] = (parsed?.slice(1) ?? []).map(Number);
+    if (!version.ok || !(major > 1 || (major === 1 && (minor > 5 || (minor === 5 && patch >= 21))))) {
+      run.outcome.error = 'Update Antigravity to 1.5.21 or later to compact this conversation.';
+      return;
+    }
+  }
+  const compactBefore = compact
+    ? task.reportedContext?.provider === provider.id ? task.reportedContext.used : 0
+    : undefined;
   // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint (stdio bridges).
   const names = await engineServers(task, run);
   let child = agyProcess(task, run);
@@ -2196,8 +2304,8 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
   let sessionId: string | null = null;
   // Under the relay the turn can be let go once its prompt is out (detach): what the next service needs to go on.
   let promptId: number | null = null;
-  if (run.relay) run.engine = { snap: () => (promptId === null || !sessionId ? null : { kind: 'antigravity', sessionId, promptId, nextId: acp.lastId, text: updates.held, servers: names }) };
-  await agyTurnEnd(task, run, provider, { child: () => child, acp: () => acp, updates, sessionId: () => sessionId }, async () => {
+  if (run.relay) run.engine = { snap: () => (promptId === null || !sessionId ? null : { kind: 'antigravity', sessionId, promptId, nextId: acp.lastId, text: updates.held, servers: names, compactBefore }) };
+  await agyTurnEnd(task, run, provider, { child: () => child, acp: () => acp, updates, sessionId: () => sessionId, compactBefore }, async () => {
     const init = () => acp.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
     try {
       await init();
@@ -2223,6 +2331,7 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
         sessionId = task.sessionId;
         resumed = true;
       } catch (e) {
+        if (compact) throw e;
         // Gone from agy's store (another machine, cleaned up): a new session that hears the conversation so far.
         console.error(`antigravity resume ${task.id}: ${(e as Error).message}`);
         message = `[Taskdesk: the earlier Antigravity session of this task could not be resumed. This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
@@ -2231,7 +2340,7 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
     if (!resumed) {
       const s = await acp.request<{ sessionId: string }>('session/new', { cwd: task.cwd, mcpServers, _meta: meta });
       sessionId = s.sessionId;
-      updateTask(task.id, { sessionId, sessionProvider: provider.id });
+      updateTask(task.id, { sessionId, sessionProvider: provider.id, reportedContext: undefined });
     }
     if (task.model) {
       try {
@@ -2268,7 +2377,7 @@ async function agyReattach(task: Task, run: Run, provider: Provider, snap: Relay
   const prompt = acp.adopt<{ stopReason?: string }>(eng.promptId, eng.nextId);
   run.engine = { snap: () => ({ ...eng, nextId: acp.lastId, text: updates.held }) };
   try {
-    await agyTurnEnd(task, run, provider, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId }, () => prompt);
+    await agyTurnEnd(task, run, provider, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId, compactBefore: eng.compactBefore }, () => prompt);
   } finally {
     endEngineTurn(task);
   }
@@ -3032,7 +3141,7 @@ async function oneShot(task: Task, o: { system: string; prompt: string; readFile
       ...(remote ? { spawnClaudeCodeProcess: remoteSpawner(place, cwd, secrets) } : {}),
       ...(spawner ? { spawnClaudeCodeProcess: spawner.spawn } : {}),
       model,
-      pathToClaudeCodeExecutable: CLAUDE_BIN,
+      pathToClaudeCodeExecutable: claudeBin(),
       permissionMode: 'bypassPermissions',
       allowDangerouslySkipPermissions: true,
       settingSources: o.readFiles ? ['user', 'project', 'local'] : [],
@@ -3369,8 +3478,9 @@ async function untilRewound(taskId: string) {
 /** A user message the person can go back to: it went into the task's current Claude Code session. */
 function rewindable(task: Task, eventId: string): UserEv {
   const ev = getEvents(task.id).find((e) => e.id === eventId);
-  if (!ev || ev.kind !== 'user' || !ev.uuid || ev.queued) throw new Error('Taskdesk cannot go back to this message (it is from before Taskdesk kept checkpoints, or the agent has not read it yet).');
-  if (!task.sessionId || (ev.sessionId && ev.sessionId !== task.sessionId)) throw new Error('This message is from an earlier session of this task (it moved to another place or model), so Taskdesk cannot go back to it.');
+  if (!ev || ev.kind !== 'user' || ev.hidden || ev.queued || !(ev.uuid || ev.codexPosition?.turnId)) throw new Error('Taskdesk cannot go back to this message (it is from before Taskdesk kept checkpoints, or the agent has not read it yet).');
+  const threadId = ev.codexPosition?.threadId ?? ev.sessionId;
+  if (!task.sessionId || (threadId && threadId !== task.sessionId)) throw new Error('This message is from an earlier session of this task (it moved to another place or model), so Taskdesk cannot go back to it.');
   return ev;
 }
 
@@ -3402,7 +3512,7 @@ async function withSession<T>(task: Task, fn: (q: ReturnType<typeof query>) => P
       model: task.model,
       resume: task.sessionId,
       enableFileCheckpointing: true,
-      pathToClaudeCodeExecutable: CLAUDE_BIN,
+      pathToClaudeCodeExecutable: claudeBin(),
       permissionMode: 'bypassPermissions',
       allowDangerouslySkipPermissions: true,
       settingSources: [],
@@ -3454,6 +3564,12 @@ export async function rewindPreview(taskId: string, eventId: string): Promise<Re
   const ev = rewindable(task, eventId);
   const list = getEvents(taskId);
   const later = list.length - list.findIndex((e) => e.id === eventId);
+  if (engineOf(getProvider(task.provider)) === 'codex') {
+    return {
+      files: { canRewind: false, error: 'Codex can rewind conversation history only.' },
+      conversation: { ok: !!ev.codexPosition?.turnId, later },
+    };
+  }
   let files: FilesPreview;
   try {
     const live = running.get(taskId)?.q;
@@ -3488,6 +3604,23 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
   if (!task) throw new Error('No such task.');
   const ev = rewindable(task, eventId);
   if (!opts.code && !opts.conversation) throw new Error('Nothing to restore.');
+  const provider = getProvider(task.provider);
+  if (engineOf(provider) === 'codex') {
+    if (opts.code) throw new Error('Codex can rewind conversation history only.');
+    if (running.has(taskId)) throw new Error('Stop Codex before rewinding its conversation.');
+    const position = ev.codexPosition;
+    if (!position?.turnId) throw new Error('Taskdesk has no Codex conversation checkpoint for this message.');
+    const child = codexAppServer(task, provider, 'rewind');
+    if (!child || !await revertCodexThread(child, position.threadId, position.turnId)) {
+      throw new Error('Codex could not rewind its conversation.');
+    }
+    const list = getEvents(taskId);
+    for (const later of list.slice(list.findIndex((e) => e.id === eventId))) patchEvent(taskId, later.id, { hidden: 'rewound' });
+    updateTask(taskId, { reportedContext: undefined, status: 'input', pending: 'reply', autoTurns: 0 });
+    addEvent(taskId, { kind: 'status', text: 'Rewound the Codex conversation.' });
+    await refreshCodexContext(task, provider);
+    return { text: ev.text, files: null };
+  }
   const parent = opts.conversation ? await parentOf(task, ev) : null;
   if (opts.conversation && parent === undefined) throw new Error('Taskdesk does not know where this message sits in the session, so it cannot rewind the conversation. Restoring the code still works.');
   if (running.has(taskId)) {
@@ -3532,6 +3665,20 @@ export async function forkAt(taskId: string, eventId: string): Promise<{ session
   if (!task) throw new Error('No such task.');
   const ev = getEvents(taskId).find((e) => e.id === eventId);
   if (!ev || ev.kind !== 'user') throw new Error('No such message.');
+  const provider = getProvider(task.provider);
+  if (engineOf(provider) === 'codex') {
+    const parent = ev.codexPosition;
+    if (!parent?.parentId || parent.threadId !== task.sessionId || isRemote(getPlace(task.place)) || isMacPlace(getPlace(task.place))) {
+      return { sessionId: null, lastUuid: null };
+    }
+    try {
+      const child = codexAppServer(task, provider, 'fork');
+      const sessionId = child && await forkCodexThread(child, parent.threadId, parent.parentId);
+      return { sessionId: sessionId ?? null, lastUuid: null };
+    } catch {
+      return { sessionId: null, lastUuid: null };
+    }
+  }
   if (!ev.uuid || !task.sessionId || (ev.sessionId && ev.sessionId !== task.sessionId) || isMultiplayer() || isRemote(getPlace(task.place)) || isMacPlace(getPlace(task.place)) || !can(engineOf(getProvider(task.provider)), 'forkSession')) return { sessionId: null, lastUuid: null };
   const parent = await parentOf(task, ev);
   if (!parent) return { sessionId: null, lastUuid: null };
@@ -3748,7 +3895,7 @@ type RunSnap = {
  *  its prompt request, the next request id, the text not in the chat yet, and its connectors. */
 type EngineSnap =
   | { kind: 'codex'; lines: number }
-  | { kind: 'antigravity'; sessionId: string; promptId: number; nextId: number; text: string; servers: string[] };
+  | { kind: 'antigravity'; sessionId: string; promptId: number; nextId: number; text: string; servers: string[]; compactBefore?: number };
 type RelaySnap = Omit<NonNullable<Task['relay']>, 'run' | 'engine'> & { run: RunSnap; engine?: EngineSnap };
 
 /** The state of a run for after the restart (all plain data). */
@@ -4095,8 +4242,9 @@ export async function resumeOnFallback(): Promise<number> {
     if (t.pending !== 'limit' || t.status === 'archived' || t.incognito || t.limitLogin || running.has(t.id) || transientTries.has(t.id) || fallbackChecking.has(t.id)) continue;
     fallbackChecking.add(t.id);
     try {
-      const owner = t.owner ?? null;
-      const to = await limitFallback(t, !claudeReadyFor(owner));
+      // Flat-rate providers only: this runs by itself on a timer, so it never moves a task onto paid credits (also not
+      // at a limit of one Claude model, where Claude itself still counts as ready).
+      const to = await limitFallback(t, true);
       const cur = getTask(t.id);
       if (!to || !cur || cur.pending !== 'limit' || cur.status === 'archived' || running.has(cur.id)) continue;
       const from = getProvider(cur.provider);
@@ -4561,7 +4709,7 @@ export async function askSmall(system: string, prompt: string, task?: Task): Pro
       model: 'haiku',
       // Router and folder picks are short classifications: low effort answers fast and seldom hits the timeout.
       effort: 'low',
-      pathToClaudeCodeExecutable: CLAUDE_BIN,
+      pathToClaudeCodeExecutable: claudeBin(),
       permissionMode: 'bypassPermissions',
       allowDangerouslySkipPermissions: true,
       settingSources: [],

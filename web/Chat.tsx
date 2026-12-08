@@ -1278,7 +1278,7 @@ export function CopyBtn({ text, tip = "Copy" }: { text: string; tip?: string }) 
 type UserEv = Ev<"user">;
 const isPersonMsg = (e: ChatEvent): e is UserEv => e.kind === "user" && e.by === "person" && !e.hidden;
 /** A message I can rewind to: Claude Code knows it (it has a uuid and the agent read it), and the task is mine. */
-export const canRewind = (task: Task, e: ChatEvent): e is UserEv => isPersonMsg(e) && !!e.uuid && !e.queued && isMine(task);
+export const canRewind = (task: Task, e: ChatEvent): e is UserEv => isPersonMsg(e) && !e.hidden && !e.queued && isMine(task) && (!!e.uuid || (!!e.codexPosition?.turnId && e.codexPosition.threadId === task.sessionId));
 
 /** The text of a person's message without the attachment list. */
 const bodyOf = (text: string) => splitPicks(splitAttachments(text).body).body || text;
@@ -1468,6 +1468,7 @@ function RewindDialog({ task, events, start, onClose, onRestored }: {
 export function Chat(props: {
   task: Task;
   events: ChatEvent[] | undefined;
+  setupSession?: boolean;
   stream: string;
   info: GitInfo | null;
   panelOpen: boolean;
@@ -2131,7 +2132,7 @@ export function Chat(props: {
     </>
   );
   const withMark = (it: Item): ReactNode =>
-    itemKey(it) === markKey ? (
+    !props.setupSession && itemKey(it) === markKey ? (
       <Fragment key={`new-${itemKey(it)}`}>
         <div className="new-mark" role="separator" aria-label="New since you last looked">
           <span>New</span>
@@ -2154,6 +2155,7 @@ export function Chat(props: {
   switch (ev.kind) {
     case "user":
       if (picks.has(ev.id) && !ev.queued && !ev.local) return null;
+      if (props.setupSession && ev.by === "system" && ev.text.startsWith("Setup with ")) return null;
       if (ev.by === "system")
         return (
           <div key={ev.id} className="sysline">
@@ -2259,7 +2261,7 @@ export function Chat(props: {
     case "done":
       return ev.id === dock.done?.id ? null : <DoneCard key={ev.id} ev={ev} answer={dones[ev.id]} />;
     case "orchestrator":
-      return <OrchestratorNote key={ev.id} ev={ev} />;
+      return props.setupSession ? null : <OrchestratorNote key={ev.id} ev={ev} />;
     case "activity":
       return <ActivityRow key={ev.id} ev={ev} onOpenTask={props.onOpenTask} taskId={task.id} />;
     case "compact":
