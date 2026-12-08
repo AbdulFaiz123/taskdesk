@@ -45,8 +45,10 @@ buttons, in one inbox on the web, the desktop app, your phone and WhatsApp.
 ### Your own server, about 10 minutes (recommended)
 
 Agents keep working around the clock, also while your computer sleeps. You need an Ubuntu 24.04 machine (4 vCPU and
-8 GB RAM is a good start; DigitalOcean, Hetzner, Vultr, AWS or your own box) and a free
-[Tailscale](https://tailscale.com) account. The server opens no public port: you reach it over your tailnet only.
+8 GB RAM is a good start; DigitalOcean, Hetzner, Vultr, AWS or your own box), nothing else: no account anywhere. The
+server brings its own private network ([docs/mesh.md](docs/mesh.md)); you open it with the desktop app or the phone app
+and the join code it prints at the end. The web UI is never on the public internet. Already on Tailscale? It can use
+your tailnet instead ([docs/deploy.md](docs/deploy.md)).
 
 On a fresh server, as root:
 
@@ -133,7 +135,7 @@ local model at no cost. Several at once work too: tasks move between them when o
 **Does it need a Mac?** No. A Linux server with the web app, the Windows or Linux desktop app or the phones works on its own. A Mac
 adds the macOS app, computer use and Touch ID approvals.
 
-**Can my team use it?** Yes: one server, one Tailscale login per person. See "Several people" in
+**Can my team use it?** Yes: one server, each person with their own join code (or their own Tailscale login). See "Several people" in
 [SETUP.md](SETUP.md#several-people).
 
 **Where does my data go?** Tasks, chats and keys stay on your machine. Taskdesk talks only to the model providers and

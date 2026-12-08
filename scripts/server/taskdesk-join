@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# A one-time join code for the Taskdesk network (docs/mesh.md): one device, valid 30 minutes. mesh.sh installs this as
+# /usr/local/sbin/taskdesk-join. Run as root:
+#
+#   sudo taskdesk-join            # a code for the server's first admin (the person bootstrap.sh made)
+#   sudo taskdesk-join alice      # a code for the person alice
+#   taskdesk-join --motd          # (the SSH login message) a fresh code only while that admin has no device yet
+#
+# Paste the code into the desktop app's start page, or scan the QR code with the phone app. Once a device is in, the
+# app's Settings › Taskdesk network makes the next codes.
+set -euo pipefail
+MOTD=0
+PERSON=""
+for a in "$@"; do
+  case "$a" in
+    --motd) MOTD=1 ;;
+    -h | --help) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) echo "unknown option $a (taskdesk-join [person] [--motd])" >&2; exit 2 ;;
+    *) PERSON="$a" ;;
+  esac
+done
+if [ "$(id -u)" != 0 ]; then
+  [ "$MOTD" = 1 ] && exit 0
+  exec sudo "$0" "$@"
+fi
+ENV_FILE=/etc/taskdesk/env
+PEOPLE=/srv/taskdesk/data/people.json
+MESH="${TASKDESK_MESH_SCRIPT:-/srv/taskdesk/app/scripts/server/mesh.sh}"
+if ! grep -q '^TASKDESK_MESH_CONTROL=' "$ENV_FILE" 2>/dev/null; then
+  [ "$MOTD" = 1 ] && exit 0
+  echo "The Taskdesk network is not set up here: sudo /opt/taskdesk-deploy/scripts/server/mesh.sh" >&2
+  exit 1
+fi
+if [ -z "$PERSON" ]; then
+  if [ -r "$PEOPLE" ]; then
+    PERSON="$(jq -r '[.people[]? | select(.admin == true)][0].id // empty' "$PEOPLE" 2>/dev/null || true)"
+  else
+    PERSON=owner  # a server without people.json: the single person (SOLO_USER in server/mesh.ts)
+  fi
+  [ -n "$PERSON" ] || { [ "$MOTD" = 1 ] && exit 0; echo "no admin in $PEOPLE: taskdesk-join <person id>" >&2; exit 1; }
+fi
+
+if [ "$MOTD" = 1 ]; then
+  # Only until the first device of that person joined: after that the app makes codes, and logins stay quiet.
+  user="$PERSON@taskdesk.invalid"
+  hs() { timeout 10 headscale -c /etc/headscale/config.yaml "$@"; }
+  nodes="$(hs nodes list -o json 2>/dev/null)" || exit 0
+  n="$(jq --arg u "$user" '[.[]? | select((.user.name // .user.username // "") == $u)] | length' <<<"$nodes" 2>/dev/null || echo 0)"
+  [ "$n" = 0 ] || exit 0
+  echo "No device has joined yet. A fresh code for $PERSON (a new one at every login, or: sudo taskdesk-join):"
+  timeout 20 "$MESH" --join "$PERSON" 2>/dev/null | sed '1{/^$/d}' || true
+  exit 0
+fi
+exec "$MESH" --join "$PERSON"

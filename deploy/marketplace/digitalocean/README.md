@@ -12,9 +12,10 @@ listed there, [docs/deploy.md](../../../docs/deploy.md) gives the same result wi
 - No tailnet, person, key, task or sign-in. DigitalOcean's `90-cleanup.sh` and `99-img-check.sh` run last (fetched at
   a fixed commit and checked by SHA-256 in `taskdesk.pkr.hcl`).
 - `files/taskdesk-first-login.sh` goes to `/etc/profile.d/`: the first interactive root login runs
-  `scripts/server/tailnet.sh`, which prints a Tailscale sign-in link, then puts the web UI on
-  `https://taskdesk.<tailnet>.ts.net/` and makes the signed-in tailnet user the first person. A droplet created with
-  user data from `deploy/cloud-init.yaml` (a Tailscale auth key) finishes by itself without a login.
+  `scripts/server/mesh-first.sh`, which sets up the Taskdesk network (docs/mesh.md: no account needed), makes the
+  first person (admin) and prints a join code with a QR code for the desktop app or the phone app. A droplet created
+  with user data from `deploy/cloud-init.yaml` finishes by itself without a login; `TASKDESK_NETWORK=tailscale` (or a
+  Tailscale auth key, `TS_AUTHKEY`) in the user data puts it on a tailnet instead (`scripts/server/tailnet.sh`).
 
 ## Build
 
@@ -26,7 +27,7 @@ packer build deploy/marketplace/digitalocean
 ```
 
 It makes a snapshot `taskdesk-<date>` in that team. Try it before submitting: create a droplet from the snapshot,
-SSH in as root, follow the link, open the address it prints.
+SSH in as root, join with the code it prints.
 
 ## Submit
 
@@ -38,8 +39,8 @@ SSH in as root, follow the link, open the address it prints.
 
 Getting started text for the listing:
 
-> SSH into your droplet as root. Taskdesk asks you to sign in to Tailscale (free for personal use) with a link, puts
-> itself on your tailnet and prints its address, `https://taskdesk.<your tailnet>.ts.net/`. Open it on a device in
-> your tailnet: the welcome tour connects your model account (Claude, Codex, OpenRouter, ...) and the rest. Nothing is
-> reachable from the public internet but SSH, which you can close once Tailscale SSH works
-> (`sudo /srv/taskdesk/app/scripts/server/harden.sh --lockdown`).
+> SSH into your droplet as root. Taskdesk sets up its own private network for your devices (no account needed) and
+> prints a join code with a QR code. Install the Taskdesk desktop app (Mac, Windows, Linux) or the phone app, paste or
+> scan the code, and you are in as the server's admin: the welcome tour connects your model account (Claude, Codex,
+> OpenRouter, ...) and the rest. A new code any time: `sudo taskdesk-join`. Nothing of Taskdesk is on the public
+> internet but its network's own coordination server and SSH.

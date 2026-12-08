@@ -5,6 +5,7 @@
 #   sudo ./scripts/server/mesh.sh                          # set up (or repair) the network
 #   sudo TASKDESK_MESH_HOST=mesh.example.com ./scripts/server/mesh.sh   # with your own name for it
 #   sudo ./scripts/server/mesh.sh --join <person id>        # a one-time join code for that person's first device
+#                                                          # (also: sudo taskdesk-join [person id])
 #   sudo ./scripts/server/mesh.sh --dry-run                # show what it would do
 #
 # Safe to run again; each step is skipped when already done. What it does:
@@ -20,9 +21,9 @@
 #  4. The server's own node: a second tailscaled in userspace (taskdesk-mesh.service; the system's Tailscale, if any,
 #     is not touched), logged in with a tagged key, with `serve` on port 80 (the web UI, to /run/taskdesk/http.sock,
 #     forwarding the device's person as Tailscale-User-Login) and 5272 (the phone listener).
-#  5. /etc/taskdesk/env: TASKDESK_MESH_CONTROL, TASKDESK_MESH_NAME, TASKDESK_TAILSCALE_BIN (the shim that asks both
-#     networks), the server's mesh name in TASKDESK_PUBLIC_HOSTS; the service joins group headscale (its CLI socket)
-#     and restarts.
+#  5. /usr/local/sbin/taskdesk-join (scripts/server/taskdesk-join: a join code later); /etc/taskdesk/env:
+#     TASKDESK_MESH_CONTROL, TASKDESK_MESH_NAME, TASKDESK_TAILSCALE_BIN (the shim that asks both networks), the
+#     server's mesh name in TASKDESK_PUBLIC_HOSTS; the service joins group headscale (its CLI socket) and restarts.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/../.." && pwd)"
@@ -34,7 +35,7 @@ JOIN=""
 case "${1:-}" in
   "") ;;
   --join) JOIN="${2:-}"; [ -n "$JOIN" ] || die "--join needs a person id (or 'owner' on a server without people.json)" ;;
-  -h | --help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  -h | --help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
   *) die "unknown option $1 (--join <person>, --dry-run)" ;;
 esac
 need_root
@@ -82,7 +83,7 @@ if [ -n "$JOIN" ]; then
   key="$(hs preauthkeys create --user "$id" --expiration 30m -o json | jq -r .key)"
   name="$(sed -n 's/^TASKDESK_MESH_NAME=//p' "$ENV_FILE" | tail -1)"
   code="taskdesk://join?control=$(jq -rn --arg v "$CONTROL" '$v|@uri')&target=$(jq -rn --arg v "${name:-$MESH_NAME}:80" '$v|@uri')&key=$key"
-  printf '\nJoin code for %s (one device, valid 30 minutes). Paste it into the desktop app\x27s start page:\n\n  %s\n\n' "$JOIN" "$code"
+  printf '\nJoin code for %s (one device, valid 30 minutes). Paste it into the desktop app\x27s start page, or scan the QR code\nwith the phone app:\n\n  %s\n\n' "$JOIN" "$code"
   if have qrencode; then qrencode -t ANSIUTF8 "$code"; fi
   exit 0
 fi
@@ -216,6 +217,7 @@ fi
 
 step "5. Taskdesk settings"
 install_copy "$HERE/taskdesk-tailscale" /usr/local/bin/taskdesk-tailscale 0755
+install_copy "$HERE/taskdesk-join" /usr/local/sbin/taskdesk-join 0755
 dry || install -d -m 0700 "$ETC"
 touch_env=0
 set_env "$ENV_FILE" TASKDESK_MESH_CONTROL "$CONTROL" && touch_env=1
@@ -240,4 +242,4 @@ else
 fi
 
 printf '\nThe Taskdesk network is up: %s\n' "$CONTROL"
-printf 'First device of a person: sudo %s --join <person id>; then Settings › Taskdesk network in the app.\n' "$0"
+printf 'First device of a person: sudo taskdesk-join <person id>; then Settings › Taskdesk network in the app.\n'

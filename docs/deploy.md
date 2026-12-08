@@ -1,31 +1,25 @@
 # Taskdesk on your own server, in one step
 
 Your own Taskdesk server works around the clock: agents keep going while your laptop sleeps, and you answer them from
-the browser, the desktop app or your phone. It runs on any cloud machine with Ubuntu 24.04 and is reached only through
-your own [Tailscale](https://tailscale.com) network (free for personal use): nothing of it is on the public internet.
+the desktop app or your phone. It runs on any cloud machine with Ubuntu 24.04 and brings its own private network,
+the Taskdesk network ([docs/mesh.md](mesh.md)): no Tailscale or other account, no VPN. Your devices join it with a
+one-time code; the web UI and the API are never on the public internet.
 
 You need:
 
 - A cloud account (DigitalOcean, Hetzner, Vultr, Linode, AWS, ... any provider with Ubuntu 24.04).
-- A free Tailscale account, with Tailscale on the device you open Taskdesk on (laptop or phone).
+- The Taskdesk desktop app ([Windows, Linux](https://github.com/taskdeskdev/taskdesk/releases/tag/desktop); on a Mac:
+  [SETUP.md](../SETUP.md)) or the phone app, on the device you open Taskdesk on.
 - A model account for the agents: a Claude subscription (recommended), or Codex, OpenRouter, ... The welcome tour
   connects it after the install.
 
 About 15 minutes, most of it waiting.
 
-## 1. A Tailscale auth key
-
-Open [Tailscale › Settings › Keys](https://login.tailscale.com/admin/settings/keys) and **Generate auth key**:
-leave "Reusable" and "Ephemeral" off, turn "Pre-approved" on, no tags. Copy the key (`tskey-auth-…`). It works once and
-only for this one server.
-
-With Tailnet Lock on, sign the new machine afterwards (`tailscale lock sign …`, the admin console shows the command).
-
-## 2. The machine
+## 1. The machine
 
 Pick a size with **4 vCPU and 8 GB RAM** (2 vCPU / 4 GB is the least; a team wants 8 vCPU / 16 GB), **Ubuntu 24.04**,
-any region near you, and paste [deploy/cloud-init.yaml](../deploy/cloud-init.yaml) with your key in place of
-`tskey-auth-REPLACE-ME` into the user data field:
+any region near you, add your SSH key as usual, and paste [deploy/cloud-init.yaml](../deploy/cloud-init.yaml) into the
+user data field as it is:
 
 ```yaml
 #cloud-config
@@ -33,8 +27,7 @@ write_files:
   - path: /root/.taskdesk-bootstrap.env
     permissions: '0600'
     content: |
-      TS_AUTHKEY=tskey-auth-REPLACE-ME
-      TASKDESK_HOSTNAME=taskdesk
+      TASKDESK_NETWORK=mesh
 runcmd:
   - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://taskdesk.dev/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']
 ```
@@ -47,21 +40,23 @@ runcmd:
 | Linode (Akamai) | [Create Linode](https://cloud.linode.com/linodes/create) → Add user data | Linode 8 GB | $48 / month |
 | AWS EC2 | Launch instance → Advanced details → User data | `t3.large` or bigger | ~$60 / month |
 
-Add your SSH key as usual (you will not need the password). Prices change; check the provider.
+Prices change; check the provider. A provider firewall in front of the machine (AWS security groups, Hetzner's cloud
+firewall) must let in 22/tcp, 443/tcp, 3478/udp and 41642/udp.
 
-## 3. Open Taskdesk
+## 2. Your join code
 
-After 10 to 15 minutes the machine shows up in your [Tailscale machines](https://login.tailscale.com/admin/machines)
-as `taskdesk`. Open **https://taskdesk.\<your tailnet\>.ts.net/** on a device in your tailnet (the Machines page shows
-the full name). The welcome tour connects your model account and walks you through the rest: GitHub for your repos,
-the server browser for sign-ins, passwords from your password manager, the phone app.
+After 10 to 15 minutes, `ssh root@<the machine's IP>`. The login message shows a join code (`taskdesk://join?…`) and
+a QR code: paste the code into the desktop app's start page, or scan the QR code with the phone app. You are in as the
+server's first person and its admin. The welcome tour connects your model account and walks you through the rest:
+GitHub for your repos, the server browser for sign-ins, passwords, the phone app.
 
-You are the server's first person and its admin (your Tailscale login). Others join with
-`sudo /srv/taskdesk/app/scripts/add-person.sh <id> --login <their Tailscale login>` ([SETUP.md](../SETUP.md),
-"Several people").
+A code is good for one device for 30 minutes. Every SSH login shows a fresh one until your first device joined, and
+`sudo taskdesk-join` makes one any time. Your next devices: Settings › Taskdesk network in the app (C a computer, P a
+phone). Someone else joins as their own person:
+`sudo /srv/taskdesk/app/scripts/add-person.sh <id> --login <id>@taskdesk.invalid`, then `sudo taskdesk-join <id>`
+([SETUP.md](../SETUP.md), "Several people").
 
-Watching the install: `ssh root@taskdesk` (Tailscale SSH) and `tail -f /var/log/taskdesk-bootstrap.log`. Every SSH
-login shows the address and the update command.
+Watching the install: the same SSH, `tail -f /var/log/taskdesk-bootstrap.log`.
 
 ## A server you already have
 
@@ -71,23 +66,43 @@ On a fresh Ubuntu 24.04 machine, over SSH:
 curl -fsSL https://taskdesk.dev/install.sh | sudo bash
 ```
 
-It asks you to sign in to Tailscale with a link, installs, and prints the address to open. With an auth key it asks
-nothing: `curl -fsSL https://taskdesk.dev/install.sh | sudo TS_AUTHKEY=tskey-auth-… bash`.
+It asks nothing, installs, and prints your join code with a QR code at the end.
 
 Before you run a script from the internet as root, read it:
 [scripts/bootstrap.sh](../scripts/bootstrap.sh) (it clones this repository to `/opt/taskdesk-deploy` and runs
-[scripts/install-server.sh](../scripts/install-server.sh) and [scripts/server/tailnet.sh](../scripts/server/tailnet.sh)).
+[scripts/install-server.sh](../scripts/install-server.sh) and [scripts/server/mesh-first.sh](../scripts/server/mesh-first.sh)).
+
+## Your own name
+
+The network's public name is `<the IP with dashes>.sslip.io` (a public DNS name for any address, so no domain is
+needed; the certificate comes from Let's Encrypt). With a domain of yours, point an A record at the machine and add
+`TASKDESK_MESH_HOST=taskdesk.example.com` to the user data's env lines (or to the one-liner:
+`… | sudo TASKDESK_MESH_HOST=taskdesk.example.com bash`).
+
+## With Tailscale instead
+
+If you already use Tailscale, the server can live on your tailnet instead: generate an auth key at
+[Tailscale › Settings › Keys](https://login.tailscale.com/admin/settings/keys) ("Pre-approved" on, "Reusable" and
+"Ephemeral" off, no tags) and put `TASKDESK_NETWORK=tailscale` and `TS_AUTHKEY=tskey-auth-…` into the user data's env
+lines (or `curl -fsSL https://taskdesk.dev/install.sh | sudo TS_AUTHKEY=tskey-auth-… bash`; with
+`TASKDESK_NETWORK=tailscale` and no key, in a terminal, it prints a sign-in link). The web UI is then at
+`https://taskdesk.<your tailnet>.ts.net/`, the tailnet's owner is the first person, and SSH goes over Tailscale SSH
+([scripts/server/tailnet.sh](../scripts/server/tailnet.sh)). With Tailnet Lock on, sign the new machine afterwards. A
+server keeps the network it was set up with; both can run side by side
+(`sudo /opt/taskdesk-deploy/scripts/server/mesh.sh` adds the Taskdesk network to a tailnet server).
 
 ## What the install does
 
 1. Clones Taskdesk to `/opt/taskdesk-deploy`, on the newest release (`TASKDESK_UPDATE_CHANNEL=trunk` follows every
    merge instead).
-2. Installs Tailscale and joins your tailnet as `taskdesk` with Tailscale SSH on.
-3. Runs [scripts/install-server.sh](../scripts/install-server.sh): Node, Claude Code, Google Chrome for the server
+2. Runs [scripts/install-server.sh](../scripts/install-server.sh): Node, Claude Code, Google Chrome for the server
    browser, Docker, the systemd units, each person's agents as their own Linux user; and the base hardening
-   (automatic security updates, a firewall that lets in only SSH and Tailscale, SSH with keys only).
-4. Runs [scripts/server/tailnet.sh](../scripts/server/tailnet.sh): the web UI on `https://taskdesk.<tailnet>.ts.net/`
-   over HTTPS (tailnet only) and you as the first person.
+   (automatic security updates; a firewall that lets in only SSH and the network's ports 443/tcp, 3478/udp and
+   41642/udp; SSH with keys only when root has an authorized key, which cloud providers put there, root keeping its
+   key login; with no key at all SSH stays as it was and the install says so).
+3. Runs [scripts/server/mesh-first.sh](../scripts/server/mesh-first.sh): Headscale (the network's coordination server
+   and relay, public on 443/tcp and 3478/udp), the server's own node that serves the web UI to the network only, you
+   as the first person (id `admin`; `TASKDESK_OWNER_ID` picks another), the login message and your join code.
 
 Afterwards:
 
@@ -97,7 +112,6 @@ Afterwards:
   Settings › Care › Server updates (Update now, ⇧U; the channel; pause). Agents can do the same through
   `POST /api/server-update`. By hand: `sudo /opt/taskdesk-deploy/scripts/update-server.sh`.
 - **Check:** `sudo /srv/taskdesk/app/scripts/doctor-server.sh`.
-- **Close public SSH** once `ssh root@taskdesk` over Tailscale works: `sudo /srv/taskdesk/app/scripts/server/harden.sh --lockdown`.
 - **Backups, memory limits, quiet reboots:** [SETUP.md](../SETUP.md), "Optional server scripts".
 
 ## Updates: how it fits together
@@ -118,12 +132,16 @@ the timer off.
 
 ## When something is off
 
-- **The machine is not in Tailscale after 15 minutes:** the key was used, expired or needs approval (device approval
-  or Tailnet Lock in your tailnet). SSH in with the public address and run `sudo /opt/taskdesk-deploy/scripts/server/tailnet.sh`:
-  it prints a sign-in link instead.
-- **The address answers 403:** you opened it on the server itself, or under another name. Use the name from the
-  Machines page, on another device.
-- **Install errors:** `/var/log/taskdesk-bootstrap.log`. Running the one-liner again is safe; it goes on where it stopped.
-- **A tagged machine** (an auth key with tags) has no owner: run `sudo TASKDESK_OWNER_LOGIN=<your Tailscale login> /opt/taskdesk-deploy/scripts/server/tailnet.sh`.
+- **No join code in the login message:** the install is still running or stopped. `tail /var/log/taskdesk-bootstrap.log`;
+  running the one-liner again is safe, it goes on where it stopped. `sudo /opt/taskdesk-deploy/scripts/server/mesh-first.sh`
+  repeats only the network part.
+- **The app says the code does not work:** it was used or is older than 30 minutes: `sudo taskdesk-join` for a new one.
+  It cannot reach the server: 443/tcp and 3478/udp must be open (a provider firewall), and `<ip>.sslip.io` must get its
+  certificate (`journalctl -u taskdesk-headscale -n 50`).
+- **Install errors:** `/var/log/taskdesk-bootstrap.log`. Running the one-liner again is safe.
+- **Tailscale:** the machine is not in your tailnet after 15 minutes: the key was used, expired or needs approval (device
+  approval or Tailnet Lock). SSH in with the public address and run `sudo /opt/taskdesk-deploy/scripts/server/tailnet.sh`:
+  it prints a sign-in link instead. A tagged machine (an auth key with tags) has no owner: run
+  `sudo TASKDESK_OWNER_LOGIN=<your Tailscale login> /opt/taskdesk-deploy/scripts/server/tailnet.sh`.
 
 Every step by hand, with all options: [SETUP.md](../SETUP.md), "Server".

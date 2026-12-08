@@ -1,0 +1,117 @@
+#!/usr/bin/env bash
+# Puts a Taskdesk server on its own Taskdesk network (docs/mesh.md, no Tailscale account) and makes its first person.
+# bootstrap.sh runs it after install-server.sh; run it alone (as root) to finish a server by hand or to repeat a step:
+#
+#   sudo ./scripts/server/mesh-first.sh             # set up the network, the first person, print a join code
+#   sudo TASKDESK_MESH_HOST=mesh.example.com ./scripts/server/mesh-first.sh   # your own name instead of <ip>.sslip.io
+#   sudo ./scripts/server/mesh-first.sh --dry-run   # show what it would do
+#
+# Safe to run again. What it does, each step skipped when already done:
+#  1. scripts/server/mesh.sh: Headscale on 443/tcp + 3478/udp with a Let's Encrypt certificate for TASKDESK_MESH_HOST
+#     (default <public IPv4 with dashes>.sslip.io), the server's own node, `sudo taskdesk-join`.
+#  2. The first person (admin): scripts/add-person.sh <id> --login <id>@taskdesk.invalid --admin. The id is
+#     TASKDESK_OWNER_ID (default "admin"), the name TASKDESK_OWNER_NAME (default "Admin"; the welcome tour asks for
+#     yours). A server that already has people.json keeps it.
+#  3. install-server.sh again with TASKDESK_MULTIPLAYER=1 (the service may now write the person's home) and a restart.
+#  4. The base hardening (scripts/server/harden.sh) unless WITH_HARDEN=0. Without Tailscale SSH it keeps root's SSH key
+#     login (key only, no passwords) when root has an authorized key, else it leaves SSH as it is and says so.
+#  5. /etc/taskdesk/motd (shown at every SSH login, with a fresh join code until the first device joined) and a join
+#     code with a QR code: paste it into the desktop app's start page or scan it with the phone app. 30 minutes, one
+#     device; a new one any time with `sudo taskdesk-join`.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/../.." && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib.sh
+. "$HERE/lib.sh"
+parse_dry "$@"
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+case "${1:-}" in
+  "") ;;
+  -h | --help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  *) die "unknown option $1 (--dry-run)" ;;
+esac
+need_root
+
+ETC=/etc/taskdesk
+MOTD=$ETC/motd
+PEOPLE=/srv/taskdesk/data/people.json
+DEPLOY_DIR="${TASKDESK_DEPLOY_DIR:-$ROOT}"
+SETTINGS=$ETC/mesh.conf
+OWNER_ID="$(keep_setting "$SETTINGS" TASKDESK_OWNER_ID admin)"
+OWNER_NAME="${TASKDESK_OWNER_NAME:-Admin}"
+printf '%s' "$OWNER_ID" | grep -Eq '^[a-z][a-z0-9-]{0,23}$' || die "TASKDESK_OWNER_ID must be lower-case letters, digits and -, starting with a letter: $OWNER_ID"
+
+motd() {  # motd <line>...: what an SSH login shows (update-motd.d/90-taskdesk prints the file).
+  if dry; then printf '    would write %s: %s\n' "$MOTD" "$*"; return 0; fi
+  install -d -m 0700 "$ETC"
+  printf '%s\n' "$@" >"$MOTD"
+  chmod 0644 "$MOTD"
+}
+
+step "1. The Taskdesk network"
+margs=()
+dry && margs+=(--dry-run)
+"$HERE/mesh.sh" "${margs[@]+"${margs[@]}"}" 2>&1 | sed 's/^/  /'
+[ "${PIPESTATUS[0]}" = 0 ] || die "mesh.sh failed (see above)"
+
+step "2. You, the first person"
+NEED_INSTALL=0
+if [ -f "$PEOPLE" ] && [ "$(jq '[.people[]?] | length' "$PEOPLE" 2>/dev/null || echo 0)" != 0 ]; then
+  ADMIN="$(jq -r '[.people[]? | select(.admin == true)][0].id // empty' "$PEOPLE")"
+  ok "people.json has people already (admin: ${ADMIN:-none})"
+  [ -n "$ADMIN" ] && OWNER_ID="$ADMIN"
+else
+  args=("$OWNER_ID" --login "$OWNER_ID@taskdesk.invalid" --admin --name "$OWNER_NAME")
+  dry && args+=(--dry-run)
+  "$ROOT/scripts/add-person.sh" "${args[@]}" 2>&1 | sed '/^Next/,$d' | sed 's/^/  /'
+  [ "${PIPESTATUS[0]}" = 0 ] || die "add-person.sh failed (see above)"
+  ok "$OWNER_ID is the first person (admin)"
+  NEED_INSTALL=1
+fi
+
+step "3. Taskdesk for several people"
+DROPIN=/etc/systemd/system/taskdesk.service.d/multiplayer.conf
+if [ "$NEED_INSTALL" = 1 ] || [ ! -f "$DROPIN" ] || ! grep -q "/home/td-$OWNER_ID" "$DROPIN" 2>/dev/null; then
+  if dry; then
+    printf '    would run: TASKDESK_MULTIPLAYER=1 TASKDESK_DEPLOY_TRUNK=1 %s/scripts/install-server.sh\n' "$ROOT"
+  else
+    TASKDESK_MULTIPLAYER=1 TASKDESK_DEPLOY_TRUNK=1 WITH_HARDEN=0 "$ROOT/scripts/install-server.sh" 2>&1 \
+      | sed '/^Left for you/,$d' | sed 's/^/  /'
+    [ "${PIPESTATUS[0]}" = 0 ] || die "install-server.sh failed (see above)"
+  fi
+  systemd_up && run systemctl restart taskdesk && ok "taskdesk restarted"
+else
+  ok "the service already serves $OWNER_ID"
+fi
+
+if [ "${WITH_HARDEN:-1}" = 1 ]; then
+  step "4. Hardening"
+  hargs=()
+  dry && hargs+=(--dry-run)
+  "$HERE/harden.sh" "${hargs[@]+"${hargs[@]}"}" 2>&1 | sed 's/^/  /'
+  [ "${PIPESTATUS[0]}" = 0 ] || warn "harden.sh failed (see above); Taskdesk works anyway"
+fi
+
+CONTROL="$(sed -n 's/^TASKDESK_MESH_CONTROL=//p' "$ETC/env" 2>/dev/null | tail -1)"
+if [ -f /etc/ssh/sshd_config.d/10-taskdesk.conf ]; then
+  SSH_NOTE="keys only (no passwords)"
+else
+  SSH_NOTE="as before: no SSH key for root, so passwords still work (add a key to /root/.ssh/authorized_keys, then sudo $DEPLOY_DIR/scripts/server/harden.sh)"
+fi
+motd "Taskdesk is on its own Taskdesk network (${CONTROL:-not set up}), nothing else of it is public." \
+  "  Open it:  the desktop app (https://github.com/taskdeskdev/taskdesk/releases/tag/desktop) or the phone app, with a join code:" \
+  "            sudo taskdesk-join   (one device, 30 minutes; for $OWNER_ID, the admin)" \
+  "  SSH:      $SSH_NOTE" \
+  "  Update:   sudo $DEPLOY_DIR/scripts/update-server.sh" \
+  "  Check:    sudo /srv/taskdesk/app/scripts/doctor-server.sh" \
+  "  Logs:     journalctl -u taskdesk -f"
+
+step "5. Your join code"
+if dry; then
+  info "would print a join code for $OWNER_ID (sudo taskdesk-join)"
+  exit 0
+fi
+"$HERE/mesh.sh" --join "$OWNER_ID"
+echo "SSH: $SSH_NOTE"
+echo "Install the desktop app (https://github.com/taskdeskdev/taskdesk/releases/tag/desktop) or the phone app and paste or scan the code above."
+echo "The code works once, for 30 minutes. A new one: sudo taskdesk-join"

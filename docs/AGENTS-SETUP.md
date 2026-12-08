@@ -83,17 +83,21 @@ ssh -t root@<server> 'curl -fsSL https://taskdesk.dev/install.sh | bash'
 ```
 
 Want: `ubuntu` `24.04`, `x86_64` or `aarch64`, 2+ CPU, 4+ GB RAM, 20+ GB free. The install takes 10–15 minutes.
-[scripts/bootstrap.sh](../scripts/bootstrap.sh) clones Taskdesk to `/opt/taskdesk-deploy`, installs Tailscale and
-joins the tailnet (it prints a sign-in link: **Person** opens it and signs in; `-t` gives it the terminal), runs
-`install-server.sh` with the hardening and several-people mode, puts the web UI on `https://<machine>.<tailnet>.ts.net/`
-with `tailscale serve`, and makes the signed-in Tailscale user the first person (admin). Its last line is the address.
-No server yet: [deploy.md](deploy.md) creates one with the person's cloud account and a Tailscale auth key (cloud-init,
-nothing to type on the server). Optional afterwards: `WITH_BACKUP=1`, `WITH_LIMITS=1`, `WITH_DICTATION=1` with
+[scripts/bootstrap.sh](../scripts/bootstrap.sh) clones Taskdesk to `/opt/taskdesk-deploy`, runs `install-server.sh`
+with the hardening and several-people mode, sets up the Taskdesk network ([mesh.md](mesh.md): Headscale on 443/tcp and
+3478/udp of `<ip>.sslip.io`, no Tailscale account), makes the first person (admin, id `admin`) and prints a join code
+(`taskdesk://join?…`) with a QR code: **Person** pastes it into the desktop app's start page or scans it with the phone
+app (one device, 30 minutes; `sudo taskdesk-join` makes a new one). A person who wants their tailnet instead: run it with
+`TASKDESK_NETWORK=tailscale` (`-t` gives Tailscale's sign-in link the terminal); then the web UI is on
+`https://<machine>.<tailnet>.ts.net/` and the signed-in Tailscale user is the first person.
+No server yet: [deploy.md](deploy.md) creates one with the person's cloud account (cloud-init, nothing to type on the
+server). Optional afterwards: `WITH_BACKUP=1`, `WITH_LIMITS=1`, `WITH_DICTATION=1` with
 `install-server.sh` (every piece in `scripts/server/` also runs alone, with `--dry-run` first).
 
 ### 3b. Person only, one at a time
 
-1. Tailscale on the Mac and the phone, the same account as the sign-in above.
+1. The desktop app and the phone app joined with a code each (the first from the install, the next from Settings ›
+   Taskdesk network); with Tailscale instead: Tailscale on the Mac and the phone, the same account as the sign-in.
 2. The model account: in the welcome tour at the address above, or by hand: Claude:
    `sudo -u taskdesk -H /home/taskdesk/.local/bin/claude setup-token`, then `sudoedit /etc/taskdesk/env` and add
    `TASKDESK_ACCOUNT_MAIN_TOKEN=<the token>` (optional `_EMAIL=`, `_PLAN=`). Other providers in the app (⇧A).
@@ -102,9 +106,10 @@ nothing to type on the server). Optional afterwards: `WITH_BACKUP=1`, `WITH_LIMI
 
 ### 3c. Again, by hand (only when 3a stopped half way)
 
-`sudo /opt/taskdesk-deploy/scripts/server/tailnet.sh` repeats the tailnet part alone (join, `TASKDESK_PUBLIC_HOSTS`,
-`tailscale serve` to `unix:/run/taskdesk/http.sock`, the first person); every step is skipped when done. Running the
-one-liner again is safe too.
+`sudo /opt/taskdesk-deploy/scripts/server/mesh-first.sh` repeats the network part alone (Headscale, the server's node,
+the first person, the join code); with Tailscale `sudo /opt/taskdesk-deploy/scripts/server/tailnet.sh` (join,
+`TASKDESK_PUBLIC_HOSTS`, `tailscale serve` to `unix:/run/taskdesk/http.sock`, the first person). Every step is skipped
+when done. Running the one-liner again is safe too.
 
 ### 3d. Check until green (agent)
 
@@ -112,8 +117,9 @@ one-liner again is safe too.
 sudo /srv/taskdesk/app/scripts/doctor-server.sh   # ✓ / ! / ✗ per check; tries each Claude token once
 ```
 
-Fix every `✗` and run it again; list the `!` lines for the person. Logs: `journalctl -u taskdesk -n 100`. The address
-`https://<machine>.<tailnet>.ts.net/` opens only from a device in the tailnet (on the server itself it answers 403).
+Fix every `✗` and run it again; list the `!` lines for the person. Logs: `journalctl -u taskdesk -n 100`. The web UI
+opens only from a device on the server's network: the desktop or phone app joined with a code, or a device in the
+tailnet at `https://<machine>.<tailnet>.ts.net/` (on the server itself it answers 403).
 
 ### 3e. The desktop app, connected to the server (agent, on the Mac)
 
@@ -121,10 +127,12 @@ Tools as in section 2 (Node, pnpm, git), then:
 
 ```bash
 git clone https://github.com/taskdeskdev/taskdesk.git ~/Source/taskdesk
-cd ~/Source/taskdesk && TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh
+cd ~/Source/taskdesk && ./scripts/install.sh
 ```
 
-The desktop app now opens the server. In the app: ⇧D › Pair this Mac, and **Person** trusts it (one click, the same code
+On the app's start page **Person** pastes a join code (`sudo taskdesk-join` on the server; File › Change Server… later).
+With Tailscale instead: `TASKDESK_URL=https://<machine>.<tailnet>.ts.net ./scripts/install.sh`. The desktop app now
+opens the server. In the app: ⇧D › Pair this Mac, and **Person** trusts it (one click, the same code
 on both sides). From then on, server agents run Mac steps (Xcode builds, the 1Password CLI, Cua Driver) through
 `run_on_mac`, after the person's OK.
 

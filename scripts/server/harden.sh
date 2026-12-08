@@ -17,6 +17,10 @@
 # - ufw: deny everything inbound except the tailnet (tailscale0) and Tailscale's own UDP port 41641. Public SSH (22)
 #   stays open with fail2ban until --lockdown. Docker bypasses ufw for published ports: limits.sh makes Docker publish
 #   on 127.0.0.1 by default.
+# - On the Taskdesk network (/etc/taskdesk/network says mesh, docs/mesh.md; no Tailscale SSH to fall back on): sshd
+#   keys only but root keeps its key login (PermitRootLogin prohibit-password) when root has an authorized key (cloud
+#   providers put yours there); with no key at all SSH stays as it is, passwords included, with a warning. ufw lets in
+#   SSH (22, fail2ban), 443/tcp and 3478/udp (Headscale and its relay) and 41642/udp (the server's node), nothing else.
 #
 # --lockdown checks first that Tailscale is up and that SSH works over it (Tailscale SSH on, or sshd listening on all
 # addresses), and refuses when this shell came in over a public address (FORCE=1 overrides). If you lock yourself
@@ -50,6 +54,9 @@ if [ -z "${SWAP_GB:-}" ]; then
 fi
 
 tailscale_ip4() { have tailscale && tailscale ip -4 2>/dev/null | head -1; }
+# The Taskdesk network instead of Tailscale (bootstrap.sh writes /etc/taskdesk/network).
+mesh_network() { [ "$(head -1 /etc/taskdesk/network 2>/dev/null)" = mesh ]; }
+mesh_up() { mesh_network || grep -q '^TASKDESK_MESH_CONTROL=' /etc/taskdesk/env 2>/dev/null; }
 locked_down() { [ -f "$LOCKED" ]; }
 
 # ---- ufw ------------------------------------------------------------------------------------------------------------
@@ -59,9 +66,22 @@ firewall() {
   run ufw --force default deny incoming >/dev/null
   run ufw --force default allow outgoing >/dev/null
   run ufw --force default deny routed >/dev/null
-  run ufw allow in on tailscale0 comment 'tailnet' >/dev/null
-  run ufw allow 41641/udp comment 'tailscale direct connections' >/dev/null
-  if locked_down; then
+  if mesh_network; then
+    open="22/tcp, 443/tcp, 3478/udp and 41642/udp"
+  else
+    run ufw allow in on tailscale0 comment 'tailnet' >/dev/null
+    run ufw allow 41641/udp comment 'tailscale direct connections' >/dev/null
+    open="tailscale0 and 41641/udp"
+  fi
+  if mesh_up; then
+    run ufw allow 443/tcp comment 'Taskdesk network (Headscale)' >/dev/null
+    run ufw allow 3478/udp comment 'Taskdesk network (STUN)' >/dev/null
+    run ufw allow 41642/udp comment 'Taskdesk network (direct connections)' >/dev/null
+    mesh_network || open="$open, 443/tcp, 3478/udp and 41642/udp (the Taskdesk network)"
+  fi
+  if mesh_network; then
+    run ufw allow 22/tcp comment 'ssh' >/dev/null
+  elif locked_down; then
     run ufw delete allow 22/tcp >/dev/null 2>&1 || true
     ok "public SSH stays closed (lockdown done)"
   else
@@ -70,7 +90,7 @@ firewall() {
   fi
   run ufw logging low >/dev/null
   run ufw --force enable >/dev/null
-  ok "ufw: deny inbound, allow tailscale0 and 41641/udp"
+  ok "ufw: deny inbound, allow $open"
 
   if locked_down || [ "${FAIL2BAN:-1}" != 1 ]; then
     systemd_up && run systemctl disable --now fail2ban >/dev/null 2>&1 || true
@@ -247,16 +267,26 @@ else
     [ -s "$home/.ssh/authorized_keys" ] && keys=$((keys + 1))
   done </etc/passwd
   tssh="$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null || echo false)"
-  if [ "$keys" = 0 ] && [ "$tssh" != true ]; then
+  ROOT_LOGIN=no
+  if mesh_network && [ "$tssh" != true ]; then
+    # No Tailscale SSH here: root keeps its key login, and without any key SSH stays as it is.
+    [ -s /root/.ssh/authorized_keys ] && ROOT_LOGIN=prohibit-password
+    if [ "$keys" = 0 ]; then
+      SKIP_SSH=1
+      warn "no account here has an SSH key, so SSH keeps passwords: add yours to /root/.ssh/authorized_keys, then run $0 again"
+    fi
+  elif [ "$keys" = 0 ] && [ "$tssh" != true ]; then
     die "no account has ~/.ssh/authorized_keys and Tailscale SSH is off: key-only SSH would lock you out. Add a key first."
   fi
-  if [ "$keys" -gt 0 ] && [ -s /root/.ssh/authorized_keys ] && [ "$keys" = 1 ] && [ "$tssh" != true ]; then
+  if [ "$ROOT_LOGIN" = no ] && [ "$keys" -gt 0 ] && [ -s /root/.ssh/authorized_keys ] && [ "$keys" = 1 ] && [ "$tssh" != true ]; then
     die "only root has an SSH key, and root login goes off: add a key for a sudo user first (or turn on Tailscale SSH)"
   fi
+fi
+if [ "${SKIP_SSH:-0}" != 1 ] && [ "${SSH_HARDEN:-1}" = 1 ] && { have sshd || [ -x /usr/sbin/sshd ]; }; then
   # 10- sorts before cloud-init's 50-cloud-init.conf: sshd takes the first value it reads.
-  write_file /etc/ssh/sshd_config.d/10-taskdesk.conf <<'EOF'
-# Written by Taskdesk's scripts/server/harden.sh: keys only, no root login.
-PermitRootLogin no
+  write_file /etc/ssh/sshd_config.d/10-taskdesk.conf <<EOF
+# Written by Taskdesk's scripts/server/harden.sh: keys only$([ "$ROOT_LOGIN" = no ] && echo ", no root login" || echo ", root with its key only").
+PermitRootLogin $ROOT_LOGIN
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PubkeyAuthentication yes
@@ -273,14 +303,14 @@ EOF
     sshd -t || { rm -f /etc/ssh/sshd_config.d/10-taskdesk.conf; die "sshd config test failed: not applied"; }
     systemd_up && { systemctl reload ssh 2>/dev/null || systemctl restart ssh; }
   fi
-  ok "sshd: keys only, no root login ($keys account(s) with a key; Tailscale SSH: $tssh)"
+  ok "sshd: keys only, root login: $ROOT_LOGIN ($keys account(s) with a key; Tailscale SSH: $tssh)"
 fi
 
 step "Firewall"
 firewall
 
 echo
-if locked_down; then
+if locked_down || mesh_network; then
   ok "done"
 else
   echo "  Next, once \`sudo tailscale up --ssh\` ran and SSH over Tailscale works from another device:"
