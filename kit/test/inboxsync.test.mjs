@@ -190,3 +190,78 @@ test('slackThread: a thread only apps wrote in is automatic (FYI), one with a pe
   assert.equal(slackThread(cv, [{ ts: '1.0', bot_id: 'X', text: 'CI failed' }, { ts: '2.0', user: 'ME', text: 'ok' }], 'ME', names).auto, true)
   assert.equal(slackThread(cv, [{ ts: '1.0', user: 'U1', text: 'hi' }], 'ME', names).auto, undefined)
 })
+
+test('gmailReply: reply all to the newest message from someone else, never to me, same thread headers, exact text', () => {
+  const h = (n, v) => ({ name: n, value: v })
+  const th = { messages: [
+    { id: 'a', labelIds: ['INBOX'], payload: { headers: [h('From', 'Jane <jane@example.com>'), h('To', 'me@example.com, "Doe, Max" <max@example.com>'), h('Cc', 'team@example.com'), h('Subject', 'Pilot price'), h('Message-ID', '<a@mail>')] } },
+    { id: 'b', labelIds: ['SENT'], payload: { headers: [h('From', 'Me <me@example.com>'), h('To', 'jane@example.com'), h('Subject', 'Re: Pilot price'), h('Message-ID', '<b@mail>'), h('References', '<a@mail>')] } },
+  ] }
+  const r = s.gmailReply(th, 'me@example.com', 'Passt, 20 % sind ok.\nGrüße')
+  assert.deepEqual(r.to, ['Jane <jane@example.com>'])
+  assert.deepEqual(r.cc, ['"Doe, Max" <max@example.com>', 'team@example.com'])
+  const mime = Buffer.from(r.raw, 'base64url').toString('utf8')
+  assert.match(mime, /^Subject: Re: Pilot price$/m)
+  assert.match(mime, /^In-Reply-To: <a@mail>$/m)
+  assert.match(mime, /^References: <a@mail>$/m)
+  const body = mime.split('\r\n\r\n')[1]
+  assert.equal(Buffer.from(body.replace(/\r\n/g, ''), 'base64').toString('utf8'), 'Passt, 20 % sind ok.\r\nGrüße')
+  // A recipient the draft names replaces To, no Cc; a header with a line break cannot add a header.
+  const own = s.gmailReply(th, 'me@example.com', 'x', 'Boss <boss@example.com>\r\nBcc: evil@example.com')
+  assert.deepEqual(own.cc, [])
+  assert.doesNotMatch(Buffer.from(own.raw, 'base64url').toString('utf8'), /^Bcc:/m)
+  assert.match(Buffer.from(s.gmailReply({ messages: [{ id: 'u', labelIds: ['INBOX'], payload: { headers: [h('From', 'a@example.com'), h('Subject', 'Grüße aus Köln')] } }] }, 'me@example.com', 'x').raw, 'base64url').toString('utf8'), /^Subject: =\?UTF-8\?B\?/m)
+})
+
+test('sendReply: Gmail into the same thread, Slack always as a thread reply, errors named', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
+    'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },
+    'slack-acme': { recipe: 'slack', type: 'stdio', env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } },
+  } }))
+  fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  const posted = []
+  const fetcher = async (url, init = {}) => {
+    const u = new URL(url)
+    const ok = j => new Response(JSON.stringify(j), { status: 200 })
+    if (u.pathname.endsWith('/profile')) return ok({ emailAddress: 'me@example.com' })
+    if (u.pathname.endsWith('/threads/t9')) return ok({ messages: [{ id: 'a', labelIds: ['INBOX'], payload: { headers: [{ name: 'From', value: 'jane@example.com' }, { name: 'Subject', value: 'Hi' }, { name: 'Message-ID', value: '<a@m>' }] } }] })
+    if (u.pathname.endsWith('/messages/send')) { posted.push(['gmail', JSON.parse(init.body)]); return ok({ id: 'sent1', threadId: 't9' }) }
+    if (u.pathname.endsWith('/chat.postMessage')) { posted.push(['slack', Object.fromEntries(new URLSearchParams(String(init.body)))]); return ok({ ok: true, ts: '200.1' }) }
+    if (u.pathname.endsWith('/chat.getPermalink')) return ok({ ok: true, permalink: 'https://x.slack.com/archives/D1/p2001' })
+    return new Response('{}', { status: 404 })
+  }
+  const g = await s.sendReply({ channel: 'email', connector: 'google-work', ext: 't9', text: 'Danke!' }, { fetcher, dir })
+  assert.deepEqual([g.ok, g.messageId], [true, 'sent1'])
+  assert.equal(posted[0][1].threadId, 't9')
+  const sl = await s.sendReply({ channel: 'slack', connector: 'slack-acme', channelId: 'D1', threadTs: '100.5', text: 'passt' }, { fetcher, dir })
+  assert.deepEqual([sl.ok, sl.messageId, sl.url], [true, '200.1', 'https://x.slack.com/archives/D1/p2001'])
+  assert.deepEqual([posted[1][1].channel, posted[1][1].thread_ts, posted[1][1].text], ['D1', '100.5', 'passt'])
+  assert.match((await s.sendReply({ channel: 'slack', connector: 'slack-acme', channelId: 'D1', threadTs: null, text: 'x' }, { fetcher, dir })).error, /no Slack thread/)
+  assert.equal((await s.sendReply({ channel: 'email', connector: 'gone', ext: 't9', text: 'x' }, { fetcher, dir })).ok, false)
+  // A clear refusal was not sent; a timeout or a 5xx after the request left may have been: the person checks first.
+  const refused = async (url, init) => (new URL(url).pathname.endsWith('/chat.postMessage') ? new Response(JSON.stringify({ ok: false, error: 'not_in_channel' }), { status: 200 }) : fetcher(url, init))
+  const r1 = await s.sendReply({ channel: 'slack', connector: 'slack-acme', channelId: 'D1', threadTs: '100.5', text: 'x' }, { fetcher: refused, dir })
+  assert.match(r1.error, /not_in_channel/)
+  assert.doesNotMatch(r1.error, /Not sure/)
+  const down = async (url, init) => (new URL(url).pathname.endsWith('/messages/send') ? new Response('bad gateway', { status: 502 }) : fetcher(url, init))
+  assert.match((await s.sendReply({ channel: 'email', connector: 'google-work', ext: 't9', text: 'x' }, { fetcher: down, dir })).error, /^Not sure it went out .*Check the conversation/)
+  const hang = async (url, init) => { if (new URL(url).pathname.endsWith('/chat.postMessage')) throw new Error('The operation was aborted due to timeout'); return fetcher(url, init) }
+  assert.match((await s.sendReply({ channel: 'slack', connector: 'slack-acme', channelId: 'D1', threadTs: '100.5', text: 'x' }, { fetcher: hang, dir })).error, /^Not sure it went out/)
+})
+
+test('gmailReply never addresses the person: on their own newest message it goes to its recipients', () => {
+  const hd = (o) => ({ payload: { headers: Object.entries(o).map(([name, value]) => ({ name, value })) } })
+  const th = { messages: [{ labelIds: ['SENT'], ...hd({ From: 'Me <me@example.com>', To: 'Jane <jane@example.com>', Cc: 'me@example.com', Subject: 'Plan' }) }] }
+  const r = s.gmailReply(th, 'me@example.com', 'Ping')
+  assert.deepEqual([r.to, r.cc], [['Jane <jane@example.com>'], []])
+  const viaReplyTo = { messages: [hd({ From: 'jane@example.com', 'Reply-To': 'me@example.com', To: 'me@example.com, bob@example.com', Subject: 'x' })] }
+  assert.deepEqual(s.gmailReply(viaReplyTo, 'me@example.com', 'y').to, ['bob@example.com'])
+})
+
+test('bodyOf: HTML mail as text without the hidden preheader, entities or layout filler', () => {
+  const enc = t => Buffer.from(t).toString('base64url')
+  const html = '<html><head><title>96</title></head><body><div style="display:none">pre &zwnj;&zwnj;</div><table><tr><td>  Hallo &#x1F44B;  Tim</td></tr></table>\n\n\n\n<p>Zweite&nbsp;Zeile &amp; mehr</p></body></html>'
+  assert.equal(s.bodyOf({ mimeType: 'text/html', body: { data: enc(html) } }), 'Hallo 👋 Tim\n\nZweite Zeile & mehr')
+  assert.equal(s.bodyOf({ mimeType: 'text/plain', body: { data: enc('Hallo \n  ‌ ‌\n\n\n\nEnde') } }), 'Hallo\n\nEnde')
+})

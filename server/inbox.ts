@@ -280,8 +280,20 @@ export function upsertThread(person: string | null, body: Record<string, unknown
   return { ...t, incoming: newOthers && !!newest && !newest.fromMe && !(t.draft && t.draft.at >= now) };
 }
 
+/** A send runs at most a few minutes; a draft left in "sending" longer (a restart in the middle) is treated as failed. */
+export const SENDING_MAX_MS = 5 * 60_000;
+const sendingNow = (d: NonNullable<InboxThread['draft']>, now = Date.now()) => d.state === 'sending' && now - (d.sendingAt ?? d.at) < SENDING_MAX_MS;
+function settleStaleSend(t: InboxThread, now = Date.now()) {
+  if (t.draft?.state === 'sending' && !sendingNow(t.draft, now)) {
+    t.draft.state = 'failed';
+    t.draft.error = 'Not sure it went out (stopped in the middle). Check the conversation before you send again.';
+  }
+}
+
 function setDraftOn(t: InboxThread, draft: unknown, by: 'agent' | 'person') {
+  settleStaleSend(t);
   if (draft === null || draft === '') {
+    if (t.draft && sendingNow(t.draft)) throw new Error('It is being sent right now');
     t.draft = undefined;
     if (t.state === 'draft') t.state = 'needs';
     return;
@@ -289,7 +301,9 @@ function setDraftOn(t: InboxThread, draft: unknown, by: 'agent' | 'person') {
   const d = typeof draft === 'string' ? { text: draft } : (draft as Record<string, unknown>);
   const text = typeof d?.text === 'string' ? d.text.slice(0, 20000) : '';
   if (!text.trim()) throw new Error('draft text is empty');
-  // A draft the person edited is never overwritten by the agent's next sync, unless the agent says `replace`.
+  // A draft being sent is never changed (the send records the text it sent). A draft the person edited is never
+  // overwritten by the agent's next sync, unless the agent says `replace`.
+  if (t.draft && sendingNow(t.draft)) throw new Error('It is being sent right now');
   if (by === 'agent' && t.draft?.by === 'person' && t.draft.state === 'ready' && d.replace !== true) return;
   t.draft = { text, at: Date.now(), by, state: 'ready', note: str(d.note, 300), to: str(d.to, 400) ?? t.draft?.to };
   if (t.state === 'needs' || t.state === 'done') t.state = 'draft';
@@ -327,10 +341,13 @@ export function requestSend(person: string | null, id: string, text?: unknown): 
   if (!t) throw new Error('No such thread');
   const source = data.sources.find((s) => s.id === t.source);
   if (!source) throw new Error('The channel of this thread was removed');
+  // Checked before the text is taken: a second Send (double click, another device) never sends twice.
+  settleStaleSend(t);
+  if (t.draft && sendingNow(t.draft)) throw new Error('It is being sent already');
   if (typeof text === 'string' && text.trim()) setDraftOn(t, text, 'person');
   if (!t.draft?.text.trim()) throw new Error('There is no draft to send');
-  if (t.draft.state === 'sending') throw new Error('It is being sent already');
   t.draft.state = 'sending';
+  t.draft.sendingAt = Date.now();
   t.draft.error = undefined;
   t.updatedAt = Date.now();
   save(person, data);
@@ -338,7 +355,7 @@ export function requestSend(person: string | null, id: string, text?: unknown): 
 }
 
 /** The agent's report after a send: sent (the thread is done, the text becomes the newest message) or failed. */
-export function markSent(person: string | null, id: string, body: Record<string, unknown>): InboxThread {
+export function markSent(person: string | null, id: string, body: Record<string, unknown>, sentText?: string): InboxThread {
   const data = readInbox(person);
   const t = data.threads.find((x) => x.id === id);
   if (!t) throw new Error('No such thread');
@@ -349,7 +366,8 @@ export function markSent(person: string | null, id: string, body: Record<string,
     t.draft.error = error;
   } else {
     const at = Date.now();
-    t.messages = [...t.messages, { id: str(body.messageId, 200) ?? `sent-${at}`, from: 'Me', fromMe: true, at, text: t.draft.text, url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
+    const text = sentText || t.draft.text;
+    t.messages = [...t.messages, { id: str(body.messageId, 200) ?? `sent-${at}`, from: 'Me', fromMe: true, at, text, url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
     t.draft = undefined;
     t.state = 'done';
     t.lastAt = at;

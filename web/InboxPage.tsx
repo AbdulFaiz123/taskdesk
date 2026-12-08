@@ -19,6 +19,7 @@ import {
   snoozeChoices,
   sourceName,
   STYLE_SECTIONS,
+  readable,
   threadOrder,
   viewThreads,
   type InboxData,
@@ -102,6 +103,30 @@ export const threadRef = (t: Pick<InboxThread, "id" | "subject" | "people">) => 
 
 // ---------------- The list ----------------
 
+function readKept<T>(key: string, initial: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw == null ? initial : (JSON.parse(raw) as T);
+  } catch {
+    return initial;
+  }
+}
+
+/** State kept on this device across the list's unmount (opening a thread) and reloads. */
+function useKept<T>(key: string, initial: T): [T, (v: T) => void] {
+  const [v, setV] = useState<T>(() => readKept(key, initial));
+  const set = useCallback(
+    (x: T) => {
+      setV(x);
+      try {
+        localStorage.setItem(key, JSON.stringify(x));
+      } catch {}
+    },
+    [key],
+  );
+  return [v, set];
+}
+
 export function InboxList(props: {
   data: InboxState | null;
   now: number;
@@ -109,13 +134,16 @@ export function InboxList(props: {
   flash: (m: string) => void;
 }) {
   const { data, now, flash } = props;
-  const [view, setView] = useState<InboxView | "channels">("inbox");
-  const [source, setSource] = useState<string | null>(null);
+  // The view and the channel filter survive opening a conversation and coming back (this device, `kept`).
+  const [view, setView] = useKept<InboxView | "channels">("inbox:view", "inbox");
+  const [source, setSource] = useKept<string | null>("inbox:source", null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [snoozing, setSnoozing] = useState<string | null>(null);
   const threads = data?.threads ?? [];
-  const list = useMemo(() => (view === "channels" ? [] : viewThreads(threads, view, now, source)), [threads, view, now, source]);
   const sources = data?.sources ?? [];
+  // A channel that was removed since falls back to All.
+  const src = source && sources.some((s) => s.id === source) ? source : null;
+  const list = useMemo(() => (view === "channels" ? [] : viewThreads(threads, view, now, src)), [threads, view, now, src]);
   const byId = useMemo(() => new Map(sources.map((s) => [s.id, s])), [sources]);
   const cur = list.find((t) => t.id === cursor) ?? list[0];
 
@@ -193,11 +221,11 @@ export function InboxList(props: {
       </header>
       {view !== "channels" && sources.length > 1 && (
         <div className="ib-filter">
-          <button type="button" className={`ib-chip ${!source ? "on" : ""}`} onClick={() => setSource(null)}>
+          <button type="button" className={`ib-chip ${!src ? "on" : ""}`} onClick={() => setSource(null)}>
             All
           </button>
           {sources.map((s) => (
-            <button key={s.id} type="button" className={`ib-chip ${source === s.id ? "on" : ""}`} onClick={() => setSource(source === s.id ? null : s.id)}>
+            <button key={s.id} type="button" className={`ib-chip ${src === s.id ? "on" : ""}`} onClick={() => setSource(src === s.id ? null : s.id)}>
               <SrcBadge s={s} small /> {s.label || s.account}
               {!!counts.get(s.id) && <span className="ib-n">{counts.get(s.id)}</span>}
             </button>
@@ -247,7 +275,7 @@ export function InboxList(props: {
                       {s && <span className="ib-via">{s.label || channelName(s.channel)}</span>}
                       <span className="ib-time">{view === "snoozed" && t.snoozeUntil ? `until ${time(t.snoozeUntil, now)}` : time(lastAt(t), now)}</span>
                     </span>
-                    <span className="ib-subj">{t.subject || last?.text.replace(/\s+/g, " ").slice(0, 120) || "Conversation"}</span>
+                    <span className="ib-subj">{t.subject || (last && readable(last.text).replace(/\s+/g, " ").slice(0, 120)) || "Conversation"}</span>
                     <span className="ib-ai">
                       {t.researching && !t.draft ? (
                         <span className="ib-tag work">Researching</span>
@@ -261,7 +289,7 @@ export function InboxList(props: {
                         <span className={`ib-tag ${tag.cls}`}>{t.state === "draft" ? "Draft ready" : tag.label}</span>
                       ) : null}
                               <span className="ib-sum">
-                        <span className="ib-spark" aria-hidden>✦</span> {t.researching && !t.draft ? t.summary || "Its agent reads the conversation and checks the facts…" : t.waits && !t.draft ? t.waits : t.summary || last?.text.replace(/\s+/g, " ").slice(0, 160)}
+                        <span className="ib-spark" aria-hidden>✦</span> {t.researching && !t.draft ? t.summary || "Its agent reads the conversation and checks the facts…" : t.waits && !t.draft ? t.waits : readable(t.summary || last?.text || "").replace(/\s+/g, " ").slice(0, 160)}
                       </span>
                     </span>
                   </span>
@@ -601,9 +629,15 @@ export function InboxThreadPane(props: {
   const [draft, setDraft] = useState("");
   const [dirty, setDirty] = useState(false);
   const [snoozing, setSnoozing] = useState(false);
+  const [posting, setPosting] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
-  const list = useMemo(() => viewThreads(data.threads, "inbox", now), [data.threads, now]);
+  // J/K and the next conversation after Done or Send stay in the view and channel picked in the list.
+  const list = useMemo(() => {
+    const k = readKept<InboxView | "channels">("inbox:view", "inbox");
+    const s = readKept<string | null>("inbox:source", null);
+    return viewThreads(data.threads, k === "channels" ? "inbox" : k, now, s && data.sources.some((x) => x.id === s) ? s : null);
+  }, [data.threads, data.sources, now]);
   const source = data.sources.find((s) => s.id === (full ?? brief)?.source);
 
   useEffect(() => {
@@ -654,12 +688,17 @@ export function InboxThreadPane(props: {
     const text = draft.trim();
     if (!text) return flash("Nothing to send: write a reply or ask the agent for a draft.");
     setDirty(false);
+    setPosting(true);
+    const via = source ? channelName(source.channel) : "the channel";
     api.inboxSend(t.id, text).then(
-      () => {
-        flash(`Sending via ${source ? channelName(source.channel) : "the channel"}…`);
+      (r) => {
+        setPosting(false);
+        // Gmail and Slack answer with the result at once; other channels hand it to the agent ("sending").
+        if (r?.draft?.state === "failed") return flash(`Not sent: ${r.draft.error ?? "failed"}`);
+        flash(r?.draft?.state === "sending" ? `Sending via ${via}…` : `Sent via ${via}`);
         goNext();
       },
-      (e: Error) => flash(e.message),
+      (e: Error) => (setPosting(false), flash(e.message)),
     );
   }, [t, draft, source, flash, goNext]);
   const saveDraft = useCallback(() => {
@@ -749,7 +788,7 @@ export function InboxThreadPane(props: {
     );
   }
   const shown = threadOrder(full?.messages ?? t.messages);
-  const sending = t.draft?.state === "sending";
+  const sending = posting || t.draft?.state === "sending";
   return (
     <section className="ib-thread" aria-label="Conversation">
       <header className="ib-thread-head">
@@ -790,7 +829,7 @@ export function InboxThreadPane(props: {
       <div className="ib-msgs">
         {t.summary && (
           <div className="ib-summary">
-            <span className="ib-spark" aria-hidden>✦</span> {t.summary}
+            <span className="ib-spark" aria-hidden>✦</span> {readable(t.summary)}
           </div>
         )}
         {!full && <p className="muted ib-known">Loading the whole conversation…</p>}
@@ -818,7 +857,7 @@ export function InboxThreadPane(props: {
                   </span>
                 )}
               </header>
-              <div className="ib-body">{m.text}</div>
+              <div className="ib-body">{readable(m.text)}</div>
               {m.files?.length ? (
                 <div className="ib-files">
                   {m.files.map((f) => (

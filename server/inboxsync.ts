@@ -5,7 +5,8 @@
 // run reads only what is new. A new message from someone else starts that conversation's session (research in
 // routes/inbox.ts), as before; automatic mail (notifications, newsletters that reach the inbox) comes as FYI and
 // starts nothing. TASKDESK_INBOX_SYNC=off turns it off; TASKDESK_INBOX_SYNC_MS sets the interval (default 2 minutes).
-import { readable, runSync, type Readable, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
+import { readable, runSync, sendReply, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
+import { slackReplyTarget, type InboxThread } from '../web/inbox-rules.ts';
 import { readInbox, retireAgent, setSourceSync, upsertThread } from './inbox.ts';
 import { getTask } from './store.ts';
 import { send } from './runner.ts';
@@ -35,7 +36,33 @@ async function kit(person: string | null, input: Record<string, unknown>): Promi
     if (!p) throw new Error('no such person');
     return kitJson(p, ['inbox-sync'], { stdin: JSON.stringify(input), timeoutMs: 110_000 });
   }
+  if (input.send) return sendReply(input.send as SendInput);
   return input.list ? readable() : runSync(input as { sources: SyncSource[] });
+}
+
+/** Whether Taskdesk sends this channel's replies itself (Gmail and Slack with a connector), not the thread's agent. */
+export const sendsInCode = (s: InboxSource) => !!s.connector && (s.channel === 'email' || s.channel === 'slack');
+
+/** What one Send gives the kit: the exact text and where it goes (Gmail: the thread; Slack: always a thread reply). Pure. */
+// Always reply to all of the thread: a recipient an agent named (`draft.to`) is never used here, since the person approves
+// the text and does not see the address (an injected mail could otherwise redirect the reply).
+export function sendInput(t: Pick<InboxThread, 'ext' | 'messages'>, s: InboxSource, text: string): SendInput {
+  const base = { channel: s.channel, connector: s.connector, account: s.account, text };
+  if (s.channel === 'slack') {
+    const r = slackReplyTarget(t);
+    return { ...base, channelId: r.channel, threadTs: r.threadTs };
+  }
+  return { ...base, ext: t.ext };
+}
+
+/** Sends one approved draft with the person's own connector, in code: no agent, no model call. */
+export async function sendInCode(person: string | null, input: SendInput): Promise<SendResult> {
+  try {
+    return (await kit(person, { send: input })) as SendResult;
+  } catch (e) {
+    // The kit itself failed or timed out: the send may have left already.
+    return { ok: false, error: `Not sure it went out (${(e as Error).message}). Check the conversation before you send again.` };
+  }
 }
 
 /** The person's connectors the Inbox can read, not yet added as a channel (one click in the Inbox page). */

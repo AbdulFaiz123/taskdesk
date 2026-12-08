@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { avatarHue, channelLogo, initials } from "./inbox-rules.ts";
+import { avatarHue, channelLogo, initials, readable } from "./inbox-rules.ts";
 
 test("channelLogo: brand logos, mail by connector or address", () => {
   assert.equal(channelLogo("slack"), "slack");
@@ -40,4 +40,10 @@ test("slackReplyTarget: always a thread reply, under the newest message from som
   // Own messages do not count; nothing from others: the newest message.
   assert.deepEqual(slackReplyTarget({ ext: "D1", messages: [m("1.1", 1), m("4.4", 4, { fromMe: true })] }), { channel: "D1", threadTs: "1.1" });
   assert.deepEqual(slackReplyTarget({ ext: "C1:9.9", messages: [] }), { channel: "C1", threadTs: "9.9" });
+});
+
+test("readable: mail text without entities, invisible filler or blank runs", () => {
+  assert.equal(readable("Hallo &#x1F44B;, &zwnj;&zwnj; es gibt &amp; mehr"), "Hallo 👋, es gibt & mehr");
+  assert.equal(readable("  Hi \n \u00a0\u200c\u00a0\u200c\n\n\n\n   Ende  "), "Hi\n\nEnde");
+  assert.equal(readable("&bogus; stays"), "&bogus; stays");
 });

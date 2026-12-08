@@ -13,14 +13,14 @@
 //                                              a new message from someone else starts the thread's session (research + draft)
 //   GET    /api/inbox/threads/:id              the whole thread
 //   POST   /api/inbox/threads/:id              { state?, draft?, waits?, researching?, unread?, snoozeUntil?, summary? }
-//   POST   /api/inbox/threads/:id/send         { text? } → the thread's session sends the draft
+//   POST   /api/inbox/threads/:id/send         { text? } → Gmail and Slack: Taskdesk sends it (inboxsync.ts); others: the thread's session
 //   POST   /api/inbox/threads/:id/sent         { messageId?, url? } | { error } (the session's report)
 //   POST   /api/inbox/threads/:id/research     research and draft now
 //   POST   /api/inbox/threads/:id/session      the thread's session (made when missing) → { task }
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { readableConnectors, startInboxSync, syncPerson } from '../inboxsync.ts';
+import { readableConnectors, sendInCode, sendInput, sendsInCode, startInboxSync, syncPerson } from '../inboxsync.ts';
 import { addSource, autoOf, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { send } from '../runner.ts';
@@ -186,6 +186,12 @@ export function register(router: Router) {
         if (parts[4] === 'send' && method === 'POST') {
           if (by === 'agent') return json(res, 403, { error: 'Only the person sends a draft (their Send). Send it yourself with the connector, then report it with /sent.' });
           const { thread, source } = requestSend(person, id, (await readBody(req)).text);
+          if (sendsInCode(source)) {
+            // Gmail and Slack: Taskdesk sends the exact text itself (Slack always as a thread reply), then records it.
+            const text = thread.draft!.text;
+            const r = await sendInCode(person, sendInput(thread, source, text));
+            return json(res, 200, markSent(person, id, r.ok ? { messageId: r.messageId, url: r.url } : { error: r.error ?? 'Could not send' }, text));
+          }
           await toThread(person, thread, sendNote(thread, source, userName(person) || 'the person'));
           return json(res, 200, findThread(person, id) ?? thread);
         }

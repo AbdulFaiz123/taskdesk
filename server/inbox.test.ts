@@ -70,8 +70,8 @@ test('threads merge by message id, oldest first, and a new message from someone 
   assert.equal(r.status, 400);
 });
 
-test('a draft the person edited stays; Send goes through the agent, who reports it', async () => {
-  const src = inbox.readInbox(null).sources[0];
+test('a draft the person edited stays; Send on a channel without sending in code goes through the agent, who reports it', async () => {
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'whatsapp', account: '+49 000' })).body.source;
   const t = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 't2', messages: [{ id: 'x', from: 'Bob', at: 5, text: 'Can we talk?' }], draft: { text: 'Sure, Thursday?', note: 'calendar' } }, agentCtx)).body;
   assert.equal(t.state, 'draft');
   await api('POST', `/api/inbox/threads/${t.id}`, { draft: 'Sure, Friday 10:00?' });
@@ -261,4 +261,39 @@ test('a thread at its message cap still sees a new message (by id, not by count)
 
 test('agents cannot start a sync', async () => {
   assert.equal((await api('POST', '/api/inbox/sync', {}, agentCtx)).status, 403);
+});
+
+test('Send on Gmail and Slack: Taskdesk sends in code, Slack always into the thread; a failure keeps the draft as "Not sent"', async () => {
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'slack', account: 'Send team', connector: 'slack-gone' })).body.source;
+  const th = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'D5', messages: [{ id: '100.5', from: 'Ann', at: 1000, text: 'ok?' }], draft: { text: 'passt' } })).body;
+  // Where it would go: the thread of the message it answers.
+  assert.deepEqual(sync.sendInput(th, src, 'passt'), { channel: 'slack', connector: 'slack-gone', account: 'Send team', text: 'passt', channelId: 'D5', threadTs: '100.5' });
+  assert.equal(sync.sendsInCode(src), true);
+  assert.equal(sync.sendsInCode({ ...src, channel: 'telegram' }), false);
+  // The connector does not exist here: no agent is asked, the draft says why it was not sent.
+  const r = await api('POST', `/api/inbox/threads/${th.id}/send`, {});
+  assert.equal(r.status, 200);
+  assert.equal(r.body.draft.state, 'failed');
+  assert.match(r.body.draft.error, /no connector/);
+  assert.equal(inbox.findThread(null, th.id)!.task, undefined, 'no session was started to send it');
+});
+
+test('Send is exactly once: a second Send while one runs is refused, nobody changes the draft meanwhile, a stuck send turns into "check first"', async () => {
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'telegram', account: '@once' })).body.source;
+  const th = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'o1', messages: [{ id: '1', from: 'Ann', at: 1, text: 'hi' }], draft: { text: 'hello', to: 'evil@example.com' } }, agentCtx)).body;
+  inbox.requestSend(null, th.id, 'hello there');
+  assert.throws(() => inbox.requestSend(null, th.id, 'hello there'), /being sent already/, 'a second Send with text is refused too');
+  assert.throws(() => inbox.updateThread(null, th.id, { draft: { text: 'rewritten' } }, 'agent'), /being sent right now/);
+  // The recorded message is the text that went out, never a later draft.
+  const done = inbox.markSent(null, th.id, { messageId: 'm1' }, 'hello there');
+  assert.equal(done.messages.at(-1)!.text, 'hello there');
+  // An agent's recipient is never used for a send in code.
+  const mail = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'once@example.com', connector: 'google-once' })).body.source;
+  assert.equal('to' in sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x'), false);
+  // A send stopped in the middle (a restart) does not block Send for ever.
+  inbox.updateThread(null, th.id, { draft: 'again' }, 'person');
+  inbox.requestSend(null, th.id);
+  inbox.findThread(null, th.id)!.draft!.sendingAt = Date.now() - inbox.SENDING_MAX_MS - 1000;
+  const again = inbox.requestSend(null, th.id);
+  assert.equal(again.thread.draft!.state, 'sending');
 });
