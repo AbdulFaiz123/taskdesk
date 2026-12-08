@@ -2899,6 +2899,11 @@ async function settleTurn(taskId: string, run: Run) {
     if (scheduled && jobId && isQuietEnd(outcome.lastText)) bumpTally(taskId, jobId, 'quiet');
     if (scheduled && jobId) noteLast(taskId, jobId, outcome.lastText);
     const paused = scheduled && jobId ? countFailure(taskId, jobId, outcome.lastText) : false;
+    // A quiet end ("Quiet: nothing new") is for no one: it leaves no line in the chat.
+    if (scheduled && outcome.lastText.trim() && isQuietEnd(outcome.lastText)) {
+      const quiet = [...getEvents(taskId)].reverse().find((e) => e.kind === 'assistant' && e.text === outcome.lastText);
+      if (quiet) patchEvent(taskId, quiet.id, { hidden: 'cancelled' });
+    }
     updateTask(taskId, { status: 'input', pending: paused ? 'ask' : workflowEnd(outcome.lastText, openAsks(taskId).length, run.prior) });
     return;
   }
