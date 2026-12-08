@@ -89,7 +89,7 @@ import { MessengerPage } from "./Messenger.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { PasswordsPage } from "./Passwords.tsx";
 import { vaultAction } from "./PasswordVaults.tsx";
-import { SETUP_ITEMS_EVENT, progress, showSetup } from "./setupItems.ts";
+import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
 import { FolderPick, SideSort } from "./SideSort.tsx";
@@ -446,8 +446,11 @@ export function App() {
   const setTour = useCallback((v: boolean) => (v ? go({ page: "welcome" }) : closePage("welcome")), [go, closePage]);
   // The setup checklist: on the right of the setup session (SetupRail); the sidebar entry, ⇧S and ⌘K open the session.
   const [setupList] = useSetupChecklist(60_000);
-  // The apps box (AppsBox.tsx): hidden for good once the person closes it (their settings).
+  // The sidebar's one "Set up" item (AppsBox.tsx): hidden for good once the person closes it (their settings), and
+  // 14 days after the first start (`setupBoxShown`); ⌘K "Show Set up in the sidebar" brings it back.
   const [appsClosed, setAppsClosed] = useState(true);
+  const [onboardedAt, setOnboardedAt] = useState<number | null>(null);
+  const [setupForced, setSetupForced] = useState(false);
   // The UI language (web/i18n.ts): English or German, each person's own.
   const [lang] = useLang();
   const changeLanguage = useCallback((next: Lang) => {
@@ -455,7 +458,13 @@ export function App() {
     api.saveSettings({ language: next }).catch(() => {});
   }, []);
   useEffect(() => {
-    api.settings().then((s) => setAppsClosed(s.appsBoxClosed === true), () => {});
+    api.settings().then(
+      (s) => {
+        setAppsClosed(s.appsBoxClosed === true);
+        setOnboardedAt(s.onboardedAt ?? null);
+      },
+      () => {},
+    );
   }, []);
   const firstStart = useRef(false);
   // Keep awake (⇧W): the Mac does not sleep, lid closed too, while a task is in Working.
@@ -2046,6 +2055,8 @@ export function App() {
   };
   // The setup task shows the setup checklist in the details panel's column (SetupRail), whether or not details are on.
   const setupTaskOpen = !!task && !!setupList?.setupTask && task.id === setupList.setupTask;
+  const appRows = appsToShow(setupList, !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp);
+  const setupShown = setupBoxShown({ open: showSetup(setupList) ? progress(setupList?.items ?? []).open : 0, apps: appRows.length, closed: appsClosed, onboardedAt, forced: setupForced });
   // The sidebar entry opens the setup session itself (its checklist is on the right there); without one (or archived)
   // it starts it again. ⇧S and ⌘K do the same.
   const openSetupTask = () => {
@@ -3496,13 +3507,14 @@ export function App() {
       },
       {
         id: "get-apps",
-        label: "Get the Taskdesk apps",
+        label: "Show Set up in the sidebar",
         group: "Taskdesk",
         keys: undefined,
-        when: appsClosed && appsToShow(setupList, !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp).length > 0,
-        hint: "Shows the apps box again: the desktop app and the phone app",
+        when: !setupShown && (showSetup(setupList) || appRows.length > 0),
+        hint: "Shows the Set up item in the sidebar again: open setup steps, the desktop app and the phone app",
         run: () => {
           setAppsClosed(false);
+          setSetupForced(true);
           void api.saveSettings({ appsBoxClosed: false }).catch(() => {});
         },
       },
@@ -5175,7 +5187,7 @@ export function App() {
             </button>
           </div>
         )}
-        {connected && sys && (
+        {connected && sys && sysProblem(sys) && (
           <SystemLine sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} fixTask={tasks.find((t) => t.systemFix && t.status !== "archived")} />
         )}
         {behind && (
@@ -5199,22 +5211,19 @@ export function App() {
             )}
           </div>
         )}
-        {showSetup(setupList) && setupList && !setupTaskOpen && (
-          <button type="button" className="logins-warn setup-warn" onClick={openSetupTask} data-tip="Open the setup session · ⇧S">
-            <span className="team-state" />
-            {setupList.agentTask ? tr("The setup agent is working") : tr("Set up Taskdesk: {n} open", { n: progress(setupList.items).open })}
-            <kbd>⇧S</kbd>
-          </button>
-        )}
-        {!appsClosed && (
+        {setupShown && !setupTaskOpen && (
           <AppsBox
-            rows={appsToShow(setupList, !!(window as Window & { taskdeskApp?: unknown }).taskdeskApp)}
+            head={!showSetup(setupList) ? null : setupList?.agentTask ? tr("The setup agent is working") : tr("Set up Taskdesk: {n} open", { n: progress(setupList?.items ?? []).open })}
+            onOpen={openSetupTask}
+            rows={appRows}
             onPair={() => setPairOpen(true)}
             onInstall={installMacApp}
             onClose={() => {
               setAppsClosed(true);
-              record("Hid “Get the Taskdesk apps”", () => {
+              setSetupForced(false);
+              record("Hid “Set up Taskdesk”", () => {
                 setAppsClosed(false);
+                setSetupForced(true);
                 return api.saveSettings({ appsBoxClosed: false });
               });
               void api.saveSettings({ appsBoxClosed: true }).catch(() => {});
@@ -5236,6 +5245,12 @@ export function App() {
             <kbd>⇧L</kbd>
           </button>
         )}
+        {/* Only the account row stays: the CPU, memory and disk line (and the other computers) shows while the pointer
+            is on it or it has focus, and on its own above it when something is near its limit (`sysProblem`). */}
+        <div className="side-bottom">
+        {connected && sys && !sysProblem(sys) && (
+          <SystemLine quiet sys={sys} hosts={sidebarHosts(hosts, macPage)} fixing={fixing} onFix={fixSystem} server={server} />
+        )}
         <div className="side-foot">
           <AccountRow
             person={mp && me ? me.person : null}
@@ -5251,6 +5266,7 @@ export function App() {
             onReport={() => void openReport({ task: task?.id ?? null })}
             onSignOut={inElectron && changeServerApp() ? changeServer : undefined}
           />
+        </div>
         </div>
         {phone && (
           <nav className="phone-tabs" aria-label="Places">
@@ -5794,7 +5810,10 @@ function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: 
   );
 }
 
-function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; fixTask?: Task }) {
+/** Something on this machine is near its limit: then the system line shows by itself, with its warning. */
+const sysProblem = (sys: SystemStatus) => sys.low || !!sys.saveError || sys.memLow || sys.cpuHigh;
+
+function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, quiet = false }: { sys: SystemStatus; hosts: Place[]; fixing: boolean; onFix: () => void; server?: boolean; fixTask?: Task; quiet?: boolean }) {
   const diskBad = sys.low || !!sys.saveError;
   const problems = [
     sys.saveError ? "Disk full: cannot save" : sys.low ? "Disk almost full" : "",
@@ -5836,7 +5855,7 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask }: { sy
           )}
         </div>
       )}
-      <div className={`sys-hosts ${hosts.length ? "multi" : ""}`}>
+      <div className={`sys-hosts ${hosts.length ? "multi" : ""} ${quiet ? "quiet" : ""}`}>
         <div
           className="sys-line"
           data-tip={`${hosts.length ? (server ? "This server · " : "This computer · ") : ""}CPU ${sys.cpu}% now, ${sys.cpuAvg}% over the last minute · Memory ${gb(sys.memUsed)} of ${gb(sys.memTotal)} used · Disk ${gb(sys.free)} free of ${gb(sys.total)}`}

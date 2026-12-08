@@ -2763,7 +2763,17 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .star-x:hover { background: var(--surface-hover); color: var(--ink); }
 .star-confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 120; }
 
-/* Apps box, bottom left of the sidebar (AppsBox.tsx): a small card, one row per app. */
+/* Quiet sidebar bottom: only the account row stays. The CPU / RAM / disk line (and the other computers) floats above it
+   while the pointer is on the bottom or it has focus; when something is near its limit it shows in the list instead. */
+.side-bottom { position: relative; flex: none; }
+.side-bottom > .sys-hosts.quiet { position: absolute; left: 0; right: 0; bottom: 100%; margin: 0; padding: 8px 14px 4px; background: var(--sidebar); opacity: 0; pointer-events: none; transition: opacity 120ms ease; z-index: 2; }
+.side-bottom:hover > .sys-hosts.quiet, .side-bottom:focus-within > .sys-hosts.quiet { opacity: 1; pointer-events: auto; }
+
+/* The one "Set up" item, bottom left of the sidebar (AppsBox.tsx): its head opens the setup session, a row per app. */
+.apps-open { all: unset; cursor: pointer; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; border-radius: 5px; }
+.apps-open:hover strong { text-decoration: underline; }
+.apps-open .team-state { background: var(--live); }
+.apps-open kbd { font-size: var(--fs-2xs); opacity: 0.6; }
 .apps-box { margin: 0 12px 8px; padding: 8px 8px 8px 12px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); font-size: var(--fs-xs); color: var(--ink); display: flex; flex-direction: column; gap: 6px; }
 .apps-box .apps-icon { display: inline-flex; justify-content: center; width: 14px; color: var(--muted, #888); flex: none; }
 .apps-head { display: flex; align-items: center; gap: 8px; }

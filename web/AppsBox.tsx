@@ -1,7 +1,9 @@
-// Bottom left of the sidebar: the Taskdesk apps the person does not use yet (the desktop app, the phone app), from the
-// setup checklist's own checks (`desktop`: Taskdesk saw the Mac app; `iphone`: a phone is paired). A small card with one row
-// per app; Install starts a setup session that installs and opens the Mac app, Pair shows the phone app's QR code
-// (⇧I). Closing it hides it for good (`appsBoxClosed` in the person's settings).
+// Bottom left of the sidebar: the one "Set up" item. Its head opens the setup session (⇧S) with the number of open
+// setup items; below it a row per Taskdesk app the person does not use yet (the desktop app, the phone app), from the
+// setup checklist's own checks (`desktop`: Taskdesk saw the Mac app; `iphone`: a phone is paired). Install starts a setup
+// session that installs and opens the Mac app, Connect shows the phone app's QR code (⇧I). × hides the item for good
+// (`appsBoxClosed` in the person's settings); it also hides by itself 14 days after the first start (`setupBoxShown`
+// in setupItems.ts). ⌘K "Show Set up in the sidebar" brings it back.
 import type { SetupChecklist } from './api.ts';
 import { t as tr } from './i18n.ts';
 import { I } from './icons.tsx';
@@ -20,15 +22,23 @@ export function appsToShow(list: SetupChecklist | null, inDesktopApp: boolean): 
 
 const LABEL = { desktop: 'desktop app', iphone: 'phone app' } as const;
 
-type Props = { rows: AppRow[]; onClose: () => void; onPair: () => void; onInstall: () => void };
+type Props = { head: string | null; onOpen: () => void; rows: AppRow[]; onClose: () => void; onPair: () => void; onInstall: () => void };
 
-export function AppsBox({ rows, onClose, onPair, onInstall }: Props) {
-  if (!rows.length) return null;
+export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Props) {
+  if (!head && !rows.length) return null;
   return (
     <div className="apps-box">
       <div className="apps-head">
-        <strong>{tr("Get the Taskdesk apps")}</strong>
-        <button type="button" className="apps-x" onClick={onClose} aria-label="Hide for good" data-tip="Hide for good (⌘K: Install the desktop app, Connect phone)">
+        {head ? (
+          <button type="button" className="apps-open" onClick={onOpen} data-tip="Open the setup session · ⇧S">
+            <span className="team-state" />
+            <strong>{head}</strong>
+            <kbd>⇧S</kbd>
+          </button>
+        ) : (
+          <strong>{tr("Get the Taskdesk apps")}</strong>
+        )}
+        <button type="button" className="apps-x" onClick={onClose} aria-label="Hide for good" data-tip="Hide for good (⌘K: Show Set up in the sidebar)">
           <I.close />
         </button>
       </div>

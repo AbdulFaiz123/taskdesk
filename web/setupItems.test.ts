@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { SetupChecklist, SetupItemView } from "./api.ts";
-import { nextOpen, progress, progressLine, showSetup, stateLine, withBrowser } from "./setupItems.ts";
+import { SETUP_BOX_DAYS, nextOpen, progress, progressLine, setupBoxShown, showSetup, stateLine, withBrowser } from "./setupItems.ts";
 
 const item = (id: string, state: SetupItemView["state"], extra: Partial<SetupItemView> = {}): SetupItemView => ({ id, title: id, about: "", optional: false, manual: { label: "", steps: [] }, you: "", state, ...extra });
 
@@ -42,4 +42,18 @@ test("forDevice: every computer can pair; this device's steps come first", async
   assert.deepEqual(onMac[2].manual.steps, phone.manual.steps);
   assert.equal(forDevice([item("mac", "done")], "linux")[0].state, "done", "a paired computer stays done");
   assert.equal(forDevice([mac], "ios")[0].state, "todo");
+});
+
+test("the sidebar's Set up item: hides when nothing is open, when hidden, or 14 days after the first start", () => {
+  const now = 1_800_000_000_000;
+  const day = 86_400_000;
+  const base = { open: 3, apps: 1, closed: false, onboardedAt: now - day, now };
+  assert.equal(setupBoxShown(base), true);
+  assert.equal(setupBoxShown({ ...base, open: 0, apps: 0 }), false);
+  assert.equal(setupBoxShown({ ...base, open: 0 }), true);
+  assert.equal(setupBoxShown({ ...base, closed: true }), false);
+  assert.equal(setupBoxShown({ ...base, onboardedAt: now - SETUP_BOX_DAYS * day }), false);
+  assert.equal(setupBoxShown({ ...base, onboardedAt: null }), true);
+  assert.equal(setupBoxShown({ ...base, closed: true, onboardedAt: now - 30 * day, forced: true }), true);
+  assert.equal(setupBoxShown({ ...base, open: 0, apps: 0, forced: true }), false);
 });
