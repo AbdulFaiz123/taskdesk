@@ -486,6 +486,9 @@ function eventsFile(taskId: string) {
 
 /** A task's events in the current shape: an old `by: 'tim'` message reads as 'person' with the task's owner
  *  (see normalizeEvent). Hidden events (rewound, cancelled) are left out. The stored events and the file keep what they have. */
+/** A task's events as stored (also rewound ones), without a copy: for indexes that only read them (routes/media.ts). */
+export const rawEvents = (taskId: string): readonly ChatEvent[] => storedEvents(taskId);
+
 export function getEvents(taskId: string): ChatEvent[] {
   const owner = getTask(taskId)?.owner;
   return storedEvents(taskId)
@@ -569,9 +572,14 @@ export function addEvent(taskId: string, input: EventInput): ChatEvent {
   return ev;
 }
 
+/** How often a task's events were changed in place (patchEvent): indexes over them (routes/media.ts) build again. */
+const patchCount = new Map<string, number>();
+export const eventPatches = (taskId: string): number => patchCount.get(taskId) ?? 0;
+
 export function patchEvent(taskId: string, eventId: string, fields: Record<string, unknown>) {
   const ev = storedEvents(taskId).find((e) => e.id === eventId);
   if (!ev) return;
+  patchCount.set(taskId, eventPatches(taskId) + 1);
   if (ev.kind === 'tool' && typeof fields.file === 'string') {
     const branch = editBranch(taskId, { name: typeof fields.name === 'string' ? fields.name : ev.name, file: fields.file, branch: ev.branch });
     if (branch !== undefined) fields = { ...fields, branch };

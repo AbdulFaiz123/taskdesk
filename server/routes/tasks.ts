@@ -675,6 +675,7 @@ export function register(router: Router) {
           if (body.voice !== undefined && !voice) return json(res, 400, { error: 'This recording is not here (record it again).' });
           if (voice) {
             if (byOf(ctx, task.id).foreign) return json(res, 400, { error: 'Only the person sends voice messages.' });
+            if (commandRefused(ctx, task, picked)) return json(res, 403, { error: commandRefused(ctx, task, picked) });
             if (!claimVoice(voice.id, task.id)) return json(res, 200, { ok: true });
             if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
             void sendAs(ctx, task.id, picked, mode, typeof body.askId === 'string' && !found0(task.id, body.askId)?.proposal ? body.askId : undefined, undefined, voice);
@@ -687,6 +688,7 @@ export function register(router: Router) {
           const card = found?.proposal ? found : undefined;
           if (card && card.options.some((o) => (o.reply ?? o.label) === picked)) {
             if (card.answered) return json(res, 409, { error: 'This card was already answered.' });
+            if (note && commandRefused(ctx, task, note)) return json(res, 403, { error: commandRefused(ctx, task, note) });
             const r = await answerProposal(ctx, task, card, picked, note, body.client);
             // A bug report's note goes into the report (answerProposal), not to the agent.
             if (note && r.status < 400 && card.proposal?.kind !== 'bug') void sendAs(ctx, task.id, note, mode);
@@ -696,6 +698,9 @@ export function register(router: Router) {
           if (task.status === 'archived' || task.remindAt) updateTask(task.id, { status: task.status === 'archived' ? 'input' : task.status, remindAt: null });
           const by = byOf(ctx, task.id);
           if (by.foreign && task.incognito) return json(res, 400, { error: 'An incognito task reads only what its person writes.' });
+          // A message that starts with a command ("/compact", a skill) runs it in the session: only who may change the
+          // task's model may do that (its owner), not a teammate who only writes in a Bot's thread.
+          if (!by.foreign && commandRefused(ctx, task, text)) return json(res, 403, { error: commandRefused(ctx, task, text) });
           if (by.foreign) {
             // Another task's agent: a note, not the person's answer. It answers none of the person's cards (their run
             // buttons and options stay) and does not count as the person's message.
@@ -1292,3 +1297,16 @@ export async function startGithubReport(ctx: Ctx, report: Report, from?: Task | 
 
 /** The report of a manual "Take it to GitHub" from the report dialog. */
 export const githubReportOf = (input: BuildInput) => buildReport({ ...input, include: { ...input.include, screenshot: false }, screenshot: null });
+
+/** Why a message that starts with a command ("/compact", a skill) may not go into this task's session, or ''. Claude
+ *  Code runs such a message as the command, so only who may change the task (its owner) sends one. A teammate's
+ *  message in an owned task goes in behind a "[… wrote this, not …]" line (deliver in runner.ts), so Claude Code reads
+ *  it as text: that one passes. Incognito tasks and tasks without an owner get the text as it is. */
+function commandRefused(ctx: Ctx, task: Task, text: string): string {
+  if (!isSlashCommand(text) || can(ctx, task, 'model') || (task.owner && !task.incognito)) return '';
+  return `Only ${ownerName(task)} can run ${text.trimStart().split(/\s/)[0]} in this task.`;
+}
+
+/** A message Claude Code reads as a command: "/name" first (letters, digits, - _ : .), then a space or the end.
+ *  A path ("/tmp/x is broken") is no command. */
+export const isSlashCommand = (text: string): boolean => /^\/[A-Za-z][\w:.-]*(\s|$)/.test(text.trimStart());

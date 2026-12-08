@@ -278,7 +278,7 @@ async function startService(name: string, multiplayer: boolean, extraEnv: Record
   });
   const td = path.join(dir, 'data');
   fs.mkdirSync(td);
-  fs.writeFileSync(path.join(td, 'tasks.json'), JSON.stringify([task('annt', 'ann'), task('bobt', 'bob'), task('oldt')]));
+  fs.writeFileSync(path.join(td, 'tasks.json'), JSON.stringify([task('annt', 'ann'), task('bobt', 'bob'), task('oldt'), { ...task('incb', 'bob'), incognito: true }]));
   if (multiplayer) fs.writeFileSync(path.join(td, 'people.json'), JSON.stringify(PEOPLE));
   // No keep-awake (it would change this machine's sleep setting) and a fixed name.
   fs.writeFileSync(path.join(td, 'settings.json'), JSON.stringify({ name: 'Alex', keepAwake: false, onboardedAt: 1 }));
@@ -377,7 +377,7 @@ describe('service: multiplayer', () => {
     assert.equal((await as(null, 'GET', '/api/tasks', undefined, { 'X-Taskdesk-Person': 'ann', Tailscale_User_Login: 'ann@example.com' })).status, 403);
     const list = await as('ann@example.com', 'GET', '/api/tasks');
     assert.equal(list.status, 200);
-    assert.deepEqual(list.json().map((t: { id: string }) => t.id).sort(), ['annt', 'bobt', 'oldt']);
+    assert.deepEqual(list.json().map((t: { id: string }) => t.id).sort(), ['annt', 'bobt', 'incb', 'oldt']);
   });
 
   test('/api/me', async () => {
@@ -454,6 +454,50 @@ describe('service: multiplayer', () => {
     const msg = events.find((e: { kind: string; text?: string }) => e.kind === 'user' && e.text === 'Looks good');
     assert.equal(msg.by, 'person');
     assert.equal(msg.person, 'ann');
+  });
+
+  test('only who may change a task runs a command like /compact in it; a path is no command', async () => {
+    // An incognito task gets a teammate's text as it is: Ann may not run a command there.
+    const r = await as('ann@example.com', 'POST', '/api/tasks/incb/reply', { text: '/compact', mode: 'wait' });
+    assert.equal(r.status, 403, r.body);
+    assert.match(r.json().error, /can run \/compact in this task/);
+    assert.equal((await as('ann@example.com', 'POST', '/api/tasks/incb/reply', { text: '\n  /some-skill now', mode: 'wait' })).status, 403);
+    assert.equal((await as('ann@example.com', 'POST', '/api/tasks/incb/reply', { text: '/tmp/x.log is broken', mode: 'wait' })).status, 200);
+    const events = (await as('bob@example.com', 'GET', '/api/tasks/incb/events')).json() as { kind: string; text?: string }[];
+    assert.ok(!events.some((e) => e.kind === 'user' && e.text === '/compact'), 'the refused command is not in the chat');
+    // In an owned task a teammate's message goes in behind "[Ann wrote this, not Bob …]": text, so it passes.
+    assert.equal((await as('ann@example.com', 'POST', '/api/tasks/bobt/reply', { text: '/help me with this', mode: 'wait' })).status, 200);
+  });
+
+  test('media: a person gets their own files and what the owner showed in a task they may read, never by naming a path', async () => {
+    const media = (login: string, p: string) => as(login, 'GET', `/media?path=${encodeURIComponent(p)}`);
+    // A walkthrough in Bob's home: his alone.
+    const shots = path.join(svc.peopleHome, 'td-bob', 'ui-walkthroughs');
+    fs.mkdirSync(shots, { recursive: true });
+    const shot = path.join(shots, 'secret.png');
+    fs.writeFileSync(shot, 'png');
+    assert.equal((await media('bob@example.com', shot)).status, 200);
+    assert.equal((await media('ann@example.com', shot)).status, 404);
+    // Ann writes its path into a task she may read (her own, and Bob's): that unlocks nothing.
+    assert.equal((await as('ann@example.com', 'POST', '/api/tasks/annt/reply', { text: `see ${shot}`, mode: 'wait' })).status, 200);
+    assert.equal((await as('ann@example.com', 'POST', '/api/tasks/bobt/reply', { text: `see ${shot}`, mode: 'wait' })).status, 200);
+    assert.equal((await media('ann@example.com', shot)).status, 404);
+    // An upload goes into the person's own folder: Ann gets hers, Bob does not.
+    const up = (await as('ann@example.com', 'POST', '/api/upload?name=photo.png', 'png')).json() as { path: string };
+    assert.ok(up.path.startsWith(path.join(svc.td, 'uploads', 'people', 'ann') + path.sep), up.path);
+    assert.equal((await media('ann@example.com', up.path)).status, 200);
+    assert.equal((await media('bob@example.com', up.path)).status, 404);
+    // Bob's home folder as a link to the uploads: Ann's files do not become his.
+    const bobUploads = path.join(svc.peopleHome, 'td-bob', '.taskdesk', 'uploads');
+    fs.mkdirSync(path.dirname(bobUploads), { recursive: true });
+    fs.symlinkSync(path.join(svc.td, 'uploads'), bobUploads);
+    assert.equal((await media('bob@example.com', up.path)).status, 404);
+    assert.equal((await media('bob@example.com', path.join(bobUploads, path.relative(path.join(svc.td, 'uploads'), up.path)))).status, 404);
+    // Ann sends her upload in Bob's task (a Bot's thread): Bob sees it there. Bob shows his walkthrough: Ann sees it.
+    assert.equal((await as('ann@example.com', 'POST', '/api/tasks/bobt/reply', { text: `Look:\n- ${up.path} (image #1)`, mode: 'wait' })).status, 200);
+    assert.equal((await media('bob@example.com', up.path)).status, 200);
+    assert.equal((await as('bob@example.com', 'POST', '/api/tasks/bobt/reply', { text: `Look:\n- ${shot}`, mode: 'wait' })).status, 200);
+    assert.equal((await media('ann@example.com', shot)).status, 200);
   });
 
   test('a new task belongs to the person who started it, in their home', async () => {

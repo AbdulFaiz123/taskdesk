@@ -25,6 +25,7 @@ import { isMultiplayer, getPerson } from './people.ts';
 import { DATA_DIR, getEvents, getTask, listTasks, onChange, type ChatEvent, type Task } from './store.ts';
 import { joinVoice, saveVoice, voiceResult } from './voice.ts';
 import { agentEntry, appendChat } from './chatlog.ts';
+import { uploadsDir } from './routes/media.ts';
 
 export type ChannelId = 'whatsapp' | 'telegram' | 'slack' | 'discord' | 'email' | 'imessage';
 export const CHANNEL_IDS: ChannelId[] = ['whatsapp', 'telegram', 'slack', 'discord', 'email', 'imessage'];
@@ -439,10 +440,10 @@ export function wavOf(audio: Buffer): Promise<Buffer> {
   });
 }
 
-/** A file the person sent, under <data>/uploads (the agent reads it by path). */
-export function saveFile(buf: Buffer, name: string, tag: string): string {
+/** A file the person sent, under their uploads folder (the agent reads it by path; /media knows whose it is). */
+export function saveFile(buf: Buffer, name: string, tag: string, person: string | null): string {
   const safe = path.basename(name).replace(/[^\w.\- ]+/g, '_').slice(-120) || 'file';
-  const dir = path.join(DATA_DIR, 'uploads', new Date().toISOString().slice(0, 10));
+  const dir = path.join(uploadsDir(person), new Date().toISOString().slice(0, 10));
   fs.mkdirSync(dir, { recursive: true });
   const file = path.join(dir, `${Date.now().toString(36)}-${tag}-${safe}`);
   fs.writeFileSync(file, buf);

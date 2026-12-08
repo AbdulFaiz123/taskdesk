@@ -34,7 +34,7 @@ import { approveOnPhone } from './itemsonmac.ts';
 import { macGuardShown, macHasCap, macStatus } from './macchannel.ts';
 import { approveMacGrant, denyMacGrant, endMacGrant, macGrantsOf, pairBegin, pairMac, unpairMac, unpairQueued } from './macguard.ts';
 
-type Handler = (req: http.IncomingMessage, res: http.ServerResponse, url: URL) => unknown;
+type Handler = (req: http.IncomingMessage, res: http.ServerResponse, url: URL, ctx: Ctx) => unknown;
 type ApiHandler = (ctx: Ctx, req: http.IncomingMessage, res: http.ServerResponse, url: URL) => unknown;
 
 export const MOBILE_PORT = Number(process.env.TASKDESK_MOBILE_PORT ?? 5272);
@@ -526,7 +526,7 @@ export function mobileHandler(api: ApiHandler, media: Handler, whois: Whois = ta
         if (Number(req.headers['content-length'] ?? 0) > limit) return json(res, 413, { error: 'Too large' });
         const method = req.method ?? 'GET';
         const parts = url.pathname.split('/').filter(Boolean);
-        if (url.pathname === '/media' && method === 'GET') return void media(req, res, url);
+        if (url.pathname === '/media' && method === 'GET') return void media(req, res, url, ctx);
         if (url.pathname === '/api/tasks' && method === 'GET') return json(res, 200, shownTasks().map((t) => { const preview = previewOf(t); return preview ? { ...t, preview } : t; }));
         if (parts[0] === 'api' && parts[1] === 'tasks' && parts[3] === 'events' && parts.length === 4 && method === 'GET') {
           const task = getTask(parts[2]);

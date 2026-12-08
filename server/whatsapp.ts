@@ -25,7 +25,7 @@ import type { Ctx } from './ctx.ts';
 import { DATA_DIR, type ChatEvent } from './store.ts';
 import { backfill } from './chatlog.ts';
 import { chatTaskId, inbound, inOrder, newChat as newChatCore, outgoingMd, registerChannel, saveFile, say, startChannels, toChatText, type Channel } from './channels.ts';
-import { mediaServable } from './routes/media.ts';
+import { mediaServable, uploadsDir } from './routes/media.ts';
 import { getPerson } from './people.ts';
 
 type Baileys = typeof import('baileys');
@@ -239,10 +239,9 @@ export async function status(person: string | null): Promise<WaStatus> {
   if (c?.state === 'linking' && c.qr) {
     out.qr = await QRCode.toDataURL(c.qr, { margin: 2, width: 360 });
     // A file too, so an agent can show it on a card (media under <data>/uploads is servable).
-    const dir = path.join(DATA_DIR, 'uploads', 'whatsapp');
+    const dir = path.join(uploadsDir(person), 'whatsapp');
     fs.mkdirSync(dir, { recursive: true });
-    // An unguessable name, one per link: /media serves every file under <data>/uploads to every person of the server,
-    // and the link QR is a sign-in to this WhatsApp account. Each call overwrites it (temp file + rename), so a card's
+    // An unguessable name, one per link: the link QR is a sign-in to this WhatsApp account. Each call overwrites it (temp file + rename), so a card's
     // path stays valid; the link's end removes it (dropQrFile).
     if (!c.qrFile) {
       const own = `link-${keyOf(person)}-`;
@@ -489,7 +488,7 @@ async function incoming(person: string | null, sock: Socket, m: WAMessage) {
     else {
       const mime = (media as { mimetype?: string | null }).mimetype ?? '';
       const name = msg.documentMessage?.fileName ?? `whatsapp.${EXT[mime.split(';')[0]] ?? 'bin'}`;
-      files.push(saveFile(buf, name, 'wa'));
+      files.push(saveFile(buf, name, 'wa', person));
     }
   }
   await inbound(person, 'whatsapp', { text, audio, files, quoted: (q?.conversation ?? q?.extendedTextMessage?.text ?? '').trim() || undefined, native: m });

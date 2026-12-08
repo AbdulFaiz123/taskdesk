@@ -262,7 +262,7 @@ async function update(person: string | null, token: string, u: TgUpdate) {
     [m.document, m.document?.file_name ?? 'telegram-file'],
     [m.video, `telegram-${m.message_id}.mp4`],
   ] as const) {
-    if (f) got.push(saveFile(await download(token, f), name, 'tg'));
+    if (f) got.push(saveFile(await download(token, f), name, 'tg', person));
   }
   const quoted = m.reply_to_message ? (m.reply_to_message.text ?? m.reply_to_message.caption ?? '') : undefined;
   await inbound(person, 'telegram', { text: text.replace(/^\/start(@\w+)?\s*$/i, '/help'), audio, files: got, quoted, native: { chat: m.chat.id, id: m.message_id } });

@@ -355,7 +355,7 @@ async function handle(person: string | null, token: string, env: Envelope) {
     const buf = Buffer.from(await r.arrayBuffer());
     // An audio clip recorded in Slack is a voice note; other audio files stay files.
     if (!audio && (f.subtype === 'slack_audio' || /^audio\//.test(f.mimetype ?? '')) && !text) audio = buf;
-    else got.push(saveFile(buf, f.name ?? `slack-${f.id}`, 'sl'));
+    else got.push(saveFile(buf, f.name ?? `slack-${f.id}`, 'sl', person));
   }
   await inbound(person, 'slack', { text: asCommand(text), audio, files: got, native: { channel: ev.channel, ts: ev.ts } });
 }
