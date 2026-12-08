@@ -137,6 +137,6 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
 }
 
 export function TimePick({ value, onChange, ariaLabel = "Time", empty = "No time", disabled }: { value: string; onChange: (v: string) => void; ariaLabel?: string; empty?: string; disabled?: boolean }) {
-  const opts = [{ value: "", label: empty, icon: <I.clock /> }, ...timeOptions(value).map((t) => ({ value: t, label: t }))];
+  const opts = [{ value: "", label: empty }, ...timeOptions(value).map((t) => ({ value: t, label: t }))];
   return <Select className="time-pick" value={value} options={opts} onChange={onChange} ariaLabel={ariaLabel} disabled={disabled} />;
 }

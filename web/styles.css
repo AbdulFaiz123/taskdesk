@@ -3478,6 +3478,7 @@ a.ib-at:hover { text-decoration: underline; }
 .is-prop-val .select-btn:hover { background: var(--surface-hover); }
 .is-prop-val .select-btn > svg { opacity: 0; }
 .is-prop-val .select-btn:hover > svg, .is-prop-val .select.open .select-btn > svg { opacity: 1; }
+.is-prop-val .date-pick .select-btn > svg { opacity: 1; } /* the calendar icon is the button's sign, not a hover chevron */
 /* The comment field at a pick in the preview (Artifact.tsx PickComment): a dashed frame on what was picked and a
    floating field with a send arrow, like a comment on a design. */
 .pick-comment-layer { position: fixed; inset: 0; z-index: 60; }
