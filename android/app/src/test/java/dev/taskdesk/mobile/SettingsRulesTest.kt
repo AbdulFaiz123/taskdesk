@@ -14,6 +14,7 @@ class SettingsRulesTest {
     @Test fun behaviorSummary() {
         assertEquals("Default", SettingsRules.behaviorSummary(false, false, false, false))
         assertEquals("Next task · Voice off · Links in app", SettingsRules.behaviorSummary(true, false, true, true))
+        assertEquals("Next task · Chat full width", SettingsRules.behaviorSummary(true, false, false, false, chatFullWidth = true))
     }
 
     @Test fun quickLink() {

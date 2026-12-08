@@ -92,6 +92,13 @@ internal fun BehaviorPage(me: Me?, autoNext: Boolean, offline: Boolean, bugRepor
             item { Head("After a decision") }
             item { SwitchRow("Open the next task after a decision", null, autoNext, true, actions.autoNext) }
             item { SetFoot("Off (default): after an answer, Archive or a reminder the chat stays open, and the note has a Next button. On: the next task that needs you opens by itself. This phone only.") }
+            // Wide screen (WideFrame.kt): this device's own setting, kept by Wide.kt like the iPhone's chatFullscreen.
+            item { Head("Wide screen") }
+            item {
+                val full by dev.taskdesk.mobile.Wide.fullWidth(ctx).collectAsState()
+                SwitchRow("Chat full width by default", null, full, true) { dev.taskdesk.mobile.Wide.setFullWidth(ctx, it) }
+            }
+            item { SetFoot("On a wide screen (a tablet, an opened foldable, your phone turned) a task opens with the chat over the full width and the list hidden. The button at the top left of the chat shows the list again. Off (default): list and chat side by side. This device only.") }
             if (me != null) {
                 item { Head("List") }
                 item { SwitchRow("Working as its own chip", null, me.workingChip, !offline, actions.workingChip) }

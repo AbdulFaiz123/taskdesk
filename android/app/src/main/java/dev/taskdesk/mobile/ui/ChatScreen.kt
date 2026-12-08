@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -165,6 +166,10 @@ fun ChatScreen(
     owner: dev.taskdesk.mobile.api.PersonItem? = null,
     /** The limit row's button: the account switcher (`login`: the task waits for an expired login). */
     onAccounts: ((login: Boolean) -> Unit)? = null,
+    /** A wide screen: the top-left button hides or shows the list instead of going back (WideFrame.kt). */
+    wide: WideToggle? = null,
+    /** Counts up when Ctrl+R asks for the reply box (a hardware keyboard, Wide.kt `Shortcuts`). */
+    replyFocus: Int = 0,
 ) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val p = LocalPalette.current
@@ -209,6 +214,7 @@ fun ChatScreen(
     val boxFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     var focusAsk by remember { mutableStateOf(0) }
     LaunchedEffect(focusAsk) { if (focusAsk > 0) runCatching { boxFocus.requestFocus() } }
+    LaunchedEffect(replyFocus) { if (replyFocus > 0) focusAsk++ }
     // A tap on a quote: the chat scrolls to the message it quotes (by id, else the newest with that excerpt).
     fun showQuoted(q: Quote, id: String = "") {
         val at = rows.indexOfFirst { it.id == id }.takeIf { it >= 0 }
@@ -229,7 +235,13 @@ fun ChatScreen(
         if (previewBeside) { fresh = null; openPreview(newest) } else fresh = newest
     }
     val total = rows.size + (if (dock.card != null) 1 else 0)
-    LaunchedEffect(total, dock.card?.id) { if (total > 0) list.animateScrollToItem(total - 1) }
+    // New rows scroll to the end; a fold, an unfold or a turn of the screen (the same rows) keeps where the chat was.
+    var scrolledFor by rememberSaveable(task?.id) { mutableStateOf("") }
+    LaunchedEffect(total, dock.card?.id) {
+        val at = "$total/${dock.card?.id}"
+        if (total > 0 && at != scrolledFor) list.animateScrollToItem(total - 1)
+        scrolledFor = at
+    }
     Scaffold(
         containerColor = p.bg,
         topBar = {
@@ -256,7 +268,10 @@ fun ChatScreen(
                         }
                     }
                 },
-                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") } },
+                navigationIcon = {
+                    if (wide != null) IconButton(onClick = wide.toggle) { Icon(wide.icon, wide.label) }
+                    else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                },
                 actions = {
                     if (task != null && openPreview != null) PreviewsButton(task.previews.orEmpty(), fresh != null) { pv -> fresh = null; openPreview(pv) }
                     openBrowser?.let { IconButton(onClick = it) { Icon(Glyphs.Globe, "Server browser") } }
@@ -322,7 +337,7 @@ fun ChatScreen(
             )
         },
         bottomBar = {
-            Column(Modifier.background(p.bg).navigationBarsPadding().imePadding()) {
+            Column(Modifier.background(p.bg).navigationBarsPadding().imePadding().fillMaxWidth().wrapContentWidth().widthIn(max = dev.taskdesk.mobile.Wide.READABLE.dp).fillMaxWidth()) {
                 if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
                 if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 // The agent's steps (Claude Code's own list, PlanRules.kt), from two on, while one is open.
@@ -364,7 +379,8 @@ fun ChatScreen(
         Column(Modifier.padding(pad).fillMaxSize()) {
         fresh?.let { pv -> PreviewBanner(pv, open = { fresh = null; openPreview?.invoke(pv) }, dismiss = { fresh = null }) }
         LazyColumn(
-            Modifier.weight(1f).fillMaxWidth(),
+            // A wide window (the chat full width, a tablet): a readable line length in the middle (iOS `Readable.width`).
+            Modifier.weight(1f).fillMaxWidth().wrapContentWidth().widthIn(max = dev.taskdesk.mobile.Wide.READABLE.dp).fillMaxWidth(),
             state = list,
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

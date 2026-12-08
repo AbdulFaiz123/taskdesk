@@ -53,7 +53,11 @@ private fun SubHead(text: String) {
 @Composable
 private fun BotRow(b: BotStats, onClick: () -> Unit) {
     val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.fillMaxWidth().background(if (LocalOpenTask.current == b.id) p.bubble else androidx.compose.ui.graphics.Color.Transparent)
+            .clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         Box(Modifier.size(36.dp).background(p.surfaceStrong, CircleShape), contentAlignment = Alignment.Center) {
             Text(b.bot.face.ifBlank { b.bot.name.take(1).uppercase() }, style = MaterialTheme.typography.titleMedium)
         }

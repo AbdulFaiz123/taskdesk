@@ -43,6 +43,10 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.ui.graphics.vector.ImageVector
+import dev.taskdesk.mobile.ui.readablePage
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -73,6 +77,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private val store: Store by viewModels()
+    /** The shortcuts of a hardware keyboard, handled by the screen while it is shown (Wide.kt `Shortcuts`). */
+    private var onShortcut: ((Shortcuts.Key) -> Boolean)? = null
     /** Settings › Protected or Your computer, opened from Settings or a request's notification. */
     private val subpage = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     /** Android's "may Taskdesk read this one SMS?" screen (SMS User Consent). */
@@ -174,13 +180,80 @@ class MainActivity : ComponentActivity() {
                         dismissButton = { TextButton(onClick = { store.keptDraft = ns.draft; store.notStarted.value = null }) { Text("Later") } },
                     )
                 }
+                // A wide window (a tablet, an opened foldable, a phone turned): rail, list and chat side by side (Wide.kt).
+                val frame = dev.taskdesk.mobile.ui.isWideWindow() && pairing != null
+                val fullWidthDefault by Wide.fullWidth(this@MainActivity).collectAsState()
+                // "Chat full width": the list hidden beside an open task; kept across a fold, an unfold or a turn.
+                var listHidden by rememberSaveable { mutableStateOf(false) }
+                var openBefore by rememberSaveable { mutableStateOf(open) }
+                LaunchedEffect(open) {
+                    // A task opened from elsewhere (a notification, a to-do) shows beside the list.
+                    if (frame && open != null && open != openBefore && tab != Store.Tab.TASKS) store.setTab(Store.Tab.TASKS)
+                    listHidden = Wide.listHidden(listHidden, openBefore, open, fullWidthDefault)
+                    openBefore = open
+                }
+                var replyFocus by remember { mutableStateOf(0) }
+                // The tabs, for the bottom bar (narrow) or the rail (wide) and Ctrl+1…4.
+                // On a shared server only what waits for me (a teammate's tasks and Bots that ask others are not counted).
+                val needs = TeamRule.needsMe(tasks, Viewer.of(me)).size
+                // To-dos: the board (IssuesScreen) when this Taskdesk has it for the phone (GET /api/issues answers), else the plain list.
+                val todosTab = if (issues != null) Store.Tab.ISSUES else Store.Tab.TODOS
+                val navTabs = listOfNotNull(
+                    NavTab("Tasks", Icons.AutoMirrored.Filled.List, tab == Store.Tab.TASKS, needs) { store.setTab(Store.Tab.TASKS) },
+                    // The plain list counts its open to-dos (the iPhone's badge); the board has none.
+                    NavTab("To-dos", Icons.Filled.CheckCircle, tab == Store.Tab.TODOS || tab == Store.Tab.ISSUES,
+                        if (issues != null) 0 else TodoRules.entries(todos.todos, tasks, me?.person).size) { store.setTab(todosTab) },
+                    if (hasBrowser) NavTab("Browser", dev.taskdesk.mobile.ui.Glyphs.Globe, tab == Store.Tab.BROWSER) { store.setTab(Store.Tab.BROWSER) } else null,
+                    NavTab("Settings", Icons.Filled.Settings, tab == Store.Tab.SETTINGS, alert = brokenLogins > 0) { store.setTab(Store.Tab.SETTINGS) },
+                )
+                // A hardware keyboard (Wide.kt `Shortcuts`; the iPad's keys with Ctrl for ⌘).
+                val onKey by androidx.compose.runtime.rememberUpdatedState<(Shortcuts.Key) -> Boolean> { k ->
+                    if (pairing == null) false else when (k) {
+                        is Shortcuts.Key.Tab -> navTabs.getOrNull(k.index)?.let { t ->
+                            // On one page the chat covers the tabs: it closes first.
+                            if (!frame) { store.open(null); newTask = false }
+                            t.go(); true
+                        } ?: false
+                        Shortcuts.Key.NewTask -> { store.setTab(Store.Tab.TASKS); store.loadNewTask(); newTask = true; true }
+                        Shortcuts.Key.Refresh -> { store.refresh(); if (open != null && !newTask) replyFocus++; true }
+                        Shortcuts.Key.Back -> { onBackPressedDispatcher.onBackPressed(); true }
+                        Shortcuts.Key.ToggleList -> if (frame && (open != null || newTask)) { listHidden = !listHidden; true } else false
+                        Shortcuts.Key.Archive -> open?.takeIf { !newTask }?.let { id ->
+                            if (tasks.firstOrNull { it.id == id }?.status == "archived") store.unarchive(id) else store.archive(id); true
+                        } ?: false
+                    }
+                }
+                androidx.compose.runtime.DisposableEffect(Unit) {
+                    onShortcut = { k -> onKey(k) }
+                    onDispose { onShortcut = null }
+                }
+                val taskList: @Composable () -> Unit = {
+                    TaskListScreen(
+                        tasks, loaded, error, segment, store::setSegment, onOpen = { id -> newTask = false; store.open(id) },
+                        onNew = { store.loadNewTask(); newTask = true },
+                        workingChip = me?.workingChip == true, offline = offline, bots = bots,
+                        viewer = Viewer.of(me), who = who, onWho = store::setWho, people = people,
+                        hidden = hiddenRows, updating = updating, refreshing = refreshing,
+                        onRefresh = store::pullRefresh, onRowAction = store::listAction,
+                    )
+                }
                 val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }
                 val voiceOn = me?.voice != false
                 val names = providers.associate { it.id to it.name.ifBlank { it.id } }
                 // Every link of a message follows Settings › Behavior › Open links (LinkOpening), like the iPhone's root openURL.
                 val links = remember { object : androidx.compose.ui.platform.UriHandler { override fun openUri(uri: String) = LinkOpening.open(this@MainActivity, uri) } }
                 CompositionLocalProvider(LocalMedia provides media, androidx.compose.ui.platform.LocalUriHandler provides links) {
-                Box(Modifier.fillMaxSize()) {
+                dev.taskdesk.mobile.ui.WideFrame(
+                    on = frame,
+                    rail = {
+                        NavigationRail(containerColor = LocalPalette.current.bg) {
+                            navTabs.forEach { t -> NavigationRailItem(selected = t.selected, onClick = t.go, icon = { t.Icon() }, label = { Text(t.label) }) }
+                        }
+                    },
+                    // A preview beside the chat takes the list's place (the iPhone's browser beside the chat does the same).
+                    showList = tab == Store.Tab.TASKS && !(listHidden && (open != null || newTask)) && !(split != null && preview != null && open != null),
+                    list = { CompositionLocalProvider(dev.taskdesk.mobile.ui.LocalOpenTask provides open) { taskList() } },
+                ) {
                     when {
                         pairing == null -> {
                             val joining by store.joining.collectAsState()
@@ -232,7 +305,8 @@ class MainActivity : ComponentActivity() {
                             else if (sub == "connectors") dev.taskdesk.mobile.ui.ConnectorsScreen(Api(pairing!!), loginReturn, offline, onBroken = { store.brokenLogins.value = it }) { subpage.value = null }
                             else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault) { subpage.value = null }
                         }
-                        newTask -> {
+                        // On a wide window the new task and the chat take the right column, beside the list (Tasks only).
+                        newTask && (!frame || tab == Store.Tab.TASKS) -> {
                             val close = { newTask = false; store.shared.value = null }
                             BackHandler { close() }
                             NewTaskScreen(
@@ -244,7 +318,7 @@ class MainActivity : ComponentActivity() {
                                 onOpenTask = { tid -> close(); store.refresh(); store.open(tid) },
                             )
                         }
-                        open != null -> {
+                        open != null && (!frame || tab == Store.Tab.TASKS) -> {
                             val id = open!!
                             BackHandler { store.open(null) }
                             val chat: @Composable () -> Unit = {
@@ -292,6 +366,8 @@ class MainActivity : ComponentActivity() {
                                     models = models,
                                     providerNames = names,
                                     onBack = { store.open(null) },
+                                    wide = if (frame) dev.taskdesk.mobile.ui.WideToggle(listHidden) { listHidden = !listHidden } else null,
+                                    replyFocus = replyFocus,
                                     approvals = {
                                         val mine = store.vault.pending(vaultPage).filter { it.taskId == id }
                                         dev.taskdesk.mobile.ui.ApprovalsCard(mine, onShow = store.vault::show)
@@ -311,34 +387,17 @@ class MainActivity : ComponentActivity() {
                         else -> Scaffold(
                             containerColor = LocalPalette.current.bg,
                             bottomBar = {
-                                NavigationBar(containerColor = LocalPalette.current.bg) {
-                                    // On a shared server only what waits for me (a teammate's tasks and Bots that ask others are not counted).
-                                    val needs = TeamRule.needsMe(tasks, Viewer.of(me)).size
-                                    NavigationBarItem(selected = tab == Store.Tab.TASKS, onClick = { store.setTab(Store.Tab.TASKS) },
-                                        icon = { BadgedBox(badge = { if (needs > 0) Badge { Text("$needs") } }) { Icon(Icons.AutoMirrored.Filled.List, null) } }, label = { Text("Tasks") })
-                                    // To-dos: the board (IssuesScreen) when this Taskdesk has it for the phone (GET /api/issues answers), else the plain list.
-                                    val todosTab = if (issues != null) Store.Tab.ISSUES else Store.Tab.TODOS
-                                    // The plain list counts its open to-dos (the iPhone's badge); the board has none.
-                                    val todoCount = if (issues != null) 0 else TodoRules.entries(todos.todos, tasks, me?.person).size
-                                    NavigationBarItem(selected = tab == Store.Tab.TODOS || tab == Store.Tab.ISSUES, onClick = { store.setTab(todosTab) },
-                                        icon = { BadgedBox(badge = { if (todoCount > 0) Badge { Text("$todoCount") } }) { Icon(Icons.Filled.CheckCircle, null) } }, label = { Text("To-dos") })
-                                    if (hasBrowser) NavigationBarItem(selected = tab == Store.Tab.BROWSER, onClick = { store.setTab(Store.Tab.BROWSER) },
-                                        icon = { Icon(dev.taskdesk.mobile.ui.Glyphs.Globe, null) }, label = { Text("Browser") })
-                                    NavigationBarItem(selected = tab == Store.Tab.SETTINGS, onClick = { store.setTab(Store.Tab.SETTINGS) },
-                                        icon = { BadgedBox(badge = { if (brokenLogins > 0) Badge { Text("!") } }) { Icon(Icons.Filled.Settings, null) } }, label = { Text("Settings") })
+                                // A wide window has the rail instead (WideFrame).
+                                if (!frame) NavigationBar(containerColor = LocalPalette.current.bg) {
+                                    navTabs.forEach { t -> NavigationBarItem(selected = t.selected, onClick = t.go, icon = { t.Icon() }, label = { Text(t.label) }) }
                                 }
                             },
                         ) { pad ->
-                            Box(Modifier.padding(bottom = pad.calculateBottomPadding()).consumeWindowInsets(androidx.compose.foundation.layout.PaddingValues(bottom = pad.calculateBottomPadding()))) {
+                            Box(Modifier.padding(bottom = pad.calculateBottomPadding()).consumeWindowInsets(androidx.compose.foundation.layout.PaddingValues(bottom = pad.calculateBottomPadding()))
+                                .readablePage(frame && tab in setOf(Store.Tab.TODOS, Store.Tab.SETTINGS))) {
                                 when (if (tab == Store.Tab.TODOS && issues != null) Store.Tab.ISSUES else tab) {
-                                    Store.Tab.TASKS -> TaskListScreen(
-                                        tasks, loaded, error, segment, store::setSegment, onOpen = store::open,
-                                        onNew = { store.loadNewTask(); newTask = true },
-                                        workingChip = me?.workingChip == true, offline = offline, bots = bots,
-                                        viewer = Viewer.of(me), who = who, onWho = store::setWho, people = people,
-                                        hidden = hiddenRows, updating = updating, refreshing = refreshing,
-                                        onRefresh = store::pullRefresh, onRowAction = store::listAction,
-                                    )
+                                    // Wide: the list is in its column; the right one waits for a task.
+                                    Store.Tab.TASKS -> if (frame) dev.taskdesk.mobile.ui.NoTaskOpen() else taskList()
                                     Store.Tab.TODOS -> TodosScreen(
                                         TodoRules.entries(todos.todos, tasks, me?.person), todos.groups, offline, error,
                                         TodoActions(
@@ -430,6 +489,21 @@ class MainActivity : ComponentActivity() {
         openBrowser = openBrowser,
     )
 
+    /** Ctrl shortcuts reach the screen before any text field (Ctrl+Enter is the reply box's own, Composer.kt). */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            val k = Shortcuts.of(event.keyCode, event.isCtrlPressed, event.isShiftPressed, event.isAltPressed, event.isMetaPressed)
+            if (k != null && onShortcut?.invoke(k) == true) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** Android's keyboard shortcuts list (Meta+/), like holding ⌘ on the iPad. */
+    override fun onProvideKeyboardShortcuts(data: MutableList<android.view.KeyboardShortcutGroup>, menu: android.view.Menu?, deviceId: Int) {
+        super.onProvideKeyboardShortcuts(data, menu, deviceId)
+        data.add(android.view.KeyboardShortcutGroup("Taskdesk", Shortcuts.listed.map { (label, key, mods) -> android.view.KeyboardShortcutInfo(label, key, mods) }))
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
@@ -508,6 +582,11 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
     }
+}
+
+/** A tab of the bottom bar (narrow) or the rail (wide); `badge`: the count of tasks that need me. */
+private class NavTab(val label: String, val icon: ImageVector, val selected: Boolean, val badge: Int = 0, val alert: Boolean = false, val go: () -> Unit) {
+    @Composable fun Icon() = BadgedBox(badge = { if (alert) Badge { Text("!") } else if (badge > 0) Badge { Text("$badge") } }) { Icon(icon, null) }
 }
 
 /** What just happened, for 6 s, with Undo (where the action has one) and Next task (the oldest in Needs you). */

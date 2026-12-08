@@ -126,6 +126,7 @@ fun SettingsScreen(
     var unpairing by remember { mutableStateOf(false) }
     val demo = pairing?.isDemo ?: server.contains(dev.taskdesk.mobile.Demo.HOST)
     val linksInApp by LinkOpening.inApp.collectAsState()
+    val chatFullWidth by dev.taskdesk.mobile.Wide.fullWidth(androidx.compose.ui.platform.LocalContext.current).collectAsState()
     val pushOn by Push.enabled.collectAsState()
     val pushOff by Push.off.collectAsState()
     val liveLang by LiveText.language.collectAsState()
@@ -141,7 +142,7 @@ fun SettingsScreen(
 
             group(footer = "How Taskdesk acts for you: cards, the list, questions, links.") {
                 item {
-                    SettingsRow("Behavior", value = SettingsRules.behaviorSummary(autoNext, me?.workingChip == true, me?.voice == false, linksInApp), onClick = { SettingsNav.page = "behavior" })
+                    SettingsRow("Behavior", value = SettingsRules.behaviorSummary(autoNext, me?.workingChip == true, me?.voice == false, linksInApp, chatFullWidth), onClick = { SettingsNav.page = "behavior" })
                 }
             }
 

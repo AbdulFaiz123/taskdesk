@@ -1,5 +1,8 @@
 package dev.taskdesk.mobile.ui
 
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -220,7 +223,14 @@ fun ReplyBox(
                     onText = onText,
                     placeholder = placeholder,
                     onPasted = { if (canSend) onFiles(files + it) },
-                    modifier = Modifier.weight(1f).then(if (focus != null) Modifier.focusRequester(focus) else Modifier),
+                    modifier = Modifier.weight(1f).then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+                        // Ctrl+Enter on a hardware keyboard sends (Enter alone adds a line), like ⌘↩ on the iPad.
+                        .onPreviewKeyEvent { e ->
+                            val send = e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                                dev.taskdesk.mobile.Shortcuts.sends(e.nativeKeyEvent.keyCode, e.isCtrlPressed)
+                            if (send && canSend && (text.isNotBlank() || files.isNotEmpty())) onSend()
+                            send
+                        },
                 )
                 if (voice && text.isBlank() && files.isEmpty()) MicButton(canSend, false, rec::start)
                 else IconButton(enabled = canSend && (text.isNotBlank() || files.isNotEmpty()), onClick = onSend) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
