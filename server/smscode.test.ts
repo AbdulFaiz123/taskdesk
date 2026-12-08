@@ -48,7 +48,9 @@ test('asks, waits, and types the approved code once', async () => {
   assert.ok(!out.text.includes(CODE), 'the agent never sees the code');
   assert.equal(fills.length, 1);
   assert.equal(fills[0].otp, CODE);
-  assert.equal(fills[0].tabHost, 'login.tk.de');
+  // The site's own frames may hold the field (a code box in a dialog's iframe on another subdomain).
+  assert.deepEqual(fills[0].hosts, ['tk.de']);
+  assert.equal(fills[0].tabHost, undefined);
   assert.equal(sms.smsView('alice')[0].state, 'used');
   // Used up: a second call asks again.
   const again = await flow.smsCode(ctx, { reason: 'Sign in to TK' }, deps());
@@ -157,4 +159,30 @@ test('at most a few requests per task in 10 minutes, and at most MAX_OPEN_PER_TA
   assert.equal(sms.getSms(ids[0])?.state, 'expired');
   assert.equal(sms.getSms(ids[0])?.endedBy, 'replaced');
   assert.equal(ids.filter((id) => sms.getSms(id)?.state === 'pending').length, sms.MAX_OPEN_PER_TASK);
+});
+
+test('a fill that typed nothing keeps the code for the next call', async () => {
+  const out = await flow.smsCode(ctx, { reason: 'Sign in to TK' }, deps());
+  sms.approveSms('alice', out.waiting!, { code: CODE });
+  const none = { ...deps(), fill: async (_p: string, _t: string, req: FillRequest) => {
+    fills.push(req);
+    return { ok: false, host: 'login.tk.de', filled: [], fields: { username: false, password: false, otp: false }, submitted: false, error: 'nofields' as const };
+  } };
+  const miss = await flow.smsCode(ctx, {}, none);
+  assert.ok(miss.isError);
+  assert.match(miss.text, /still waits/);
+  assert.equal(sms.smsView('alice')[0].state, 'approved');
+  const hit = await flow.smsCode(ctx, {}, deps());
+  assert.ok(!hit.isError, hit.text);
+  assert.equal(fills.at(-1)!.otp, CODE);
+  assert.equal(sms.smsView('alice')[0].state, 'used');
+});
+
+test('a returned code still ends at its time limit', () => {
+  const t0 = Date.now();
+  const { req } = sms.requestSms({ person: 'alice', taskId: 't1', taskTitle: 'x', reason: 'Sign in', site: 'tk.de', host: 'login.tk.de' }, t0);
+  sms.approveSms('alice', req.id, { code: CODE }, t0);
+  assert.equal(sms.takeCode(req.id), CODE);
+  assert.equal(sms.returnCode(req.id, CODE, t0 + sms.CODE_MS + 1), false);
+  assert.equal(sms.smsView('alice')[0].state, 'used');
 });

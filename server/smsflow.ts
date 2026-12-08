@@ -3,7 +3,7 @@
 import type { FillRequest, FillResult } from './loginfill.ts';
 import type { TaskTab } from './browser.ts';
 import { hostMatch, siteOf } from './sitelogins.ts';
-import { type SmsRequest, approvedSms, requestSms, takeCode, waitForSms } from './smscode.ts';
+import { type SmsRequest, approvedSms, requestSms, returnCode, takeCode, waitForSms } from './smscode.ts';
 
 export type SmsDeps = {
   tab: (person: string | null, taskId: string, hint?: string) => Promise<TaskTab | null>;
@@ -45,13 +45,19 @@ async function doFill(ctx: SmsCtx, r: SmsRequest, tab: TaskTab, submit: boolean,
   if (!code) return { text: 'The approved code ran out or was used already. Ask for a new one (call sms_code again).', isError: true };
   let res: FillResult;
   try {
-    res = await deps.fill(tab.profile, tab.targetId, { hosts: [host], tabHost: host, otp: code, submit });
+    // The site's own frames count too: a code box in a dialog's iframe on another subdomain of the same site
+    // (Google's verification in a payments.google.com frame on chrome.google.com). Other sites' frames fill nothing.
+    res = await deps.fill(tab.profile, tab.targetId, { hosts: [r.site], otp: code, submit });
   } catch (e) {
     return { text: `The fill failed: ${(e as Error).message}. The code is used up; ask for a new one if the site sends another.`, isError: true };
   }
   if (!res.ok) {
-    if (res.error === 'host') return { text: `The page moved to ${res.host} meanwhile. Nothing was filled; the code is used up.`, isError: true };
-    return { text: `No code field found on ${host} (${tab.title}). The code is used up: open the code form, let the site send a new SMS and call sms_code again.`, isError: true };
+    // Nothing was typed anywhere: the code is not spent; it waits for the next call (keep the code page open).
+    const kept = res.filled.length === 0 && returnCode(r.id, code);
+    if (res.error === 'host') return { text: `The page moved to ${res.host} meanwhile. Nothing was filled; ${kept ? 'the code still waits a few minutes: go back to the code page and call sms_code again' : 'the code is used up'}.`, isError: true };
+    return { text: kept
+      ? `No code field found on ${host} (${tab.title}) or in its frames. Nothing was typed and the code still waits a few minutes: show the code field (open the code form, wait for it to load) and call sms_code again. Do not ask for a new SMS.`
+      : `No code field found on ${host} (${tab.title}). The code is used up: open the code form, let the site send a new SMS and call sms_code again.`, isError: true };
   }
   deps.onFill?.(ctx.taskId, `Typed the SMS code${r.sender ? ` from ${r.sender}` : ''} on ${host}${res.submitted ? ' and sent the form' : ''}`);
   return { text: `Typed the SMS code into the code field on ${host}${res.submitted ? ' and sent the form' : ''}. Check the page now.` };

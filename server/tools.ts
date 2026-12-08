@@ -1374,7 +1374,7 @@ function smsTools(taskId: string, n: string): ToolDef[] {
   return [
     def(
       'sms_code',
-      `Get a confirmation code that ${n} receives by SMS on the phone (an smsTAN, a bank TAN, a sign-in code) and type it into the code field of your server-browser tab; you never see the code. First make the site send the SMS (and keep the code page open), then call this. ${n} approves on the phone with fingerprint or face (sender and purpose shown); the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval, one fill; the code runs out after 5 minutes. For codes from an authenticator app use login_otp instead.`,
+      `Get a confirmation code that ${n} receives by SMS on the phone (an smsTAN, a bank TAN, a sign-in code) and type it into the code field of your server-browser tab (also inside a frame of the same site); you never see the code. First make the site send the SMS (and keep the code page open), then call this. ${n} approves on the phone with fingerprint or face (sender and purpose shown); the call waits up to 90 s; still open, end your turn with one short line, Taskdesk messages you when ${n} decides. One approval, one fill; the code runs out after 5 minutes. For codes from an authenticator app use login_otp instead.`,
       {
         reason: z.string().describe(`One short sentence for ${n}: what the code is for, e.g. "Sign in to TK to download the tax certificate"`),
         from: z.string().optional().describe('Who sends the SMS, as the site names itself (e.g. "TK"), shown on the approval'),

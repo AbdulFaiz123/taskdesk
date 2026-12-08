@@ -208,6 +208,18 @@ export function takeCode(id: string): string | null {
   return c;
 }
 
+/** The fill typed nothing (no code field in any frame): the code is not spent, so it waits again for the rest of its
+ *  time (CODE_MS from the approval). Only for a fill that put the code nowhere. */
+export function returnCode(id: string, code: string, now = Date.now()): boolean {
+  const r = all().get(id);
+  if (!r || r.state !== 'used' || now - (r.decidedAt ?? r.createdAt) > CODE_MS) return false;
+  r.state = 'approved';
+  codes.set(r.id, code);
+  save();
+  tell(r, 'decided');
+  return true;
+}
+
 /** Waits until the request is decided (or ms passed). */
 export function waitForSms(id: string, ms: number): Promise<SmsRequest | undefined> {
   const r = all().get(id);
