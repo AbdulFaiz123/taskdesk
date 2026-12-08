@@ -1,0 +1,78 @@
+package dev.taskdesk.mobile
+
+import dev.taskdesk.mobile.api.TaskItem
+
+/**
+ * A task row's status line under the title: which colour (`Kind`) and which word (`Word`). The rule of
+ * web/rowstatus.ts, written again here; every case of web/rowstatus.cases.json runs in RowStatusTest (and on the web
+ * and the iPhone). Change them together.
+ */
+object RowStatus {
+    enum class Kind { WORK, NEED, BAD, LIMIT, DONE, LATER, FLOW, IDLE }
+    enum class Word(val key: String) {
+        ROOM("room"), NOW("now"), PASSKEY("passkey"), BACK("back"), LATER("later"), NEXT_RUN("nextRun"), WORKFLOW("workflow"),
+        LOGIN_EXPIRED("loginExpired"), LIMIT("limit"), ERROR("error"), DONE("done"), YOUR_TURN("yourTurn"), NONE(""),
+    }
+
+    /** What the rule reads of a task, plus its list and `needsYou`. */
+    data class Input(
+        val busy: Boolean, val status: String, val pending: String?, val approval: Boolean = false, val placeWait: Boolean = false,
+        val limitLogin: Boolean = false, val remindAt: Boolean = false, val view: View, val needsYou: Boolean, val hasRun: Boolean = false,
+    )
+
+    fun kind(t: Input): Kind = when {
+        t.busy -> Kind.WORK
+        t.view == View.REMINDERS -> Kind.LATER
+        t.view == View.WORKFLOWS && !t.needsYou -> Kind.FLOW
+        t.status == "input" && t.pending == "error" -> Kind.BAD
+        t.status == "input" && t.pending == "limit" -> Kind.LIMIT
+        t.status == "input" && t.pending == "done" -> Kind.DONE
+        t.needsYou -> Kind.NEED
+        else -> Kind.IDLE
+    }
+
+    fun word(t: Input): Word {
+        if (t.placeWait) return Word.ROOM
+        val k = kind(t)
+        if (k == Kind.WORK) return Word.NOW
+        if (t.approval) return Word.PASSKEY
+        return when (k) {
+            Kind.LATER -> if (t.remindAt) Word.BACK else Word.LATER
+            Kind.FLOW -> if (t.hasRun) Word.NEXT_RUN else Word.WORKFLOW
+            Kind.LIMIT -> if (t.limitLogin) Word.LOGIN_EXPIRED else Word.LIMIT
+            Kind.BAD -> Word.ERROR
+            Kind.DONE -> Word.DONE
+            Kind.NEED -> Word.YOUR_TURN
+            else -> Word.NONE
+        }
+    }
+
+    /** The next run of a task's workflow, if it knows one. */
+    fun nextRun(t: TaskItem): Double? = t.workflow?.jobs?.filter { it.paused == null }?.mapNotNull { it.nextRunAt }?.minOrNull()
+
+    fun input(t: TaskItem, v: View) = Input(
+        busy = t.busy, status = t.status, pending = t.pending, approval = t.approval != null, placeWait = t.placeWait != null,
+        limitLogin = t.limitLogin == true, remindAt = t.remindAt != null, view = v, needsYou = ViewRule.needsYou(t),
+        hasRun = nextRun(t) != null,
+    )
+
+    /** A Bot's row always carries the Bot's name. */
+    fun title(t: TaskItem): String = t.bot?.name?.trim()?.takeIf { it.isNotEmpty() } ?: t.title.ifBlank { "New task" }
+
+    /** The status line's text. */
+    fun text(t: TaskItem, v: View): String = when (word(input(t, v))) {
+        Word.ROOM -> "Waiting for room"
+        Word.NOW -> t.now?.text?.takeIf { it.isNotBlank() } ?: "Working"
+        Word.PASSKEY -> "Passkey"
+        Word.BACK -> t.remindAt?.let { "Back " + RemindTimes.text(it.toLong()) } ?: "Later"
+        Word.LATER -> "Later"
+        Word.NEXT_RUN -> nextRun(t)?.let { "Next run " + RemindTimes.text(it.toLong()) } ?: "Workflow"
+        Word.WORKFLOW -> "Workflow"
+        Word.LOGIN_EXPIRED -> "Login expired"
+        Word.LIMIT -> "Limit"
+        Word.ERROR -> "Error"
+        Word.DONE -> "Done"
+        Word.YOUR_TURN -> "Your turn"
+        Word.NONE -> ""
+    }
+}

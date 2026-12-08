@@ -866,69 +866,52 @@ struct TaskRow: View {
     /// A teammate's task on a shared server: whose it is.
     var owner: PersonItem?
 
-    private var live: Bool { task.busy || task.status == "working" }
-    private var shown: (title: String, key: String?) { IssueKey.split(task.title) }
-
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            StatusMark(kind: kind)
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    if task.isPriority {
-                        Image(systemName: "bolt.fill").font(.footnote.weight(.bold)).foregroundStyle(Palette.priority)
-                            .padding(.trailing, -4).accessibilityHidden(true)
-                    }
-                    Text(shown.title).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(2)
-                    Spacer(minLength: 4)
-                    if task.priority?.until != nil { PriorityLeft(task: task) }
-                    Text(timeText).font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint).lineLimit(1).fixedSize()
+        let kind = RowStatus.kind(task.rowInput)
+        let text = task.rowText
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if task.isPriority {
+                    Image(systemName: "bolt.fill").font(.footnote.weight(.bold)).foregroundStyle(Palette.priority)
+                        .padding(.trailing, -4).accessibilityHidden(true)
                 }
+                Text(task.rowTitle).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(2)
+                Spacer(minLength: 4)
+                if task.priority?.until != nil { PriorityLeft(task: task) }
+            }
+            // One short status in its colour (web/rowstatus.ts): Your turn, Error, Limit, Done, or what it does now.
+            if !text.isEmpty || owner != nil {
                 HStack(spacing: 6) {
                     if let owner { OwnerBadge(person: owner, showName: false) }
-                    Text(line).font(.subheadline).foregroundStyle(lineIsNow ? Palette.live : Palette.inkMuted).lineLimit(1)
+                    if !text.isEmpty {
+                        RowDot(color: RowStatus.color(kind), pulse: kind == .work)
+                        Text(text).font(.footnote.weight(kind == .work ? .regular : .medium))
+                            .foregroundStyle(kind == .work ? Palette.inkFaint : RowStatus.color(kind)).lineLimit(1)
+                    }
                 }
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(task.isPriority ? "Priority, " : "")\(shown.title), \(kind.label), \(line)")
+        .accessibilityLabel("\(task.isPriority ? "Priority, " : "")\(task.rowTitle), \(text)")
     }
+}
 
-    /// What the mark says: the one status that matters most for this row.
-    private var kind: StatusMark.Kind {
-        if task.approval != nil { return .passkey }
-        if task.asking == true || (task.status == "input" && task.pending == "ask") { return .question }
-        if task.status == "input" && (task.pending == "error" || task.pending == "limit" || task.pending == "stopped") { return .problem(task.pendingLabel ?? "Error") }
-        if live { return .working }
-        if task.isReminded { return .later }
-        if task.isWorkflow { return task.needsYou ? .question : .workflow }
-        if task.status == "archived" { return .archived }
-        if task.status == "input" && task.pending == "done" { return .done }
-        if task.status == "input" && task.pending == "reply" { return .reply }
-        return .idle
-    }
+/// The small dot before a row's status; it pulses while the agent works.
+struct RowDot: View {
+    let color: Color
+    var pulse = false
+    @State private var dim = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private var lineIsNow: Bool { live && task.now != nil && task.placeWait == nil }
-
-    /// The second line: what the agent does now, else the open question or the summary, else the status in words.
-    private var line: String {
-        // Waiting for room (server/placement.ts), as the web's row; Start now is in the chat's header.
-        if task.placeWait != nil { return "Waiting for room" }
-        if live, let now = task.now { return now.stepText.map { "\(now.text) · \($0)" } ?? now.text }
-        if task.isReminded, let r = task.remindAt { return "Back \(RemindTime.text(r))" }
-        if let p = task.preview, !p.isEmpty { return p }
-        if task.isWorkflow, task.view == .workflows { return "Waits for its next run" }
-        return kind.label
-    }
-
-    /// Short and fixed-width: now, 5m, 3h, 2d, then the date.
-    private var timeText: String {
-        let at = task.status == "archived" ? Date(timeIntervalSince1970: task.archivedTime / 1000) : task.updated
-        let s = max(0, Date().timeIntervalSince(at))
-        if s < 60 { return "now" }
-        if s < 3600 { return "\(Int(s / 60))m" }
-        if s < 86400 { return "\(Int(s / 3600))h" }
-        if s < 7 * 86400 { return "\(Int(s / 86400))d" }
-        return at.formatted(.dateTime.day().month(.abbreviated))
+    var body: some View {
+        Circle().fill(color).frame(width: 7, height: 7)
+            .opacity(pulse && dim ? 0.35 : 1)
+            .scaleEffect(pulse && dim ? 0.8 : 1)
+            .onAppear {
+                guard pulse, !reduceMotion else { return }
+                withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { dim = true }
+            }
+            .accessibilityHidden(true)
     }
 }
 
@@ -995,52 +978,6 @@ struct PriorityLeft: View {
                     .accessibilityLabel("Priority for \(left)")
             }
         }
-    }
-}
-
-/// The round status mark at the start of a task row.
-struct StatusMark: View {
-    enum Kind {
-        case question, passkey, problem(String), working, done, reply, later, workflow, archived, idle
-        var label: String {
-            switch self {
-            case .question: return "Needs you"
-            case .passkey: return "Waits for your passkey"
-            case .problem(let p): return p
-            case .working: return "Working"
-            case .done: return "Done"
-            case .reply: return "Answered"
-            case .later: return "Later"
-            case .workflow: return "Workflow"
-            case .archived: return "Archived"
-            case .idle: return "Idle"
-            }
-        }
-    }
-    let kind: Kind
-
-    var body: some View {
-        let (icon, fg, bg): (String, Color, Color) = {
-            switch kind {
-            case .question: return ("questionmark", Palette.onInk, Palette.ink)
-            case .passkey: return ("key.fill", Palette.onInk, Palette.ink)
-            case .problem: return ("exclamationmark", Palette.danger, Palette.dangerSoft)
-            case .working: return ("bolt.fill", Palette.live, Palette.live.opacity(0.14))
-            case .done: return ("checkmark", Palette.inkMuted, Palette.surfaceStrong)
-            case .reply: return ("text.bubble", Palette.inkMuted, Palette.surfaceStrong)
-            case .later: return ("clock", Palette.inkMuted, Palette.surfaceStrong)
-            case .workflow: return ("arrow.triangle.2.circlepath", Palette.inkMuted, Palette.surfaceStrong)
-            case .archived: return ("archivebox", Palette.inkMuted, Palette.surfaceStrong)
-            case .idle: return ("circle", Palette.inkFaint, Palette.surfaceStrong)
-            }
-        }()
-        Image(systemName: icon)
-            .font(.system(size: 12, weight: .bold))
-            .foregroundStyle(fg)
-            .frame(width: 26, height: 26)
-            .background(bg, in: Circle())
-            .padding(.top, 1)
-            .accessibilityHidden(true)
     }
 }
 

@@ -1,0 +1,260 @@
+{
+ "about": "Task row status (web/rowstatus.ts): web/rowstatus.test.ts, ios RowStatusTests, android RowStatusTest",
+ "cases": [
+  {
+   "name": "a question waits",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "ask"
+   },
+   "view": "input",
+   "needsYou": true,
+   "hasRun": false,
+   "kind": "need",
+   "word": "yourTurn"
+  },
+  {
+   "name": "finished",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "done"
+   },
+   "view": "input",
+   "needsYou": true,
+   "hasRun": false,
+   "kind": "done",
+   "word": "done"
+  },
+  {
+   "name": "an error",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "error"
+   },
+   "view": "input",
+   "needsYou": true,
+   "hasRun": false,
+   "kind": "bad",
+   "word": "error"
+  },
+  {
+   "name": "a usage limit",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "limit"
+   },
+   "view": "input",
+   "needsYou": true,
+   "hasRun": false,
+   "kind": "limit",
+   "word": "limit"
+  },
+  {
+   "name": "the login expired",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "limit",
+    "limitLogin": true
+   },
+   "view": "input",
+   "needsYou": true,
+   "hasRun": false,
+   "kind": "limit",
+   "word": "loginExpired"
+  },
+  {
+   "name": "working",
+   "task": {
+    "busy": true,
+    "status": "working"
+   },
+   "view": "working",
+   "needsYou": false,
+   "hasRun": false,
+   "kind": "work",
+   "word": "now"
+  },
+  {
+   "name": "working while a card is open",
+   "task": {
+    "busy": true,
+    "status": "input",
+    "pending": "ask"
+   },
+   "view": "input",
+   "needsYou": true,
+   "hasRun": false,
+   "kind": "work",
+   "word": "now"
+  },
+  {
+   "name": "a passkey approval",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "ask",
+    "approval": "Production release"
+   },
+   "view": "input",
+   "needsYou": true,
+   "hasRun": false,
+   "kind": "need",
+   "word": "passkey"
+  },
+  {
+   "name": "waiting for room",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "placeWait": {
+     "since": 1,
+     "reason": "busy"
+    }
+   },
+   "view": "input",
+   "needsYou": false,
+   "hasRun": false,
+   "kind": "idle",
+   "word": "room"
+  },
+  {
+   "name": "waiting for room beats working",
+   "task": {
+    "busy": true,
+    "status": "working",
+    "placeWait": {
+     "since": 1,
+     "reason": "busy"
+    }
+   },
+   "view": "working",
+   "needsYou": false,
+   "hasRun": false,
+   "kind": "work",
+   "word": "room"
+  },
+  {
+   "name": "in Later with a time",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "done",
+    "remindAt": 1800000000000
+   },
+   "view": "reminders",
+   "needsYou": false,
+   "hasRun": false,
+   "kind": "later",
+   "word": "back"
+  },
+  {
+   "name": "in Later without a time",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "done"
+   },
+   "view": "reminders",
+   "needsYou": false,
+   "hasRun": false,
+   "kind": "later",
+   "word": "later"
+  },
+  {
+   "name": "a workflow between runs",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "reply"
+   },
+   "view": "workflows",
+   "needsYou": false,
+   "hasRun": true,
+   "kind": "flow",
+   "word": "nextRun"
+  },
+  {
+   "name": "a workflow without a next run",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "reply"
+   },
+   "view": "workflows",
+   "needsYou": false,
+   "hasRun": false,
+   "kind": "flow",
+   "word": "workflow"
+  },
+  {
+   "name": "a workflow that needs the person",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "ask"
+   },
+   "view": "workflows",
+   "needsYou": true,
+   "hasRun": false,
+   "kind": "need",
+   "word": "yourTurn"
+  },
+  {
+   "name": "a workflow run that failed",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "error"
+   },
+   "view": "workflows",
+   "needsYou": true,
+   "hasRun": false,
+   "kind": "bad",
+   "word": "error"
+  },
+  {
+   "name": "idle after a reply",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "reply"
+   },
+   "view": "input",
+   "needsYou": false,
+   "hasRun": false,
+   "kind": "idle",
+   "word": ""
+  },
+  {
+   "name": "stopped",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "stopped"
+   },
+   "view": "input",
+   "needsYou": true,
+   "hasRun": false,
+   "kind": "need",
+   "word": "yourTurn"
+  },
+  {
+   "name": "archived",
+   "task": {
+    "busy": false,
+    "status": "archived",
+    "pending": "done"
+   },
+   "view": "archived",
+   "needsYou": false,
+   "hasRun": false,
+   "kind": "idle",
+   "word": ""
+  }
+ ]
+}

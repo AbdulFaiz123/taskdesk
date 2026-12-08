@@ -34,6 +34,7 @@ import { NEW_TASK_FOCUS, NewSession, newTaskId, type NewTask } from "./NewSessio
 import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
 import { I } from "./icons.tsx";
+import { ROW_WORD_TEXT, rowKind, rowWord } from "./rowstatus.ts";
 import { ago, folderName } from "./md.tsx";
 import { splitIssueKey } from "./issuekey.ts";
 import { Panel } from "./Panel.tsx";
@@ -195,29 +196,13 @@ const nextRun = (t: Task) =>
     ? Math.min(...t.workflow.jobs.map((j) => j.nextRunAt))
     : null;
 /** One word for a row's state (the sidebar's status dot, chip or edge bar). */
-// A sidebar row: the title, and under it one short status in its colour (docs: the sidebar shows state, not details).
-type RowKind = "work" | "need" | "bad" | "limit" | "done" | "later" | "flow" | "idle";
-function rowKind(t: Task, v: View): RowKind {
-  if (t.busy) return "work";
-  if (v === "reminders") return "later";
-  if (v === "workflows" && !needsYou(t)) return "flow";
-  if (t.status === "input" && t.pending === "error") return "bad";
-  if (t.status === "input" && t.pending === "limit") return "limit";
-  if (t.status === "input" && t.pending === "done") return "done";
-  if (needsYou(t)) return "need";
-  return "idle";
-}
-/** The row's status line: a working task says what it does now, else one word (or when it comes back / runs next). */
+/** A sidebar row's status line under the title (the rule is web/rowstatus.ts, shared with the phone apps). */
 function rowStatus(t: Task, v: View, run: number | null | undefined): string {
-  if (t.placeWait) return tr("Waiting for room");
-  const kind = rowKind(t, v);
-  if (kind === "work") return nowLine(t)?.text ?? tr("Working");
-  if (t.approval) return tr("Passkey");
-  if (kind === "later") return t.remindAt ? tr("Back {when}", { when: whenText(t.remindAt) }) : tr("Later");
-  if (kind === "flow") return run ? tr("Next run {when}", { when: whenText(run) }) : tr("Workflow");
-  if (kind === "limit") return t.limitLogin ? tr("Login expired") : tr("Limit");
-  const word = { bad: "Error", done: "Done", need: "Your turn", idle: "" }[kind];
-  return word ? tr(word) : "";
+  const word = rowWord(t, v, needsYou(t), !!run);
+  if (word === "now") return nowLine(t)?.text ?? tr("Working");
+  if (word === "back") return tr("Back {when}", { when: whenText(t.remindAt!) });
+  if (word === "nextRun") return tr("Next run {when}", { when: whenText(run!) });
+  return word ? tr(ROW_WORD_TEXT[word]) : "";
 }
 const isTyping = () => {
   const el = document.activeElement as HTMLElement | null;
@@ -4901,7 +4886,7 @@ export function App() {
                       : undefined
                   }
                   className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === selected && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab && !isPinned(t) ? "moved" : ""}`}
-                  data-k={rowKind(t, v)}
+                  data-k={rowKind(t, v, needsYou(t))}
                   onClick={() => {
                     setCreating(false);
                     setBotsBoard(false);

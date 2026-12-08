@@ -430,6 +430,7 @@ struct MeCaps: Codable, Equatable {
 /// One Bot with its stats (`GET /api/bots`, server bots.ts `BotStats`): a task with a job, a level and wake-ups.
 /// What the list needs of a Bot task's `bot`: team, manager and who it asks (the rest is in BotStats).
 struct BotRef: Codable, Equatable {
+    var name: String?
     var team: [String]?
     var manager: String?
     var notify: String?

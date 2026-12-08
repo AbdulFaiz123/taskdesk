@@ -1,0 +1,52 @@
+// A task row's status line in the lists (web sidebar, iPhone, Android): the title, and under it one short status in
+// its colour. Which colour (`kind`) and which word (`word`) is this one rule; each client turns the word into its own
+// text ("Back 3 pm", "Next run 9:00", the Now line). Every case of rowstatus.cases.json runs here, in the iPhone's
+// RowStatusTests and Android's RowStatusTest: change them together.
+
+/** The colour: green while working, blue for the person's turn, red for an error, orange for a limit, grey else. */
+export type RowKind = 'work' | 'need' | 'bad' | 'limit' | 'done' | 'later' | 'flow' | 'idle';
+
+/** The status word: `now` is the working task's Now line (or "Working" without one), `back`/`nextRun` carry a time. */
+export type RowWord =
+  | 'room' | 'now' | 'passkey' | 'back' | 'later' | 'nextRun' | 'workflow'
+  | 'loginExpired' | 'limit' | 'error' | 'done' | 'yourTurn' | '';
+
+/** What the rule reads of a task, plus its list (web/view.ts `viewOf`) and `needsYou`. */
+export type RowTask = {
+  busy: boolean;
+  status: string;
+  pending?: string | null;
+  approval?: string | null;
+  placeWait?: unknown;
+  limitLogin?: boolean | null;
+  remindAt?: number | null;
+};
+
+export function rowKind(t: RowTask, view: string, needsYou: boolean): RowKind {
+  if (t.busy) return 'work';
+  if (view === 'reminders') return 'later';
+  if (view === 'workflows' && !needsYou) return 'flow';
+  if (t.status === 'input' && t.pending === 'error') return 'bad';
+  if (t.status === 'input' && t.pending === 'limit') return 'limit';
+  if (t.status === 'input' && t.pending === 'done') return 'done';
+  if (needsYou) return 'need';
+  return 'idle';
+}
+
+/** The word under the title; `hasRun`: the workflow knows its next run. */
+export function rowWord(t: RowTask, view: string, needsYou: boolean, hasRun = false): RowWord {
+  if (t.placeWait) return 'room';
+  const kind = rowKind(t, view, needsYou);
+  if (kind === 'work') return 'now';
+  if (t.approval) return 'passkey';
+  if (kind === 'later') return t.remindAt ? 'back' : 'later';
+  if (kind === 'flow') return hasRun ? 'nextRun' : 'workflow';
+  if (kind === 'limit') return t.limitLogin ? 'loginExpired' : 'limit';
+  return ({ bad: 'error', done: 'done', need: 'yourTurn', idle: '' } as const)[kind];
+}
+
+/** The plain English text of a word without a time ("Your turn", "Error", …); `now`, `back`, `nextRun` need theirs. */
+export const ROW_WORD_TEXT: Record<RowWord, string> = {
+  room: 'Waiting for room', now: 'Working', passkey: 'Passkey', back: 'Later', later: 'Later', nextRun: 'Workflow',
+  workflow: 'Workflow', loginExpired: 'Login expired', limit: 'Limit', error: 'Error', done: 'Done', yourTurn: 'Your turn', '': '',
+};

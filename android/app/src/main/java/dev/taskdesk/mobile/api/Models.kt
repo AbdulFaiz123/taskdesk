@@ -48,6 +48,8 @@ data class TaskItem(
     val placeWait: PlaceWait? = null,
     /** Where it runs (a GET /api/places id; null: this machine, "mac"). The chat menu's "Runs on" ticks it. */
     val place: String? = null,
+    /** The label of an open approval card (a passkey OK): the row says "Passkey". */
+    val approval: String? = null,
     /** Pending "limit" because Claude rejected the login (else a usage limit): the chat's row says "Sign in again". */
     val limitLogin: Boolean? = null,
 ) : ViewTask, PeopleTask {

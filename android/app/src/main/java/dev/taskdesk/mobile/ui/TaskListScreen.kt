@@ -20,6 +20,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -67,7 +73,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.taskdesk.mobile.Priority
-import dev.taskdesk.mobile.RemindTimes
+import dev.taskdesk.mobile.RowStatus
 import dev.taskdesk.mobile.Segment
 import dev.taskdesk.mobile.TeamRule
 import dev.taskdesk.mobile.View
@@ -321,60 +327,60 @@ private fun TaskRowSkeleton(index: Int) {
 @Composable
 private fun TaskRow(t: TaskItem, v: View, owner: dev.taskdesk.mobile.api.PersonItem? = null, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
     val p = LocalPalette.current
-    Row(
-        // The task open beside the list on a wide screen is shaded (WideFrame.kt).
+    val kind = RowStatus.kind(RowStatus.input(t, v))
+    val text = RowStatus.text(t, v)
+    // The status's colour (web/rowstatus.ts): green working, blue your turn, red error, amber limit, grey else.
+    val tint = when (kind) {
+        RowStatus.Kind.WORK -> p.live
+        RowStatus.Kind.NEED -> Color(0xFF2F7CF6)
+        RowStatus.Kind.BAD -> p.danger
+        RowStatus.Kind.LIMIT -> p.amber
+        else -> p.inkFaint
+    }
+    // The task open beside the list on a wide screen is shaded (WideFrame.kt).
+    Column(
         Modifier.fillMaxWidth().background(if (LocalOpenTask.current == t.id) p.bubble else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Actions" else null)
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.Top,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        // A dot: green while the agent works, ink when it needs you.
-        Box(
-            Modifier.padding(top = 7.dp).size(8.dp).background(
-                when (v) { View.WORKING -> p.live; View.INPUT -> p.ink; else -> p.surfaceStrong }, CircleShape,
-            ),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                // Priority: an amber bolt before the title, and how long it still lasts when it has an end.
-                val priority = t.isPriority()
-                if (priority) {
-                    Icon(Glyphs.Bolt, "Priority", tint = p.amber, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                }
-                Text(t.title.ifBlank { "New task" }, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (priority) Priority.left(t)?.let { left ->
-                    Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
-                    Spacer(Modifier.width(8.dp))
-                }
-                // Later: when it comes back, the reason it is there; else how long ago it changed.
-                val back = t.remindAt?.takeIf { v == View.REMINDERS }
-                Text(
-                    back?.let { "Back " + RemindTimes.text(it.toLong()) } ?: ago(t.listTime.toLong()),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (back != null) p.inkMuted else p.inkFaint,
-                )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Priority: an amber bolt before the title, and how long it still lasts when it has an end.
+            val priority = t.isPriority()
+            if (priority) {
+                Icon(Glyphs.Bolt, "Priority", tint = p.amber, modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(4.dp))
             }
-            // Working: what the agent does now. Else what the task is about (the chip below already says Question or Done).
-            // Waiting for room (server/placement.ts): the web's row says so; Start now is in its chat's header.
-            val line = if (t.placeWait != null) "Waiting for room" else if (v == View.WORKING) t.now?.text?.let { "Now: $it" } ?: "Working" else t.preview
-            if (line != null) Text(line, style = MaterialTheme.typography.bodyMedium, color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                // A teammate's task on a shared server: whose it is.
-                owner?.let { OwnerBadge(it) }
-                if (v == View.INPUT && t.pendingLabel != null) {
-                    Text(
-                        t.pendingLabel!!,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (t.pending == "error" || t.pending == "limit") p.danger else p.ink,
-                        modifier = Modifier.background(p.surfaceStrong, RoundedCornerShape(4.dp)).padding(horizontal = 6.dp, vertical = 1.dp),
-                    )
-                }
-                Text(t.folderName, style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+            Text(RowStatus.title(t), fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (priority) Priority.left(t)?.let { left ->
+                Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
             }
         }
+        // One short status under the title: Your turn, Error, Limit, Done, or what the agent does now.
+        // A teammate's task on a shared server: whose it is, first in the line (the web's row does the same).
+        if (text.isNotEmpty() || owner != null) Row(verticalAlignment = Alignment.CenterVertically) {
+            owner?.let { OwnerBadge(it); Spacer(Modifier.width(6.dp)) }
+            if (text.isNotEmpty()) {
+            RowDot(tint, pulse = kind == RowStatus.Kind.WORK)
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (kind == RowStatus.Kind.WORK) p.inkFaint else tint,
+                fontWeight = if (kind == RowStatus.Kind.WORK) FontWeight.Normal else FontWeight.Medium,
+            )
+        }
+        }
     }
+}
+
+/** The small dot before a row's status; it pulses while the agent works. */
+@Composable
+private fun RowDot(color: Color, pulse: Boolean) {
+    val alpha = if (pulse) {
+        val anim = rememberInfiniteTransition(label = "row-dot")
+        anim.animateFloat(1f, 0.35f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "row-dot-alpha").value
+    } else 1f
+    Box(Modifier.size(7.dp).alpha(alpha).background(color, CircleShape))
 }
 
 /** A segmented control whose segments are as wide as their labels need (weight by length), for five segments on a phone. */
