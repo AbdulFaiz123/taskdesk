@@ -759,18 +759,19 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ...memoryTools(taskId, n),
     def(
       'widget',
-      `Show a small interactive visual inline in the chat (a diagram, a chart, a calculator with a slider, a comparison, a choice board), right where you write about it. Use it when a picture or a control explains faster than text; never for things that need a real page (those go to the preview). The html is one self-contained fragment: inline <style> and <script> only, no network (no external scripts, fonts, images or fetch: they are blocked), SVG and data: images are fine. It runs in a sandbox and never sees Taskdesk or ${n}'s data. Match the app: use the CSS variables --ink, --muted, --line, --surface, --soft, --accent, --add, --del and font: inherit; it follows light and dark mode. A button that should ask you something calls taskdesk.prompt("the text"): that only puts the text into ${n}'s reply box, ${n} sends it. Keep it compact (it grows to its height, up to 640 px). Max 200 KB.`,
+      `Show an artifact inline in the chat, right where you write about it, like Conductor's artifacts: a small visual (a diagram, a chart, a calculator with a slider) or a whole page (design options to choose from, a mockup, a report, slides). Use it when a picture, a page or a control explains faster than text. It shows as a card at the chat's width with its title, Download and Full screen; in full screen ${n} can click any element and comment on it, and the comments go into ${n}'s reply box. Two kinds: a fragment (no <html> tag) grows to its height, up to 640 px, and gets the app's font and button look; a whole page (starts with <!doctype html>) keeps its own styles and shows in a fixed shape that scrolls inside: \`aspect\` 16:9 by default, 4:3 for a taller page, 2:1 for a short strip, 1:1 for a tall diagram. Everything inline: <style> and <script> only, no network (no external scripts, fonts, images or fetch: they are blocked), SVG and data: images are fine. It runs in a sandbox and never sees Taskdesk or ${n}'s data. The app's colors are CSS variables --ink, --muted, --line, --surface, --soft, --accent, --add, --del (it follows light and dark mode); a mockup of another product uses that product's own look instead. A button that should ask you something calls taskdesk.prompt("the text"): that only puts the text into ${n}'s reply box, ${n} sends it. Max 200 KB. To change it, call widget again with the whole new version.`,
       {
         title: z.string().describe('Short label above it, e.g. "Calls per month" or "How a turn flows"'),
         html: z.string().describe('The HTML fragment (inline style and script)'),
         folded: z.boolean().optional().describe('Start folded (only the title shows) for something secondary'),
+        aspect: z.enum(['16:9', '4:3', '2:1', '1:1']).optional().describe('A whole page: the shape it shows in inline (default 16:9). Full screen always shows it whole.'),
       },
       async (args) => {
         const html = args.html ?? '';
         if (!html.trim()) return text('The widget has no html.', true);
         if (Buffer.byteLength(html) > 200 * 1024) return text('The widget is bigger than 200 KB: make it smaller.', true);
         const title = (args.title ?? '').trim().slice(0, 120) || 'Visual';
-        addEvent(taskId, { kind: 'activity', act: 'widget', text: `Made a visual: ${title}`, title, html, ...(args.folded ? { folded: true } : {}) });
+        addEvent(taskId, { kind: 'activity', act: 'widget', text: `Made a visual: ${title}`, title, html, ...(args.folded ? { folded: true } : {}), ...(args.aspect ? { aspect: args.aspect } : {}) });
         return text('Shown in the chat.');
       },
     ),

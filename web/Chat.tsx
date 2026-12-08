@@ -1110,7 +1110,7 @@ function PageCard({ ev }: { ev: Ev<"activity"> }) {
 
 function ActivityRow({ ev, onOpenTask, taskId }: { ev: Ev<"activity">; onOpenTask?: (id: string) => boolean | void; taskId: string }) {
   if (ev.act === "page" && ev.url) return <PageCard ev={ev} />;
-  if (ev.act === "widget" && ev.html) return <WidgetCard id={ev.id} taskId={taskId} title={ev.title ?? "Visual"} html={ev.html} folded={ev.folded} />;
+  if (ev.act === "widget" && ev.html) return <WidgetCard id={ev.id} taskId={taskId} title={ev.title ?? "Visual"} html={ev.html} folded={ev.folded} aspect={ev.aspect} />;
   const Icon = ACT_ICON[ev.act] ?? I.clock;
   return (
     <div className="act-row" data-act={ev.act}>

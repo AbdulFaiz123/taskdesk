@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WIDGET_CSP, readWidgetMsg, widgetDoc } from './widget.ts';
+import { WIDGET_CSP, commentsText, embedAspect, fileName, isPage, readWidgetMsg, widgetDoc } from './widget.ts';
 
 const t = { ink: '#111', muted: '#555', line: '#ddd', surface: '#fff', soft: '#eee', accent: '#46a', add: '#0a0', del: '#a00', font: 'Inter', dark: false };
 
@@ -23,4 +23,34 @@ test('messages: only the frame id, height capped, prompt trimmed', () => {
   assert.deepEqual(readWidgetMsg({ taskdeskWidget: 'w1', prompt: '  Explain this  ' }, 'w1'), { prompt: 'Explain this' });
   assert.equal(readWidgetMsg({ taskdeskWidget: 'w1', prompt: '   ' }, 'w1'), null);
   assert.equal(readWidgetMsg('x', 'w1'), null);
+});
+
+test('a whole page keeps its own styles, gets the CSP first, and shows in a fixed shape', () => {
+  const page = '<!doctype html><html lang="de"><head><meta name="taskdesk-embed-aspect" content="4:3"><style>body{color:red}</style></head><body><h1>Entwürfe</h1></body></html>';
+  assert.equal(isPage(page), true);
+  assert.equal(isPage('<div>Hi</div>'), false);
+  assert.equal(isPage('<!-- x -->\n<html><body>x</body></html>'), true);
+  const doc = widgetDoc(page, 'w2', t);
+  assert.ok(doc.indexOf('Content-Security-Policy') < doc.indexOf('body{color:red}'));
+  assert.ok(!doc.includes('padding:16px'));
+  assert.ok(doc.includes('"w2"'));
+  assert.equal(embedAspect(page), '4:3');
+  assert.equal(embedAspect(page, '1:1'), '1:1');
+  assert.equal(embedAspect('<html><body></body></html>'), '16:9');
+  assert.equal(embedAspect('<html><head><meta name="conductor-embed-aspect" content="2:1"></head></html>'), '2:1');
+  assert.equal(embedAspect('<html><head><meta name="taskdesk-embed-aspect" content="3:7"></head></html>'), '16:9');
+  assert.equal(embedAspect('<b>small</b>'), null);
+  // A page without <head> still gets the CSP before its content.
+  const bare = widgetDoc('<html><body><p>x</p></body></html>', 'w3', t);
+  assert.ok(bare.indexOf('Content-Security-Policy') < bare.indexOf('<p>x</p>'));
+});
+
+test('comments: a picked element from the frame, and the text for the reply box', () => {
+  assert.deepEqual(readWidgetMsg({ taskdeskWidget: 'w1', picked: { n: 2, label: 'button "OK"', x: 10, y: 20 } }, 'w1'), { picked: { n: 2, label: 'button "OK"', x: 10, y: 20 } });
+  assert.equal(readWidgetMsg({ taskdeskWidget: 'w1', picked: { n: 'x', label: 'a', x: 1, y: 1 } }, 'w1'), null);
+  assert.equal(readWidgetMsg({ taskdeskWidget: 'w2', picked: { n: 1, label: 'a', x: 1, y: 1 } }, 'w1'), null);
+  assert.equal(commentsText('Entwürfe', []), '');
+  assert.equal(commentsText('Entwürfe', [{ n: 1, label: 'div "Retry payment"', text: ' make it amber ' }, { n: 2, label: 'button "OK"', text: '  ' }]), 'Comments on "Entwürfe":\n1. div "Retry payment": make it amber');
+  assert.equal(fileName('Felix-Hinweis (nur Admins): vier Entwürfe'), 'felix-hinweis-nur-admins-vier-entwurfe.html');
+  assert.equal(fileName('***'), 'visual.html');
 });

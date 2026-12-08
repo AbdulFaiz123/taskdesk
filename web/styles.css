@@ -2100,10 +2100,12 @@ input.switch:disabled { opacity: 0.5; }
 .electron.mac-app { --mac-buttons: 84px; }
 .electron .lightbox-bar,
 .electron .settings-top,
+.electron .wdg-full-head,
 .electron .browser-pane .bp-bar { padding-left: var(--mac-buttons); -webkit-app-region: drag; }
 .electron .browser-pane .bp-bar { min-height: 44px; }
 .electron .lightbox-bar > *,
 .electron .settings-top > button,
+.electron .wdg-full-head > *,
 .electron .browser-pane .bp-bar > * { -webkit-app-region: no-drag; }
 
 /* A past question card, folded: the question in one line, below it what the person picked (and their note) or wrote. */
