@@ -17,7 +17,7 @@ export const BRIEF_TITLE_SYSTEM = 'You name and summarize task requests for a ta
 export function briefTitlePrompt(owner: string, prompt: string, lang?: string): string {
   const inLang = lang ? `Write it in ${lang}.` : 'Write it in the language the task is written in.';
   return `Task as ${owner} wrote it:\n${prompt.slice(0, 6000)}\n\nReply with exactly two lines:
-Title: a short title for the task list, 3 to 6 words, at most 50 characters, sentence case (only the first word and names capitalized), no quotes, no emoji, no period at the end. Say what the task does, starting with a verb when it fits (e.g. "Fix login redirect on mobile", "Explain how task naming works", "Plan trip to Lisbon"). ${inLang}
+Title: a short title for the task list, 3 to 5 words, at most 38 characters so it fits the sidebar in one line, sentence case (only the first word and names capitalized), no quotes, no emoji, no period at the end. Say what the task does, starting with a verb when it fits (e.g. "Fix login redirect on mobile", "Explain task naming", "Plan trip to Lisbon"). ${inLang}
 Summary: one short sentence (max 25 words) that says what the task is. ${inLang}`;
 }
 

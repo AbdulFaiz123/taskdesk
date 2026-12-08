@@ -3268,7 +3268,7 @@ export async function laterTitle(taskId: string, reply?: string) {
   try {
     text = await oneShot(task, {
       system: 'You write short titles for tasks in a to-do app. Reply with the title only.',
-      prompt: `${ownerName(task)} set this task aside for later (a reminder). In the Later list its title must say why to look at it again: what is still open or what we wait for, not what the task was at the start.\n\nCurrent title: ${before}\n${reply ? `What the agent will do when the reminder is due: ${reply}\n` : ''}\nConversation (oldest first, long parts cut):\n${transcript(taskId, 8000)}\n\nWrite the title: 3-7 words, at most 60 characters, in the language ${ownerName(task)} writes in, no quotes, no date. If the current title already says why, repeat it unchanged.`,
+      prompt: `${ownerName(task)} set this task aside for later (a reminder). In the Later list its title must say why to look at it again: what is still open or what we wait for, not what the task was at the start.\n\nCurrent title: ${before}\n${reply ? `What the agent will do when the reminder is due: ${reply}\n` : ''}\nConversation (oldest first, long parts cut):\n${transcript(taskId, 8000)}\n\nWrite the title: 3-5 words, at most 38 characters (it must fit the sidebar in one line), in the language ${ownerName(task)} writes in, no quotes, no date. If the current title already says why, repeat it unchanged.`,
       small: true,
       maxTurns: 1,
     });

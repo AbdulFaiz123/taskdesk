@@ -271,7 +271,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               description: z.string().optional(),
               kind: z.enum(['remind']).optional().describe(`"remind": not an answer but a reminder you suggest (a button with a bell and its time). ${n}'s click hides the task until \`at\`; then it comes back, or you go on with \`reply\`.`),
               at: z.string().optional().describe(`kind "remind" only: when. ${AT_HELP}`),
-              title: z.string().optional().describe(`kind "remind" only: the task's new title while it waits in Later, 3-7 words, saying why to look at it again (e.g. "Check Telnyx ticket on DE number"), not what the task was at the start.`),
+              title: z.string().optional().describe(`kind "remind" only: the task's new title while it waits in Later, 3-5 words and at most 38 characters (it fits the sidebar in one line), saying why to look at it again (e.g. "Check Telnyx ticket on DE number"), not what the task was at the start.`),
             }),
           )
           .optional()
@@ -422,7 +422,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
               reply: z.string().optional().describe('kind "here": the message you get when clicked; default: the label. kind "remind": the message you get when the reminder is due; leave it out to only bring the task back'),
               prompt: z.string().optional().describe('kind "new": the full prompt of the new task. It must stand on its own: background, files, links, what done means.'),
               at: z.string().optional().describe(`kind "remind" only: when. ${AT_HELP}`),
-              title: z.string().optional().describe(`kind "remind" only: the task's new title while it waits in Later, 3-7 words, saying why to look at it again (e.g. "Check Telnyx ticket on DE number"), not what the task was at the start.`),
+              title: z.string().optional().describe(`kind "remind" only: the task's new title while it waits in Later, 3-5 words and at most 38 characters (it fits the sidebar in one line), saying why to look at it again (e.g. "Check Telnyx ticket on DE number"), not what the task was at the start.`),
             }),
           )
           .max(6)
@@ -660,7 +660,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
       'propose_split',
       `Propose to split a part off into its own Taskdesk task. Shows ${n} a "Split?" card with Split / Keep together; Taskdesk starts the task only when ${n} clicks Split (same folder, your brief). Use it when part of this task is meaningfully different work (another repository, area or goal). Never start a task on your own; only when ${n} asks for a new task, start it with \`api\` POST /api/tasks {prompt, cwd}. When ${n} keeps follow-ups in the same task (their setting), no card shows: do that part here. Do not wait for the click: go on with the rest.`,
       {
-        title: z.string().min(1).max(90).describe('Title of the new task, a few words'),
+        title: z.string().min(1).max(90).describe('Title of the new task, 3-5 words, at most 38 characters'),
         brief: z.string().min(1).describe('The new task\'s prompt, standing on its own: goal, background, files and links, what done means. Concise.'),
         reason: z.string().min(1).describe(`One or two sentences for ${n}: why this is a separate work stream.`),
       },
@@ -778,7 +778,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
     ),
     // A task is named once (like Claude Code's sessions): the agent may name it only while the title is still the
     // automatic one from its text; after that only the person renames it (firsttitle.ts).
-    def('set_title', `Name the task (3-7 words) when it has no name yet. A task is named once: when it already has one (Taskdesk names new tasks by itself), this does nothing; only ${n} renames it.`, { title: z.string() }, async (args) => {
+    def('set_title', `Name the task (3-5 words, at most 38 characters, so it fits the sidebar in one line) when it has no name yet. A task is named once: when it already has one (Taskdesk names new tasks by itself), this does nothing; only ${n} renames it.`, { title: z.string() }, async (args) => {
       const t = getTask(taskId);
       if (t && !mayRetitle(t)) return text(`The task already has its name ("${t.title}"); it stays.`);
       updateTask(taskId, { title: args.title.slice(0, 90) });
