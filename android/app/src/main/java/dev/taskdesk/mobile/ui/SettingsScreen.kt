@@ -28,6 +28,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,8 @@ class SettingsActions(
     val addAccount: (() -> Unit)? = null,
     /** Settings › Devices and places (DevicesScreen). */
     val devices: (() -> Unit)? = null,
+    /** Settings › Notifications (NotificationsScreen): this phone's switch and one per kind. */
+    val notifications: (() -> Unit)? = null,
 )
 
 /** Settings: Behavior (every switch of how Taskdesk acts, like the iPhone's Behavior page), Usage, and this phone. */
@@ -120,6 +123,7 @@ fun SettingsScreen(
             actions.computer?.let { c -> item { NavRow("Your computer", "Run on your computer, and the Computer guard: approve its requests here.", c) } }
 
             item { Head("This phone") }
+            actions.notifications?.let { n -> item { NotificationsRow(n) } }
             item {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                     Text("Paired with", style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
@@ -241,6 +245,21 @@ private fun InfoRow(title: String, value: String) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, color = p.ink, modifier = Modifier.padding(end = 12.dp))
         Text(value, style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    }
+}
+
+/** One row for Settings › Notifications, with its state on the right (like the iPhone's). */
+@Composable
+private fun NotificationsRow(onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    androidx.compose.runtime.remember { dev.taskdesk.mobile.push.Push.load(ctx) }
+    val enabled by dev.taskdesk.mobile.push.Push.enabled.collectAsState()
+    val off by dev.taskdesk.mobile.push.Push.off.collectAsState()
+    val state = dev.taskdesk.mobile.push.NotifyKinds.summary(dev.taskdesk.mobile.TaskdeskApp.pushBuilt, dev.taskdesk.mobile.push.Push.osAllowed(ctx), enabled, off)
+    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Notifications", color = p.ink, modifier = Modifier.weight(1f))
+        Text(state, style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
     }
 }
 

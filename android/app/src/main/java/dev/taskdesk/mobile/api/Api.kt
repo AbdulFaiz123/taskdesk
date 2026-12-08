@@ -10,6 +10,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -241,12 +243,20 @@ class Api(private val pairing: Pairing) {
     }
 
     /** The phone's FCM token (server push.ts registerPhone, platform "fcm"), with what the server needs to reach a public
-     *  build through the push relay: the app's id, its Firebase project and the phone's key for sealed notifications. */
-    suspend fun registerPush(token: String, name: String, muted: Boolean, key: String?, bundle: String, project: String) {
-        send("/api/push", "POST", buildMap {
-            put("token", token); put("platform", "fcm"); put("env", "production"); put("name", name); put("muted", muted)
+     *  build through the push relay: the app's id, its Firebase project and the phone's key for sealed notifications.
+     *  `off`: the kinds this phone does not want (push.ts NOTIFY_KINDS). Returns whether Taskdesk can reach it (`configured`). */
+    suspend fun registerPush(token: String, name: String, muted: Boolean, off: List<String>, key: String?, bundle: String, project: String): Boolean? {
+        val r = send("/api/push", "POST", buildMap {
+            put("token", token); put("platform", "fcm"); put("env", "production"); put("name", name); put("muted", muted); put("off", off)
             put("bundle", bundle); if (project.isNotEmpty()) put("project", project); if (key != null) put("key", key)
         })
+        return runCatching { json.parseToJsonElement(r).jsonObject["configured"]?.jsonPrimitive?.booleanOrNull }.getOrNull()
+    }
+
+    /** A test notification to my phones (push.ts notifyTest): how many were sent, and whether Taskdesk can reach phones. */
+    suspend fun pushTest(): Pair<Int, Boolean?> {
+        val o = json.parseToJsonElement(send("/api/push/test", "POST", emptyMap())).jsonObject
+        return (o["sent"]?.jsonPrimitive?.intOrNull ?: 0) to o["configured"]?.jsonPrimitive?.booleanOrNull
     }
 
     suspend fun removePush(token: String) {

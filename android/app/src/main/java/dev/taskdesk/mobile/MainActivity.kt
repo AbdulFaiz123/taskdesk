@@ -146,6 +146,7 @@ class MainActivity : ComponentActivity() {
                 var preview by remember { mutableStateOf<dev.taskdesk.mobile.api.TaskItem.PreviewRef?>(null) }
                 var usageReport by rememberSaveable { mutableStateOf(false) }
                 var addAccount by rememberSaveable { mutableStateOf(false) }
+                var notifications by rememberSaveable { mutableStateOf(false) }
                 // Something shared from another app starts a new task with it.
                 LaunchedEffect(shared) { if (shared != null && pairing != null) { store.loadNewTask(); newTask = true } }
                 val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }
@@ -176,6 +177,10 @@ class MainActivity : ComponentActivity() {
                         addAccount && pairing != null -> {
                             BackHandler { addAccount = false }
                             dev.taskdesk.mobile.ui.AddAccountScreen(Api(pairing!!), shared = me?.multiplayer == true, adds = me?.let { it.addsAccounts ?: it.multiplayer } == true, onChanged = { store.loadUsage() }, onBack = { addAccount = false })
+                        }
+                        notifications && pairing != null -> {
+                            BackHandler { notifications = false }
+                            dev.taskdesk.mobile.ui.NotificationsScreen(demo = pairing!!.isDemo) { notifications = false }
                         }
                         usageReport && pairing != null -> {
                             BackHandler { usageReport = false }
@@ -306,6 +311,7 @@ class MainActivity : ComponentActivity() {
                                             openTask = store::openNew,
                                             protected = if (pairing?.isDemo == true) null else ({ subpage.value = "vault" }),
                                             usageReport = { usageReport = true },
+                                            notifications = { notifications = true },
                                             addAccount = if (pairing?.isDemo != true && me?.let { it.addsAccounts ?: it.multiplayer } == true) ({ addAccount = true }) else null,
                                             devices = { subpage.value = "devices" },
                                             computer = if (pairing?.isDemo != true && macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
@@ -321,7 +327,7 @@ class MainActivity : ComponentActivity() {
                     headsUp?.let { t ->
                         if (pairing != null && liveUrl == null) dev.taskdesk.mobile.ui.PriorityBanner(
                             t, Modifier.align(Alignment.TopCenter),
-                            onOpen = { newTask = false; subpage.value = null; usageReport = false; store.setTab(Store.Tab.TASKS); store.open(t.id) },
+                            onOpen = { newTask = false; subpage.value = null; usageReport = false; notifications = false; store.setTab(Store.Tab.TASKS); store.open(t.id) },
                             onLater = store::laterHeadsUp,
                         )
                     }
