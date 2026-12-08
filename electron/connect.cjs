@@ -9,6 +9,8 @@ const SERVER_URL = 'taskdesk-server://set';
 const LOCAL_URL = 'taskdesk-local://open';
 /** The address the offline page navigates to when the person clicks "Change server"; main.cjs shows the address field. */
 const CHANGE_URL = 'taskdesk-change://open';
+/** The address the start page navigates to for "Set up a new server" (setuppage.cjs, docs/deploy.md "Without SSH"). */
+const SETUP_URL = 'taskdesk-setup://open';
 
 /** Wait before try number `attempt` (0 = first retry): 1 s, 2 s, 4 s … up to 15 s, with ±20 % jitter. */
 function backoff(attempt, random = Math.random) {
@@ -166,6 +168,7 @@ function offlinePage(state) {
   <button id="r" type="button">Retry now<kbd>↵</kbd></button>
   <div id="m" hidden><p class="alt">Tasks on this Mac don’t need the server.</p><button id="mb" type="button" class="alt-btn">Use this Mac<kbd>M</kbd></button></div>
   <form id="f" hidden><input id="u" type="text" placeholder="https://taskdesk.example.com or taskdesk://join?…" spellcheck="false" autocomplete="url" aria-label="Taskdesk server address or join code"><button type="submit">Connect</button></form>
+  <div id="su" hidden><p class="alt">No server yet? One with any cloud provider sets itself up, no SSH needed.</p><button id="sub" type="button" class="alt-btn">Set up a new server<kbd>N</kbd></button></div>
   <button id="c" type="button" class="alt-btn" hidden>Cancel<kbd>Esc</kbd></button>
   <div id="cs" hidden><button id="csb" type="button" class="alt-btn" title="Connect to another server, or join one with a code">Change server<kbd>S</kbd></button></div>
   <div class="host" id="h"></div>
@@ -181,6 +184,8 @@ function offlinePage(state) {
     $('h').textContent = s.local ? '' : s.host;
     $('d').hidden = !(s.mac && s.local && s.attempt >= 4);
     $('f').hidden = !s.ask;
+    $('su').hidden = !s.ask;
+    if (s.setupLabel) $('sub').firstChild.textContent = s.setupLabel;
     $('c').hidden = !s.cancel;
     $('m').hidden = !s.useMac;
     $('cs').hidden = !s.change;
@@ -198,9 +203,11 @@ function offlinePage(state) {
   $('mb').onclick = useMac;
   const change = () => { location.href = ${JSON.stringify(CHANGE_URL)}; };
   $('csb').onclick = change;
+  const setup = () => { location.href = ${JSON.stringify(SETUP_URL)}; };
+  $('sub').onclick = setup;
   $('c').onclick = retry;
   $('f').onsubmit = (e) => { e.preventDefault(); const v = $('u').value.trim(); if (v) location.href = ${JSON.stringify(SERVER_URL)} + '?url=' + encodeURIComponent(v); };
-  addEventListener('keydown', (e) => { if (s.cancel && e.key === 'Escape') return retry(); if (e.target === $('u')) return; if (e.key === 'Enter' || e.key === 'r') retry(); if (s.useMac && e.key === 'm') useMac(); if (s.change && e.key === 's') change(); });
+  addEventListener('keydown', (e) => { if (s.cancel && e.key === 'Escape') return retry(); if (e.target === $('u')) return; if (e.key === 'Enter' || e.key === 'r') retry(); if (s.useMac && e.key === 'm') useMac(); if (s.change && e.key === 's') change(); if (s.ask && e.key === 'n') setup(); });
   addEventListener('online', retry);
   setInterval(render, 250);
   render();
@@ -216,4 +223,4 @@ function mayRetry({ loading, waiting, changing }) {
   return !loading && (waiting || changing);
 }
 
-module.exports = { mayRetry, RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, backoff, isLocal, reasonOf, pageState, offlinePage };
+module.exports = { mayRetry, RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, SETUP_URL, backoff, isLocal, reasonOf, pageState, offlinePage };

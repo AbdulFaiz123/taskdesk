@@ -309,6 +309,9 @@ fi
 step "Firewall"
 firewall
 
+step "Cloud metadata"
+metadata_guard "$HERE/../../deploy"
+
 echo
 if locked_down || mesh_network; then
   ok "done"

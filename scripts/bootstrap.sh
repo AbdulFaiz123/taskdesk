@@ -26,7 +26,10 @@
 # TS_AUTHKEY, TASKDESK_HOSTNAME (Tailscale name, default taskdesk), TASKDESK_OWNER_LOGIN (your Tailscale login, needed
 # only for a tagged machine), TASKDESK_UPDATE_CHANNEL (stable | beta | edge), TASKDESK_REPO (another clone URL), TASKDESK_REF
 # (a branch, tag or commit to install instead), WITH_HARDEN=0, TASKDESK_IMAGE_BUILD=1 (build a machine image: install
-# everything, set up no network; the first SSH login finishes it). Everything is logged to /var/log/taskdesk-bootstrap.log.
+# everything, set up no network; the first SSH login finishes it), TASKDESK_CLAIM=tdc1_… (a setup without SSH, docs/
+# deploy.md: the install reports its steps, sealed with this token, to the setup relay, and the join code appears on the
+# page the token was made with, the desktop app or https://taskdesk.dev/setup; kept root-only in /etc/taskdesk/claim,
+# never logged; TASKDESK_SETUP_RELAY=off turns the reports off). Everything is logged to /var/log/taskdesk-bootstrap.log.
 set -euo pipefail
 
 REPO="${TASKDESK_REPO:-https://github.com/taskdeskdev/taskdesk.git}"
@@ -35,7 +38,7 @@ LOG=/var/log/taskdesk-bootstrap.log
 export DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
-die() { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
+die() { DIE_MSG="$*"; printf '\033[31m✗ %s\033[0m\n' "$*" >&2; exit 1; }
 
 [ "$(id -u)" = 0 ] || die "Run it as root: curl -fsSL https://taskdesk.dev/install.sh | sudo bash"
 [ "$(uname)" = Linux ] || die "This is for a Linux server. On a Mac: git clone the repository and run ./scripts/install.sh"
@@ -46,6 +49,54 @@ touch "$LOG" && chmod 600 "$LOG"
 exec > >(tee -a "$LOG") 2>&1
 echo "=== Taskdesk bootstrap $(date -u +%FT%TZ)"
 
+# A setup without SSH (docs/deploy.md, "Without SSH"): the setup token from the user data. Kept root-only, never
+# printed, and out of the environment of everything below (the reporter reads the file). A token whose setup already
+# ended here (claim-used, written by taskdesk-claim) is refused: a used claim never yields another join code.
+CLAIM=/etc/taskdesk/claim
+if [ -n "${TASKDESK_CLAIM:-}" ]; then
+  if printf '%s' "$TASKDESK_CLAIM" | grep -Eqx 'tdc1_[A-Za-z0-9_-]{22}_[A-Za-z0-9_-]{43}'; then
+    install -d -m 0700 /etc/taskdesk
+    claim_id="$(printf '%s' "$TASKDESK_CLAIM" | cut -c6-27)"
+    if grep -qxF "$claim_id" /etc/taskdesk/claim-used 2>/dev/null; then
+      echo "  setup token: this server's setup with it ended already; not used again"
+    else
+      # A token seen for the first time starts its 48 hours now (taskdesk-claim reads claim-created; root-only).
+      if [ "$(cat "$CLAIM" 2>/dev/null)" != "$TASKDESK_CLAIM" ] || [ ! -s /etc/taskdesk/claim-created ]; then
+        (umask 077 && printf '%s\n' "$(($(date +%s) * 1000))" >/etc/taskdesk/claim-created)
+      fi
+      (umask 077 && printf '%s\n' "$TASKDESK_CLAIM" >"$CLAIM")
+      # Another relay or none (TASKDESK_SETUP_RELAY=off|https://…) for the claim timer too (taskdesk-claim.service).
+      rm -f /etc/taskdesk/claim.env
+      case "${TASKDESK_SETUP_RELAY:-}" in
+        '') ;;
+        off | https://*) if printf '%s' "$TASKDESK_SETUP_RELAY" | grep -Eqx 'off|https://[A-Za-z0-9.:/_~%-]+'; then
+            (umask 077 && printf 'TASKDESK_SETUP_RELAY=%s\n' "$TASKDESK_SETUP_RELAY" >/etc/taskdesk/claim.env)
+          else echo "  TASKDESK_SETUP_RELAY is not off or a plain https address: ignored"; unset TASKDESK_SETUP_RELAY; fi ;;
+        *) echo "  TASKDESK_SETUP_RELAY must be off or an https address: ignored"; unset TASKDESK_SETUP_RELAY ;;
+      esac
+      echo "  setup token: the install reports its steps to your setup page"
+    fi
+  else
+    echo "  TASKDESK_CLAIM is not a setup token (tdc1_ and 66 more characters): ignored"
+  fi
+fi
+unset TASKDESK_CLAIM
+SR_STEP=""
+# report ARGS...: scripts/server/setup-report.mjs (or REPORTER, a copy of the trunk's, for one last word when the
+# release has none), once the code and Node are here; never fails the install.
+REPORTER=""
+report() {
+  local r="${REPORTER:-$DIR/scripts/server/setup-report.mjs}"
+  if [ ! -s "$CLAIM" ] || ! command -v node >/dev/null || [ ! -f "$r" ]; then return 0; fi
+  timeout 30 node "$r" "$@" || true
+}
+on_exit() {
+  local rc=$?
+  if [ "$rc" != 0 ] && [ -n "$SR_STEP" ]; then report step "$SR_STEP" failed "${DIE_MSG:-stopped (exit $rc)}"; fi
+  return "$rc"
+}
+trap on_exit EXIT
+
 say "1/4 Taskdesk's code"
 # apt may be busy right after boot (unattended-upgrades): wait for its lock instead of failing.
 apt_get() { apt-get -o DPkg::Lock::Timeout=900 "$@"; }
@@ -54,6 +105,20 @@ for i in 1 2 3 4 5; do
   echo "apt update failed, retry $i"; sleep 20
 done
 apt_get install -y -qq git curl ca-certificates jq >/dev/null
+# The setup report needs Node from the start (install-server.sh would install the same Node 22 later). Only for the
+# report, so it never fails or holds up the install: its own shell without -e/pipefail, every step time-boxed.
+node_for_report() {
+  set +e +o pipefail
+  timeout 300 apt-get -o DPkg::Lock::Timeout=120 install -y -qq gnupg >/dev/null 2>&1 || return 1
+  install -d -m 0755 /etc/apt/keyrings || return 1
+  timeout 60 curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | timeout 30 gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg || return 1
+  echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_22.x nodistro main" >/etc/apt/sources.list.d/nodesource.list || return 1
+  timeout 300 apt-get -o DPkg::Lock::Timeout=120 update -qq >/dev/null 2>&1 || return 1
+  timeout 600 apt-get -o DPkg::Lock::Timeout=120 install -y -qq nodejs >/dev/null 2>&1 || return 1
+}
+if [ -s "$CLAIM" ] && ! { command -v node >/dev/null && node -e 'process.exit(+process.versions.node.split(".")[0] >= 22 ? 0 : 1)'; } 2>/dev/null; then
+  ( node_for_report ) || echo "  Node for the setup report: not installed now (install-server.sh does it; the report starts then)"
+fi
 g() { git -c safe.directory="$DIR" -C "$DIR" "$@"; }
 if [ -d "$DIR/.git" ]; then
   g fetch --quiet --tags origin
@@ -102,11 +167,38 @@ else
   if ! g cat-file -e "$TARGET:$FINISH" 2>/dev/null; then
     TARGET="$(g rev-parse "origin/$TRUNK")" WHAT="$TRUNK (the newest release predates $FINISH)"
   fi
+  # A setup without SSH on a release from before it: the channel stays as it is. The trunk's reporter (a copy, run
+  # once) tells the setup page that this release cannot report and to join over SSH; then the claim goes.
+  if [ -s "$CLAIM" ] && ! g cat-file -e "$TARGET:scripts/server/setup-report.mjs" 2>/dev/null; then
+    REPORTER="$(mktemp --suffix=.mjs /run/taskdesk-setup-report.XXXXXX)" || REPORTER=""
+    if [ -n "$REPORTER" ] && g show "origin/$TRUNK:scripts/server/setup-report.mjs" >"$REPORTER" 2>/dev/null; then
+      report init
+      report noreport "This release ($WHAT) cannot report its setup. The install goes on: in 10 to 15 minutes open the server over SSH (ssh root@<its IP>) and make a join code with: sudo taskdesk-join"
+    fi
+    [ -z "$REPORTER" ] || rm -f "$REPORTER"
+    rm -f "$CLAIM" /etc/taskdesk/claim-created /etc/taskdesk/claim.env
+    REPORTER=""
+    echo "  setup token: this release cannot report its setup; join over SSH after the install"
+  fi
   export TASKDESK_DEPLOY_TRUNK=1
 fi
 g checkout --quiet --detach "$TARGET"
 echo "  $(g rev-parse --short HEAD) ($WHAT, channel $CHANNEL) in $DIR"
 # From here on the checkout's own copy of this script and its helpers run.
+
+# A setup without SSH works on the Taskdesk network (the join code is its own); not for a machine image (one token,
+# many machines) or Tailscale (you open the server on your tailnet).
+if [ -s "$CLAIM" ]; then
+  if [ "${TASKDESK_IMAGE_BUILD:-0}" = 1 ] || [ "$NETWORK" != mesh ]; then
+    report init
+    report step code failed "A setup token works only on a new server with the Taskdesk network (not with TASKDESK_NETWORK=tailscale or a machine image). Open the server over SSH instead."
+    rm -f "$CLAIM" /etc/taskdesk/claim-created /etc/taskdesk/claim.env
+    echo "  setup token: not used (Taskdesk network only, no machine image)"
+  else
+    report init
+    report step code "done" "$(g rev-parse --short HEAD) ($WHAT)"
+  fi
+fi
 
 TS_UP=0
 if [ "$NETWORK" = mesh ]; then
@@ -141,9 +233,13 @@ HARDEN="${WITH_HARDEN:-1}"
 # up. The Taskdesk network: harden.sh keeps root's key login there (and leaves SSH alone without a key), safe now.
 [ "$NETWORK" = mesh ] || [ "$TS_UP" = 1 ] || HARDEN=0
 [ "${TASKDESK_IMAGE_BUILD:-0}" = 1 ] && HARDEN=0
+SR_STEP=install
+report step install running "Node, Claude Code, Chrome, Docker and the Taskdesk service (10 to 15 minutes)"
 WITH_HARDEN="$HARDEN" TASKDESK_MULTIPLAYER=1 "$DIR/scripts/install-server.sh" \
   | sed '/^Left for you/,$d'
 [ "${PIPESTATUS[0]}" = 0 ] || die "install-server.sh failed (see above and $LOG)"
+report step install "done"
+SR_STEP=""
 
 # An SSH login shows /etc/taskdesk/motd (the address, or the step that is left) and, on the Taskdesk network, a fresh
 # join code until the first device joined (taskdesk-join --motd).
@@ -166,7 +262,8 @@ fi
 LATER_HARDEN="$([ "$HARDEN" = 1 ] && echo 0 || echo "${WITH_HARDEN:-1}")"
 if [ "$NETWORK" = mesh ]; then
   say "4/4 The Taskdesk network"
-  WITH_HARDEN="$LATER_HARDEN" "$DIR/scripts/server/mesh-first.sh"
+  # mesh-first.sh reports its own steps (network, person, harden, join) to the setup page.
+  TASKDESK_SETUP_HARDENED="$HARDEN" WITH_HARDEN="$LATER_HARDEN" "$DIR/scripts/server/mesh-first.sh"
 else
   say "4/4 On your tailnet"
   WITH_HARDEN="$LATER_HARDEN" "$DIR/scripts/server/tailnet.sh"

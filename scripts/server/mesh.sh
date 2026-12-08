@@ -5,7 +5,7 @@
 #   sudo ./scripts/server/mesh.sh                          # set up (or repair) the network
 #   sudo TASKDESK_MESH_HOST=mesh.example.com ./scripts/server/mesh.sh   # with your own name for it
 #   sudo ./scripts/server/mesh.sh --join <person id>        # a one-time join code for that person's first device
-#                                                          # (also: sudo taskdesk-join [person id])
+#                                                          # (also: sudo taskdesk-join [person id]); --raw: the code only
 #   sudo ./scripts/server/mesh.sh --dry-run                # show what it would do
 #
 # Safe to run again; each step is skipped when already done. What it does:
@@ -32,11 +32,16 @@ ROOT="$(cd "$HERE/../.." && pwd)"
 parse_dry "$@"
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 JOIN=""
+RAW=0
 case "${1:-}" in
   "") ;;
-  --join) JOIN="${2:-}"; [ -n "$JOIN" ] || die "--join needs a person id (or 'owner' on a server without people.json)" ;;
+  --join)
+    JOIN="${2:-}"
+    [ -n "$JOIN" ] || die "--join needs a person id (or 'owner' on a server without people.json)"
+    case "${3:-}" in "") ;; --raw) RAW=1 ;; *) die "unknown option $3 (--join <person> [--raw])" ;; esac
+    ;;
   -h | --help) sed -n '2,26p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-  *) die "unknown option $1 (--join <person>, --dry-run)" ;;
+  *) die "unknown option $1 (--join <person> [--raw], --dry-run)" ;;
 esac
 need_root
 
@@ -83,6 +88,7 @@ if [ -n "$JOIN" ]; then
   key="$(hs preauthkeys create --user "$id" --expiration 30m -o json | jq -r .key)"
   name="$(sed -n 's/^TASKDESK_MESH_NAME=//p' "$ENV_FILE" | tail -1)"
   code="taskdesk://join?control=$(jq -rn --arg v "$CONTROL" '$v|@uri')&target=$(jq -rn --arg v "${name:-$MESH_NAME}:80" '$v|@uri')&key=$key"
+  if [ "$RAW" = 1 ]; then printf '%s\n' "$code"; exit 0; fi
   printf '\nJoin code for %s (one device, valid 30 minutes). Paste it into the desktop app\x27s start page, or scan the QR code\nwith the phone app:\n\n  %s\n\n' "$JOIN" "$code"
   if have qrencode; then qrencode -t ANSIUTF8 "$code"; fi
   exit 0
@@ -185,6 +191,27 @@ if systemd_up; then
   ok "taskdesk-headscale.service running"
 fi
 
+# The certificate: Headscale asks Let's Encrypt for it in its first seconds (TLS-ALPN-01 on 443). No certificate after
+# a minute and a half almost always means 443/tcp does not reach this server from outside: a firewall of the cloud
+# provider in front of it (a security group, a cloud firewall), which nothing on the server can open.
+setup_report info "meshHost=$MESH_HOST" ${PUBLIC_IP:+"ip=$PUBLIC_IP"} "current=Let's Encrypt certificate for $MESH_HOST (443/tcp must reach this server)"
+cert_ok() { curl -fsS --max-time 5 --resolve "$MESH_HOST:443:${PUBLIC_IP:-127.0.0.1}" "https://$MESH_HOST/health" >/dev/null 2>&1; }
+CERT_OK=1
+LE_LINE=""
+if systemd_up && ! dry && have curl; then
+  for _ in $(seq 18); do cert_ok && break; sleep 5; done
+  if cert_ok; then
+    ok "Let's Encrypt certificate for $MESH_HOST"
+  else
+    CERT_OK=0
+    LE_LINE="Let's Encrypt could not get a certificate for $MESH_HOST. Usually 443/tcp is closed in front of this server: open 443/tcp, 3478/udp and 41642/udp in the cloud provider's firewall (security group, cloud firewall). Headscale tries again by itself."
+    warn "$LE_LINE"
+    last="$(journalctl -u taskdesk-headscale -n 200 --no-pager 2>/dev/null | grep -iE 'acme|certificate|tls' | tail -1 | cut -c1-240 || true)"
+    [ -z "$last" ] || info "Headscale says: $last"
+    setup_report info "current=$LE_LINE"
+  fi
+fi
+
 step "4. The server's own node ($MESH_NAME)"
 install_copy "$ROOT/deploy/taskdesk-mesh.service" /etc/systemd/system/taskdesk-mesh.service
 if systemd_up; then
@@ -205,7 +232,10 @@ else
   rc=0
   $NODE up --login-server="$CONTROL" --auth-key="file:$keyf" --hostname="$NODE_NAME" --accept-dns=false --timeout=90s || rc=$?
   rm -f "$keyf"
-  [ "$rc" = 0 ] || die "the node could not join (is $MESH_HOST reachable on 443 from here? journalctl -u taskdesk-headscale)"
+  if [ "$rc" != 0 ]; then
+    [ "$CERT_OK" = 1 ] || die "$LE_LINE The server's own node could not join without it (journalctl -u taskdesk-headscale)."
+    die "the node could not join (is $MESH_HOST reachable on 443 from here? journalctl -u taskdesk-headscale)"
+  fi
   ok "on the network ($($NODE ip -4 | head -1))"
 fi
 if dry; then

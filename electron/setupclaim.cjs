@@ -1,0 +1,399 @@
+// Setting up a new Taskdesk server without SSH (docs/deploy.md, "Without SSH"): the pure parts shared by the desktop
+// app (electron/main.cjs, setuppage.cjs, setupwatch.cjs) and the website's /setup page (taskdeskdev/website copies this
+// file to /setup/setupclaim.js; in a browser it is window.TaskdeskSetup). No Electron, no Node-only modules: crypto is
+// WebCrypto (globalThis.crypto), which Node 22, Electron and every browser have.
+//
+// The claim token `tdc1_<id>_<key>` is made on the person's side (this module's makeToken: the website's /setup page or
+// the desktop app) and goes into the server's user data as TASKDESK_CLAIM. key = 32 random bytes; id = the first 16
+// bytes of SHA-256(write) (below), so the relay can check on the very first PUT that the writer knows the key and nobody
+// can take an id before the server. Both base64url (fixed lengths 22 and 43, so the `_` base64url may hold never makes
+// the split ambiguous).
+// The server (scripts/server/setup-report.mjs) seals its setup state and PUTs it to the setup relay (setup-relay/) under
+// the id; the person's side GETs and opens it. The relay never sees the key:
+//   aesKey = HKDF-SHA256(ikm = key, salt = "taskdesk-setup/v1", info = "seal"), 32 bytes
+//   write  = base64url(HKDF-SHA256(ikm = key, salt = "taskdesk-setup/v1", info = "write"), 32 bytes): the bearer secret
+//            for PUT and DELETE (the relay keeps only its SHA-256, set by the first PUT)
+//   sealed = base64url(nonce 12 + AES-256-GCM(aesKey, nonce, JSON, AAD "taskdesk-setup/v1") + tag 16)
+// The JSON carries the id again (open() checks it, so a blob cannot be moved to another id) and a growing seq.
+// Tests: setupclaim.test.cjs, with the vectors of setupclaim.cases.json that the server's reporter seals.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.TaskdeskSetup = factory();
+})(typeof self !== 'undefined' ? self : globalThis, function () {
+  'use strict';
+
+  const PREFIX = 'tdc1';
+  const AAD = 'taskdesk-setup/v1';
+  /** The Taskdesk team's setup relay (setup-relay/README.md). A server can use another with TASKDESK_SETUP_RELAY. */
+  const RELAY = 'https://linedesk.ai/api/taskdesk-setup/v1';
+  const WATCH_PAGE = 'https://taskdesk.dev/setup/';
+  const INSTALL_URL = 'https://taskdesk.dev/install.sh';
+  /** How long a claim lives (the relay deletes it then too). */
+  const CLAIM_HOURS = 48;
+  const TOKEN_RE = /tdc1_([A-Za-z0-9_-]{22})_([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])/;
+
+  const subtle = () => {
+    const c = globalThis.crypto;
+    if (!c || !c.subtle) throw new Error('This browser has no WebCrypto (open the page over https).');
+    return c.subtle;
+  };
+  const utf8 = (s) => new TextEncoder().encode(s);
+
+  function b64url(bytes) {
+    let s = '';
+    const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+    for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function unb64url(text) {
+    const s = String(text).replace(/-/g, '+').replace(/_/g, '/');
+    const bin = atob(s + '='.repeat((4 - (s.length % 4)) % 4));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  /** The token's id from its write secret: base64url of the first 16 bytes of SHA-256(write). The relay checks it too. */
+  async function idOf(write) {
+    return b64url(new Uint8Array(await subtle().digest('SHA-256', utf8(write))).slice(0, 16));
+  }
+
+  /** A fresh claim token (async: the id comes from the key). `random(n)` gives n random bytes (tests pass their own). */
+  async function makeToken(random = (n) => globalThis.crypto.getRandomValues(new Uint8Array(n))) {
+    const key = random(32);
+    const { write } = await deriveKeys(key);
+    return `${PREFIX}_${await idOf(write)}_${b64url(key)}`;
+  }
+
+  /**
+   * The token in a text the person pasted: the bare token, the website's watch link (#tdc1_…), a taskdesk://setup?c=…
+   * link or a line of user data (TASKDESK_CLAIM=tdc1_…). Throws with a sentence for the person when there is none.
+   */
+  function parseToken(text) {
+    const m = TOKEN_RE.exec(String(text || ''));
+    if (!m) throw new Error('This is not a setup token. It starts with tdc1_ and is 71 characters long.');
+    const key = unb64url(m[2]);
+    const id = unb64url(m[1]);
+    if (key.length !== 32 || id.length !== 16) throw new Error('The setup token is damaged. Copy it again.');
+    return { token: m[0], id: m[1], key };
+  }
+
+  /**
+   * The AES key and the write secret from the token's key (see the top of this file). With `id` it also checks that the
+   * id belongs to the key (a token whose id was changed by hand is refused).
+   */
+  async function deriveKeys(key, id) {
+    const s = subtle();
+    const ikm = await s.importKey('raw', key, 'HKDF', false, ['deriveBits']);
+    const bits = (info) => s.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: utf8(AAD), info: utf8(info) }, ikm, 256);
+    const aesRaw = new Uint8Array(await bits('seal'));
+    const write = b64url(new Uint8Array(await bits('write')));
+    const aes = await s.importKey('raw', aesRaw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+    if (id !== undefined && (await idOf(write)) !== id) throw new Error('The setup token is damaged. Copy it again.');
+    return { aes, write };
+  }
+
+  /** Seal a state (the server does this in setup-report.mjs with node:crypto; here for tests and the vectors). */
+  async function seal(state, keys, nonce = globalThis.crypto.getRandomValues(new Uint8Array(12))) {
+    const ct = new Uint8Array(await subtle().encrypt({ name: 'AES-GCM', iv: nonce, additionalData: utf8(AAD), tagLength: 128 }, keys.aes, utf8(JSON.stringify(state))));
+    const out = new Uint8Array(12 + ct.length);
+    out.set(nonce, 0);
+    out.set(ct, 12);
+    return b64url(out);
+  }
+
+  /** Open a sealed state. Throws when it was not sealed with this token's key or belongs to another id. */
+  async function open(sealed, keys, id) {
+    let raw;
+    try {
+      raw = unb64url(sealed);
+    } catch {
+      throw new Error('The setup relay sent something unreadable.');
+    }
+    if (raw.length < 12 + 16 + 2) throw new Error('The setup relay sent something unreadable.');
+    let plain;
+    try {
+      plain = await subtle().decrypt({ name: 'AES-GCM', iv: raw.slice(0, 12), additionalData: utf8(AAD), tagLength: 128 }, keys.aes, raw.slice(12));
+    } catch {
+      throw new Error('The server’s report does not open with this setup token.');
+    }
+    const state = JSON.parse(new TextDecoder().decode(plain));
+    if (!state || state.v !== 1 || (id && state.id !== id)) throw new Error('The server’s report belongs to another setup token.');
+    return state;
+  }
+
+  /** The host of a join code's control server (taskdesk://join?control=https://<host>&…), '' when it has none. */
+  function joinHost(code) {
+    const m = /^taskdesk:\/\/join\?(.*)$/i.exec(String(code || '').trim());
+    if (!m) return '';
+    try {
+      const u = new URL(new URLSearchParams(m[1]).get('control') || '');
+      return u.protocol === 'https:' ? u.host.toLowerCase() : '';
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * Follows one setup's reports, for the desktop app's watcher and the website's page alike. Anyone with the token can
+   * write a report (the server, but also whoever read the user data), so it trusts as little as it can:
+   * - seq must grow: an older report sent again is ignored;
+   * - the server's network host and IP are pinned from the report that first names them; a later report that names
+   *   another one ends the watch ('tampered');
+   * - a join code counts only when its control host is the pinned network host (viewOf);
+   * - a 404 after any report means the setup is over (the server deleted it after the join, or it expired): 'gone',
+   *   and nothing that comes after it is shown or joined;
+   * - joined and expired end it too.
+   * `ended` is then set and every later report is ignored; the caller stops polling and forgets the token.
+   */
+  function createTracker() {
+    let state = null;
+    let seq = -Infinity;
+    let seen = false;
+    let ended = '';
+    const pin = { meshHost: '', ip: '' };
+    return {
+      get state() {
+        return state;
+      },
+      get pin() {
+        return { ...pin };
+      },
+      get ended() {
+        return ended;
+      },
+      /** A report the relay gave, already opened. False when it is refused (not newer, or another server). */
+      report(next) {
+        if (ended || !next || typeof next !== 'object') return false;
+        const n = Number(next.seq);
+        if (!Number.isFinite(n) || n <= seq) return false;
+        const srv = next.server || {};
+        for (const k of ['meshHost', 'ip']) {
+          const v = String(srv[k] || '').toLowerCase();
+          if (!v) continue;
+          if (!pin[k]) pin[k] = v;
+          else if (pin[k] !== v) {
+            ended = 'tampered';
+            return false;
+          }
+        }
+        seq = n;
+        seen = true;
+        state = next;
+        if (next.joined) ended = 'joined';
+        else if (next.expired) ended = 'expired';
+        else if (next.noReport) ended = 'noreport';
+        return true;
+      },
+      /** The relay has no report (404): before the first report that means "not yet", after one the setup is over. */
+      gone() {
+        if (seen && !ended) ended = 'gone';
+        return Boolean(ended);
+      },
+      view(opts = {}) {
+        return viewOf(state, { ...opts, pin, ended });
+      },
+    };
+  }
+
+  /** The steps the server reports, in order (scripts/server/setup-report.mjs has the same ids). */
+  const STEPS = [
+    { id: 'start', label: 'The server started' },
+    { id: 'code', label: 'Taskdesk’s code' },
+    { id: 'install', label: 'Install (10 to 15 minutes)' },
+    { id: 'network', label: 'The Taskdesk network and its certificate' },
+    { id: 'person', label: 'You, the first person' },
+    { id: 'harden', label: 'Firewall and automatic updates' },
+    { id: 'join', label: 'Your join code' },
+  ];
+
+  /**
+   * What to open in the cloud provider's firewall, per provider (the server guesses its provider, setup-report.mjs
+   * guessProvider). The Taskdesk network needs 443/tcp (Headscale, Let's Encrypt), 3478/udp (STUN) and 41642/udp
+   * (direct connections); ufw on the server is opened by mesh.sh itself.
+   */
+  const PORTS = '443/tcp, 3478/udp and 41642/udp';
+  const PROVIDERS = {
+    hostinger: { name: 'Hostinger', fix: 'In hPanel open VPS › your server › Security › Firewall. Add three Accept rules from any source: TCP 443, UDP 3478 and UDP 41642, then sync the firewall to this server (or turn the firewall off for it).' },
+    aws: { name: 'AWS', fix: 'In the EC2 console open Instances › this instance › Security › its security group › Edit inbound rules. Add HTTPS (TCP 443), Custom UDP 3478 and Custom UDP 41642, each from 0.0.0.0/0 and ::/0. On Lightsail: the instance › Networking › IPv4 (and IPv6) firewall, add TCP 443, UDP 3478 and UDP 41642.' },
+    gcp: { name: 'Google Cloud', fix: 'In VPC network › Firewall create a rule: direction Ingress, targets "All instances in the network" (or this VM’s network tag), source 0.0.0.0/0, protocols tcp:443, udp:3478 and udp:41642. Or: gcloud compute firewall-rules create taskdesk --allow=tcp:443,udp:3478,udp:41642 --source-ranges=0.0.0.0/0' },
+    azure: { name: 'Microsoft Azure', fix: 'Open the virtual machine › Networking › Network settings › Create port rule › Inbound port rule. Add TCP 443, UDP 3478 and UDP 41642 from Any.' },
+    hetzner: { name: 'Hetzner', fix: 'In the Hetzner Cloud Console open Firewalls › the firewall on this server › Rules › Inbound. Add TCP 443, UDP 3478 and UDP 41642 from Any IPv4 and Any IPv6 (or remove the firewall from this server).' },
+    contabo: { name: 'Contabo', fix: 'Contabo puts no firewall in front of a server unless you added one: in the Customer Control Panel open Firewall, and allow TCP 443, UDP 3478 and UDP 41642 inbound in the rule set of this server (or unassign it).' },
+    ovh: { name: 'OVHcloud', fix: 'In the OVHcloud Control Panel open Network › Public IP addresses › this server’s IP › … › Configure the Edge Network Firewall, and allow TCP 443, UDP 3478 and UDP 41642 (or turn it off). On Public Cloud: the instance’s security group needs the same inbound rules.' },
+    scaleway: { name: 'Scaleway', fix: 'In the Scaleway console open Instances › Security groups › the group of this instance. Add inbound Accept rules for TCP 443, UDP 3478 and UDP 41642 (or set its default inbound policy to Accept).' },
+    ionos: { name: 'IONOS', fix: 'IONOS Cloud: in the Data Center Designer select the server’s network card › Firewall, turn it on with inbound rules for TCP 443, UDP 3478 and UDP 41642 (or turn it off). IONOS VPS: Network › Firewall Policies › the policy of this server, add the same three rules.' },
+    upcloud: { name: 'UpCloud', fix: 'In the UpCloud Hub open the server › Firewall. Add inbound Accept rules for TCP 443, UDP 3478 and UDP 41642 (or turn the firewall off for this server).' },
+    vultr: { name: 'Vultr', fix: 'In the Vultr portal open Network › Firewall › the group linked to this instance. Add IPv4 and IPv6 rules: TCP 443, UDP 3478 and UDP 41642 from anywhere.' },
+    digitalocean: { name: 'DigitalOcean', fix: 'In the DigitalOcean control panel open Networking › Firewalls › the firewall on this Droplet › Inbound Rules. Add HTTPS (TCP 443), Custom UDP 3478 and Custom UDP 41642 from All IPv4 and All IPv6.' },
+    linode: { name: 'Akamai (Linode)', fix: 'In Cloud Manager open Firewalls › the firewall on this Linode › Inbound Rules. Add Accept rules for TCP 443, UDP 3478 and UDP 41642 from all IPv4 and IPv6.' },
+    other: { name: 'your provider', fix: `Your provider’s firewall in front of the machine (often called a security group or cloud firewall) must let in ${PORTS} from anywhere. The firewall on the server itself is already open.` },
+  };
+  const providerOf = (id) => PROVIDERS[id] || PROVIDERS.other;
+
+  /** Whether the firewall check should run now: the server named its network's host and reached that step. */
+  function firewallDue(state, now = Date.now()) {
+    if (!state || !state.server || !state.server.meshHost || state.joined || state.expired || state.noReport) return false;
+    const net = (state.steps || []).find((s) => s.id === 'network');
+    if (!net) return false;
+    if (net.status === 'done' || net.status === 'failed') return true;
+    // Running: Headscale asks Let's Encrypt in its first minute; before that a failed check means nothing.
+    return net.status === 'running' && typeof net.since === 'number' && now - net.since > 60_000;
+  }
+
+  /**
+   * Everything the setup page shows, from the opened state (null while the relay has nothing yet) and the firewall
+   * checks ({tcp, udp}: 'ok' | 'fail' | 'checking' | undefined).
+   */
+  function viewOf(state, { checks = {}, now = Date.now(), error = '', pin = null, ended = '' } = {}) {
+    if (ended === 'tampered' || (ended === 'gone' && state && !state.joined && !state.expired)) {
+      const title = ended === 'tampered' ? 'This setup report changed its server' : 'The server deleted its setup report';
+      const body =
+        ended === 'tampered'
+          ? 'A newer report names another server than the first one did, so Taskdesk stopped watching it. Someone else may have your setup token (it is in the user data). Join only with a code you make on your server: sudo taskdesk-join'
+          : 'It does that once the first device joined, or when the token ran out. Make a join code on the server with: sudo taskdesk-join';
+      return { phase: ended, title, body, steps: [], server: { ip: (pin && pin.ip) || '', meshHost: (pin && pin.meshHost) || '', provider: 'other', providerName: PROVIDERS.other.name }, log: [], join: null, checks: { due: false }, fix: null, at: 0, error: '' };
+    }
+    if (!state) {
+      return { phase: 'waiting', title: 'Waiting for your server', body: 'Your server reports here once it has started and downloaded the installer, usually a minute or two after you created it. (Once your first device joined, the server deletes its report, and this stays empty.)', steps: STEPS.map((s) => ({ ...s, status: 'pending', text: '' })), server: { ip: '', meshHost: '', provider: 'other', providerName: PROVIDERS.other.name }, log: [], join: null, checks: { due: false }, fix: null, at: 0, error };
+    }
+    const byId = new Map((state.steps || []).map((s) => [s.id, s]));
+    const steps = STEPS.map((s) => {
+      const r = byId.get(s.id) || {};
+      return { id: s.id, label: s.label, status: ['pending', 'running', 'done', 'failed'].includes(r.status) ? r.status : 'pending', text: typeof r.text === 'string' ? r.text : '' };
+    });
+    const failed = steps.find((s) => s.status === 'failed');
+    const server = { ...(state.server || {}) };
+    if (pin && pin.meshHost) server.meshHost = pin.meshHost;
+    if (pin && pin.ip) server.ip = pin.ip;
+    const provider = providerOf(server.provider);
+    // A join code only for the server this setup named: its control host must be the (pinned) network host.
+    const host = String(server.meshHost || '').toLowerCase();
+    const join = state.join && typeof state.join.code === 'string' && host && joinHost(state.join.code) === host ? { code: state.join.code, until: Number(state.join.until) || 0, host } : null;
+    const fwBad = checks.tcp === 'fail' || checks.udp === 'fail';
+    const fix = fwBad ? { provider: server.provider || 'other', name: provider.name, text: provider.fix, ports: PORTS } : null;
+    let phase = 'running';
+    let title = 'Setting up your server';
+    let body = state.current || '';
+    if (state.noReport) (phase = 'noreport'), (title = 'This release cannot report its setup'), (body = String(state.noReport));
+    else if (state.expired) (phase = 'expired'), (title = 'This setup token has expired'), (body = 'It lives 48 hours. Make a join code on the server with: sudo taskdesk-join');
+    else if (state.joined) (phase = 'joined'), (title = 'Your device joined the server'), (body = 'The setup is finished. This token no longer works.');
+    else if (failed) (phase = 'failed'), (title = `The setup stopped: ${failed.label}`), (body = failed.text || state.current || '');
+    else if (join && join.until > now) (phase = 'ready'), (title = 'Your server is ready'), (body = 'Join it with the code below. It works once, for one device.');
+    else if (join) (phase = 'running'), (title = 'Your server is ready'), (body = 'The last join code ran out. A fresh one comes within a few minutes.');
+    return {
+      phase,
+      title,
+      body,
+      steps,
+      server: { ip: server.ip || '', meshHost: server.meshHost || '', provider: server.provider || 'other', providerName: provider.name },
+      log: Array.isArray(state.log) ? state.log.map(String).slice(-40) : [],
+      join: phase === 'ready' ? join : null,
+      checks: { tcp: checks.tcp, udp: checks.udp, due: firewallDue(state, now) },
+      fix,
+      at: Number(state.at) || 0,
+      error,
+    };
+  }
+
+  /** The user data with the token inside: cloud-config (most providers) or a plain bash script. */
+  function userData(token, kind = 'cloud') {
+    parseToken(token);
+    if (kind === 'bash') {
+      return `#!/bin/bash\n# Taskdesk on a new Ubuntu 24.04 server. Watch it: ${watchUrl(token)}\ncurl -fsSL ${INSTALL_URL} | TASKDESK_NETWORK=mesh TASKDESK_CLAIM=${token} bash\n`;
+    }
+    return [
+      '#cloud-config',
+      `# Taskdesk on a new Ubuntu 24.04 server. Watch it: ${watchUrl(token)}`,
+      'write_files:',
+      '  - path: /root/.taskdesk-bootstrap.env',
+      "    permissions: '0600'",
+      '    content: |',
+      '      TASKDESK_NETWORK=mesh',
+      `      TASKDESK_CLAIM=${token}`,
+      'runcmd:',
+      `  - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL ${INSTALL_URL} | bash; rm -f /root/.taskdesk-bootstrap.env']`,
+      '',
+    ].join('\n');
+  }
+
+  /** The website's watch page for a token: the token only in the fragment, which no server ever sees. */
+  const watchUrl = (token) => `${WATCH_PAGE}#${token}`;
+  /** The desktop app's link for a token. */
+  const setupLink = (token) => `taskdesk://setup?c=${token}`;
+  const looksLikeSetup = (text) => /^\s*taskdesk:\/\/setup\?/i.test(String(text || ''));
+
+  /** A relay address this side may ask: https, or plain http only on this computer (tests and a local relay). */
+  const relayOk = (url) => /^https:\/\/[^/\s]+(\/\S*)?$/i.test(String(url || '')) || /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/\S*)?$/i.test(String(url || ''));
+
+  /** The relay's address for a token's state. */
+  const stateUrl = (relay, id) => `${String(relay || RELAY).replace(/\/+$/, '')}/s/${id}`;
+
+  // ---------- STUN (RFC 5389) for the desktop app's UDP check; the website uses RTCPeerConnection instead ----------
+
+  const MAGIC = 0x2112a442;
+  /** A binding request with this 12-byte transaction id. */
+  function stunRequest(txid) {
+    const b = new Uint8Array(20);
+    const v = new DataView(b.buffer);
+    v.setUint16(0, 0x0001);
+    v.setUint16(2, 0);
+    v.setUint32(4, MAGIC);
+    b.set(txid, 8);
+    return b;
+  }
+  /** The mapped address of a binding success answer to `txid`, or null when the packet is not that. */
+  function stunParse(packet, txid) {
+    const b = packet instanceof Uint8Array ? packet : new Uint8Array(packet);
+    if (b.length < 20) return null;
+    const v = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    if (v.getUint16(0) !== 0x0101 || v.getUint32(4) !== MAGIC) return null;
+    for (let i = 0; i < 12; i++) if (b[8 + i] !== txid[i]) return null;
+    const len = v.getUint16(2);
+    let o = 20;
+    while (o + 4 <= Math.min(b.length, 20 + len)) {
+      const type = v.getUint16(o);
+      const l = v.getUint16(o + 2);
+      if ((type === 0x0020 || type === 0x0001) && l >= 8 && b[o + 5] === 0x01) {
+        const xor = type === 0x0020;
+        const port = v.getUint16(o + 6) ^ (xor ? MAGIC >>> 16 : 0);
+        const ip = [0, 1, 2, 3].map((k) => b[o + 8 + k] ^ (xor ? (MAGIC >>> (24 - 8 * k)) & 0xff : 0)).join('.');
+        return { ip, port };
+      }
+      o += 4 + l + ((4 - (l % 4)) % 4);
+    }
+    return { ip: '', port: 0 };
+  }
+
+  return {
+    PREFIX,
+    AAD,
+    RELAY,
+    WATCH_PAGE,
+    CLAIM_HOURS,
+    STEPS,
+    PROVIDERS,
+    PORTS,
+    b64url,
+    unb64url,
+    makeToken,
+    idOf,
+    parseToken,
+    deriveKeys,
+    seal,
+    open,
+    providerOf,
+    firewallDue,
+    viewOf,
+    joinHost,
+    createTracker,
+    userData,
+    watchUrl,
+    setupLink,
+    looksLikeSetup,
+    stateUrl,
+    relayOk,
+    stunRequest,
+    stunParse,
+  };
+});

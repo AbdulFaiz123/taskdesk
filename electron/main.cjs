@@ -23,6 +23,9 @@ const cuaDriver = require('./cuadriver.cjs');
 const serverVersion = require('./serverversion.cjs');
 const linux = require('./linux.cjs');
 const mesh = require('./mesh.cjs');
+const setupClaim = require('./setupclaim.cjs');
+const setupPageMod = require('./setuppage.cjs');
+const setupWatch = require('./setupwatch.cjs');
 
 const MAC = process.platform === 'darwin';
 const WIN = process.platform === 'win32';
@@ -396,18 +399,32 @@ let lastKickstart = 0;
 const PROBE_MS = 6000;
 const LOAD_MS = 30_000;
 
+// The address of the app's own page in the main window (the start page or the setup page, both data: URLs). Only a
+// navigation from that page may start the setup actions (taskdesk-setup://…): a server's page cannot.
+// (Chromium may write a data: URL back slightly differently, so a data: page shown while the app shows its own page
+// counts too; a server's page is http(s), and pages cannot navigate the window to data: themselves.)
+let ownPage = '';
+const onOwnPage = () => {
+  if (!win || !ownPage) return false;
+  const here = win.webContents.getURL();
+  return here === ownPage || (here.startsWith('data:') && (showingOffline || setupShown));
+};
+
 function showOffline(state) {
-  if (!win) return;
+  if (!win || setupOpen) return;
+  state = { ...state, setupLabel: readSetup() ? 'Back to your server setup' : 'Set up a new server' };
   if (showingOffline && win.webContents.getURL().startsWith('data:')) {
     win.webContents.executeJavaScript(`window.tdState && window.tdState(${JSON.stringify(state)})`).catch(() => {});
     return;
   }
   showingOffline = true;
-  win.loadURL(connect.offlinePage(state)).catch(() => {});
+  ownPage = connect.offlinePage(state);
+  win.loadURL(ownPage).catch(() => {});
 }
 
 function scheduleRetry(reason) {
   clearTimeout(retryTimer);
+  if (setupOpen) return; // the setup page stays until the person leaves it
   const wait = connect.backoff(attempt);
   attempt += 1;
   showOffline(connect.pageState({ url: URL, reason, nextAt: Date.now() + wait, attempt, mac: MAC, privateSide: Boolean(PRIVATE_URL), mesh: MESH }));
@@ -552,6 +569,7 @@ async function joinServer(code) {
     }
     server.writeMesh(SERVER_FILE, { control: j.control, target: j.target, port });
     console.log(`[mesh] joined ${mesh.serverName(j.target)}`);
+    forgetSetup(); // a server set up without SSH: done once this computer is in
   } catch (err) {
     node?.stop();
     return fail(err);
@@ -666,6 +684,14 @@ function createWindow() {
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {
+    // "Set up a new server" and the setup page's own buttons (setuppage.cjs).
+    const sa = setupPageMod.parseAction(url);
+    if (sa) {
+      e.preventDefault();
+      if (onOwnPage()) setupAction(sa);
+      else console.log('[setup] ignored a setup action from a page that is not the app’s own');
+      return;
+    }
     if (url.startsWith(connect.RETRY_URL)) {
       e.preventDefault();
       retryNow();
@@ -1054,6 +1080,7 @@ function menu() {
         ...appItems,
         { type: 'separator' },
         { label: 'Change Server…', click: () => changeServer() },
+        { label: 'Set Up a New Server…', click: () => openSetup(null) },
         ...(computer ? [{ label: computerLabel(), enabled: false }, ...(computer.grants().size ? [{ label: 'Ask Again for Every Task', click: () => (computer.forgetGrants(), menu()) }] : [])] : []),
         { type: 'separator' },
         ...(upd && upd.state() !== 'off' ? [{ type: 'separator' }, { label: updateLabel(), click: () => updateNow() }] : []),
@@ -1084,6 +1111,7 @@ function menu() {
         item('Command Palette…', 'palette', 'Cmd+K'),
         { type: 'separator' },
         { label: 'Change Server…', click: () => changeServer() },
+        { label: 'Set Up a New Server…', click: () => openSetup(null) },
       ],
     }]),
     { role: 'editMenu' },
@@ -1177,25 +1205,44 @@ async function openProtocol(url) {
   }
   if (win.isMinimized()) win.restore();
   win.show();
+  // taskdesk://setup?c=tdc1_…: watch that server's setup. Watching is harmless; a token that did not come from this
+  // app or the person's own paste joins only on their click (the setup page's Join now), never by itself.
+  if (setupClaim.looksLikeSetup(url)) {
+    try {
+      return void openSetup(setupClaim.parseToken(url).token, { trusted: false });
+    } catch (err) {
+      return void openSetup(null, { error: String(err?.message || err) });
+    }
+  }
   if (!mesh.looksLikeJoin(url)) return;
   // A link can come from anywhere (a web page, a mail): switching the app's server needs the person's own yes.
-  let name = '';
+  if (await confirmJoin(url)) void joinServer(url);
+}
+
+/**
+ * The person's yes before joining with a code that did not come from their own typing: a join link, and the join code
+ * of a server setup. It names the server by its address (the code's control host), the one thing the person can check
+ * against what they expect (`expect`: the setup's IP and its network host); every server's network name is the same.
+ * A code that does not even parse returns true: joinServer then shows why on the start page.
+ */
+async function confirmJoin(code, { expect = '' } = {}) {
+  let host = '';
   try {
-    name = mesh.serverName(mesh.parseJoin(url).target);
-  } catch (err) {
-    return void joinServer(url); // shows why on the start page
+    host = new globalThis.URL(mesh.parseJoin(code).control).host;
+  } catch {
+    return true;
   }
-  const current = MESH ? mesh.serverName(MESH.target) : server.read(SERVER_FILE) ? new globalThis.URL(URL).host : '';
+  const current = MESH ? new globalThis.URL(MESH.control || 'https://x').host : server.read(SERVER_FILE) ? new globalThis.URL(URL).host : '';
   const { response } = await dialog.showMessageBox(win, {
     type: 'question',
-    message: `Join the Taskdesk server ${name}?`,
-    detail: `This computer joins the server's Taskdesk network, and Taskdesk opens on it${current && current !== name ? ` instead of ${current}` : ''}. Only join with a code you made yourself in Settings › Taskdesk network.`,
-    buttons: ['Join', 'Cancel'],
+    message: `Join the Taskdesk server at ${host}?`,
+    detail: `${expect ? `${expect}\n\n` : ''}This computer joins that server's Taskdesk network, and Taskdesk opens on it${current && current !== host ? ` instead of ${current}` : ''}. Only join a server you set up yourself, with a code you made in Settings › Taskdesk network or a setup you started.`,
+    buttons: [`Join ${host}`, 'Cancel'],
     defaultId: 0,
     cancelId: 1,
     noLink: true,
   });
-  if (response === 0) void joinServer(url);
+  return response === 0;
 }
 
 // The local service (launchd dev.taskdesk.service) also runs the Mac agent: the link that lets a Taskdesk server use
@@ -1244,6 +1291,149 @@ function changeServer() {
     ...connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC, changing: true }),
     body: 'Enter the address of your Taskdesk server, or paste a join code from Settings › Taskdesk network. Taskdesk starts again on it.',
   });
+}
+
+// Set up a new server without SSH (docs/deploy.md, "Without SSH"; setupclaim.cjs, setupwatch.cjs, setuppage.cjs): a
+// setup token made here (or pasted), the user data to paste into the cloud provider, then the server's install live
+// from the setup relay, a firewall check from this computer, and the join (joinServer) once the code is there. The
+// token being watched is kept in setup.json (0600) until the join, so a restart of the app goes on watching.
+const SETUP_FILE = path.join(app.getPath('userData'), 'setup.json');
+let setupOpen = false;
+let setupModel = null;
+let watcher = null;
+let setupShown = false;
+
+function readSetup() {
+  try {
+    const j = JSON.parse(fs.readFileSync(SETUP_FILE, 'utf8'));
+    setupClaim.parseToken(j.token);
+    if (Date.now() - (j.at || 0) > setupClaim.CLAIM_HOURS * 3600_000) return null;
+    return j;
+  } catch {
+    return null;
+  }
+}
+function saveSetup(token, trusted) {
+  fs.mkdirSync(path.dirname(SETUP_FILE), { recursive: true });
+  fs.writeFileSync(SETUP_FILE, `${JSON.stringify({ token, trusted, at: readSetup()?.token === token ? readSetup().at : Date.now() })}\n`, { mode: 0o600 });
+}
+function forgetSetup() {
+  watcher?.stop();
+  watcher = null;
+  fs.rmSync(SETUP_FILE, { force: true });
+}
+
+function renderSetup() {
+  if (!win || !setupModel) return;
+  if (setupShown && win.webContents.getURL().startsWith('data:')) {
+    win.webContents.executeJavaScript(`window.tdSetup && window.tdSetup(${JSON.stringify(setupModel)})`).catch(() => {});
+    return;
+  }
+  setupShown = true;
+  showingOffline = false;
+  ownPage = setupPageMod.setupPage(setupModel);
+  win.loadURL(ownPage).catch(() => {});
+}
+
+/** The setup page: watching `token` (or the saved one), else the start with "Make a setup token" and the paste field. */
+function openSetup(token, { trusted = true, fresh = false, error = '' } = {}) {
+  if (!win) return;
+  clearTimeout(retryTimer);
+  retryTimer = null;
+  setupOpen = true;
+  setupShown = false;
+  const saved = readSetup();
+  if (!token && saved) ({ token, trusted } = saved);
+  if (!token) {
+    setupModel = { mode: 'start', error };
+    return renderSetup();
+  }
+  watcher?.stop();
+  saveSetup(token, trusted);
+  setupModel = { mode: 'watch', token, trusted, fresh, cloud: setupClaim.userData(token), bash: setupClaim.userData(token, 'bash'), watchUrl: setupClaim.watchUrl(token), view: setupClaim.viewOf(null), joining: false };
+  renderSetup();
+  watcher = setupWatch.createWatcher({
+    token,
+    onView: (view) => {
+      if (!setupModel || setupModel.token !== token) return;
+      setupModel = { ...setupModel, view };
+      renderSetup();
+    },
+    // A token made or pasted here asks to join at once (the dialog names the server); a linked one waits for a click.
+    onJoin: (code) => {
+      console.log('[setup] the join code is there');
+      if (trusted) void setupJoin(code);
+    },
+    // Joined, expired, deleted after a report, or a report that named another server: stop and forget the token here.
+    onEnd: (ended) => {
+      console.log('[setup] ended:', ended);
+      watcher = null;
+      fs.rmSync(SETUP_FILE, { force: true });
+    },
+  }).start();
+}
+
+async function setupJoin(code) {
+  if (!setupModel || setupModel.joining) return;
+  const v = setupModel.view || {};
+  // Only the code the watcher accepted (control host = the server this setup named first), and only with a yes.
+  if (!v.join || v.join.code !== code) return;
+  setupModel = { ...setupModel, joining: true };
+  renderSetup();
+  const srv = v.server || {};
+  const expect = `Your setup reported this server: ${[srv.ip, srv.meshHost].filter(Boolean).join(' · ')}.`;
+  if (!(await confirmJoin(code, { expect }))) {
+    if (setupModel) setupModel = { ...setupModel, joining: false };
+    return renderSetup();
+  }
+  if (!setupModel || !setupModel.view?.join || setupModel.view.join.code !== code) return;
+  watcher?.stop();
+  watcher = null;
+  // joinServer shows its own pages (joining, or why it failed: the start page offers the setup again).
+  setupOpen = false;
+  setupShown = false;
+  void joinServer(code);
+}
+
+function closeSetup() {
+  watcher?.stop();
+  watcher = null;
+  setupOpen = false;
+  setupShown = false;
+  setupModel = null;
+  showingOffline = false;
+  attempt = 0;
+  void load();
+}
+
+function setupAction({ action, params }) {
+  if (action === 'open') return openSetup(null);
+  if (action === 'new') return void setupClaim.makeToken().then((t) => openSetup(t, { trusted: true, fresh: true }));
+  if (action === 'watch') {
+    try {
+      return openSetup(setupClaim.parseToken(params.get('t') || '').token, { trusted: true });
+    } catch (err) {
+      setupModel = { mode: 'start', error: String(err?.message || err) };
+      return renderSetup();
+    }
+  }
+  if (action === 'join') {
+    const code = setupModel?.view?.join?.code;
+    if (code) setupJoin(code);
+    return;
+  }
+  if (action === 'copy') {
+    const what = params.get('what');
+    const m = setupModel || {};
+    const text = what === 'cloud' ? m.cloud : what === 'bash' ? m.bash : what === 'watch' ? m.watchUrl : what === 'code' ? m.view?.join?.code : '';
+    if (text) clipboard.writeText(text);
+    return;
+  }
+  if (action === 'cancel') {
+    // Leaving the watch forgets the token on this computer (the server goes on; paste the token again to watch again).
+    if (setupModel?.mode === 'watch') forgetSetup();
+    return closeSetup();
+  }
 }
 
 // TASKDESK_SMOKE=1 (CI, scripts/build-desktop.mjs): start, draw the first page, quit. Exit code 0 when the window drew.

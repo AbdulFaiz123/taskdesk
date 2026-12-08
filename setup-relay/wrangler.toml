@@ -1,0 +1,38 @@
+# Taskdesk setup relay: a new server set up without SSH reports its install and, at the end, a join code here; the
+# person's desktop app or the website's /setup page reads it. Everything is sealed on the server with a key the relay
+# never sees; the relay only keeps the newest blob per setup for 48 hours. Spec: setup-relay/README.md.
+name = "taskdesk-setup-relay"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = false
+
+routes = [
+  { pattern = "linedesk.ai/api/taskdesk-setup/*", zone_name = "linedesk.ai" },
+]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "taskdesk-setup-relay"
+# Made at the first deploy (README, "Deploy"): npx wrangler d1 create taskdesk-setup-relay, then its id here.
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
+
+# Reads (a page polls every 3 s) are limited without a database write: Cloudflare's rate limiting, per hashed address.
+[[ratelimits]]
+name = "READ_LIMIT"
+namespace_id = "7301"
+  [ratelimits.simple]
+  limit = 120
+  period = 60
+
+[triggers]
+crons = ["17 * * * *"]  # hourly: delete setups older than 48 hours and old counters
+
+[vars]
+PAUSED = "0"
+# Pages that may read from the browser (CORS); the desktop app needs none.
+ORIGINS = "https://taskdesk.dev,https://www.taskdesk.dev"
+
+# No request logs: observability stays off, the code logs no payloads.
+[observability]
+enabled = false

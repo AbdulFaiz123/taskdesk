@@ -6,6 +6,8 @@
 # Taskdesk desktop app or scan it with the phone app, and you are in as the server's admin. A new code any time:
 # `sudo taskdesk-join`. Progress meanwhile: `tail -f /var/log/taskdesk-bootstrap.log` over the same SSH.
 # Tailscale instead: add TASKDESK_NETWORK=tailscale and TS_AUTHKEY=tskey-auth-… (a pre-approved key) below.
+# Without SSH: add TASKDESK_CLAIM=tdc1_… (a setup token from the desktop app or https://taskdesk.dev/deploy.html) below;
+# the install then shows on that page and the join code appears there (docs/deploy.md, "Without SSH").
 # The guide: https://github.com/taskdeskdev/taskdesk/blob/master/docs/deploy.md
 write_files:
   - path: /root/.taskdesk-bootstrap.env

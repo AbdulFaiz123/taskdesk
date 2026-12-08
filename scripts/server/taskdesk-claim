@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Keeps a setup without SSH going until its person is in (docs/deploy.md, "Without SSH"). mesh-first.sh installs this
+# as /usr/local/sbin/taskdesk-claim with taskdesk-claim.timer (every 2 minutes) when the server has a claim
+# (/etc/taskdesk/claim, the setup token from the user data). Each run, as root:
+#  - the claim is older than 48 hours (/etc/taskdesk/claim-created, written by bootstrap.sh): report "expired" once;
+#  - the first admin's first device joined (a Headscale node of <admin>@taskdesk.invalid): report "joined" once and
+#    expire every join code of that person that is still open, so no second device joins with one;
+#  - 10 minutes after either: the report is deleted from the setup relay, the claim removed and the timer stopped;
+#  - else, when the join code on the setup page has less than 10 minutes left: a fresh one (30 minutes, one device).
+# The ends are kept in files of this script's own (joined-at, expired-at), so they also work while the relay is off
+# (TASKDESK_SETUP_RELAY=off in /etc/taskdesk/claim.env, which the unit reads) or does not answer.
+# A used claim never yields another code: its id is kept in /etc/taskdesk/claim-used, which bootstrap.sh checks.
+set -euo pipefail
+# The paths can be moved for a test (TASKDESK_CLAIM_FILE and the others; setup-report.mjs reads the same names).
+CLAIM="${TASKDESK_CLAIM_FILE:-/etc/taskdesk/claim}"
+CREATED="${TASKDESK_CLAIM_CREATED:-/etc/taskdesk/claim-created}"
+USED="${TASKDESK_CLAIM_USED:-/etc/taskdesk/claim-used}"
+STATE="${TASKDESK_SETUP_STATE:-/var/lib/taskdesk-setup/state.json}"
+MARKS="$(dirname "$STATE")"
+APP="${TASKDESK_APP:-/srv/taskdesk/app}"
+REPORT="$APP/scripts/server/setup-report.mjs"
+MESH="$APP/scripts/server/mesh.sh"
+PEOPLE="${TASKDESK_PEOPLE:-/srv/taskdesk/data/people.json}"
+LOCK="${TASKDESK_CLAIM_LOCK:-/run/lock/taskdesk-claim.lock}"
+HS="${TASKDESK_HEADSCALE:-headscale}"
+[ "$(id -u)" = 0 ] || [ -n "${TASKDESK_CLAIM_FILE:-}" ] || { echo "Run it as root" >&2; exit 1; }
+
+stop_timer() { systemctl disable --now taskdesk-claim.timer >/dev/null 2>&1 || true; }
+report() { timeout 30 node "$REPORT" "$@" || true; }
+hs() { timeout 20 "$HS" -c /etc/headscale/config.yaml "$@"; }
+mark() { [ -s "$MARKS/$1" ] && cat "$MARKS/$1" || echo 0; }
+set_mark() { install -d -m 0700 "$MARKS" && printf '%s\n' "$2" >"$MARKS/$1"; }
+
+[ -s "$CLAIM" ] || { stop_timer; exit 0; }
+exec 9>"$LOCK"
+flock -w 60 9
+
+now=$(($(date +%s) * 1000))
+created="$(head -1 "$CREATED" 2>/dev/null | tr -dc 0-9)"
+# No created file (a claim from before it): the claim file's own time.
+[ -n "$created" ] || created="$(($(stat -c %Y "$CLAIM") * 1000))"
+joined_at="$(mark joined-at)"
+expired_at="$(mark expired-at)"
+until_ms="$(jq -r '.join.until // 0' "$STATE" 2>/dev/null || echo 0)"
+
+finish() {
+  report delete
+  id="$(sed -n 's/^tdc1_\([A-Za-z0-9_-]\{22\}\)_.*/\1/p' "$CLAIM")"
+  [ -z "$id" ] || printf '%s\n' "$id" >>"$USED"
+  chmod 0600 "$USED" 2>/dev/null || true
+  rm -f "$CLAIM" "$CREATED" "$MARKS/joined-at" "$MARKS/expired-at"
+  echo "taskdesk-claim: the setup is over; claim removed"
+  stop_timer
+}
+
+# The end, reported a while ago: clean up.
+if { [ "$joined_at" != 0 ] && [ $((now - joined_at)) -gt 600000 ]; } || { [ "$expired_at" != 0 ] && [ $((now - expired_at)) -gt 600000 ]; }; then
+  finish
+  exit 0
+fi
+[ "$joined_at" = 0 ] && [ "$expired_at" = 0 ] || exit 0
+
+# First the age: an old claim ends whatever else is true.
+if [ $((now - created)) -gt $((48 * 3600 * 1000)) ]; then
+  set_mark expired-at "$now"
+  report expired
+  echo "taskdesk-claim: the claim is older than 48 hours"
+  exit 0
+fi
+
+person="$(jq -r '[.people[]? | select(.admin == true)][0].id // empty' "$PEOPLE" 2>/dev/null || true)"
+[ -n "$person" ] || { echo "taskdesk-claim: no admin in $PEOPLE yet"; exit 0; }
+user="$person@taskdesk.invalid"
+nodes="$(hs nodes list -o json 2>/dev/null || echo '[]')"
+n="$(jq --arg u "$user" '[.[]? | select((.user.name // .user.username // "") == $u)] | length' <<<"$nodes" 2>/dev/null || echo 0)"
+if [ "$n" != 0 ]; then
+  set_mark joined-at "$now"
+  # The codes this setup handed out (and any other open one of that person) end now: one device joined, no second.
+  keys="$(hs preauthkeys list -o json 2>/dev/null || echo '[]')"
+  for kid in $(jq -r --arg u "$user" '.[]? | select((.user.name // .user.username // "") == $u) | .id' <<<"$keys" 2>/dev/null); do
+    hs preauthkeys expire --id "$kid" >/dev/null 2>&1 || echo "taskdesk-claim: could not expire join code $kid" >&2
+  done
+  report joined
+  echo "taskdesk-claim: $person's first device joined; their open join codes are expired"
+  exit 0
+fi
+# Nobody would see a code while the relay is off: make none.
+[ "${TASKDESK_SETUP_RELAY:-}" != off ] || exit 0
+if [ $((until_ms - now)) -lt 600000 ]; then
+  code="$(timeout 30 "$MESH" --join "$person" --raw)" || { echo "taskdesk-claim: no join code (mesh.sh --join failed)" >&2; exit 0; }
+  printf '%s' "$code" | report join "$((now + 30 * 60 * 1000))"
+  echo "taskdesk-claim: a fresh join code for $person is on the setup page"
+fi

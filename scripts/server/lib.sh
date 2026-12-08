@@ -13,7 +13,7 @@ CHANGED=0
 ok() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 info() { printf '  · %s\n' "$*"; }
 warn() { printf '  \033[33m!\033[0m %s\n' "$*"; }
-die() { printf '  \033[31m✗\033[0m %s\n' "$*" >&2; exit 1; }
+die() { DIE_MSG="$*"; printf '  \033[31m✗\033[0m %s\n' "$*" >&2; exit 1; }
 step() { printf '\n%s\n' "$*"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 dry() { [ "$DRY_RUN" = 1 ]; }
@@ -116,3 +116,59 @@ mem_share() {
     *) echo "$1" ;;
   esac
 }
+
+# A setup without SSH (docs/deploy.md, "Without SSH"): the install reports its steps, sealed, to the setup relay, where
+# the person's desktop app or the website's /setup page shows them (setup-report.mjs next to this file). Without a claim
+# (/etc/taskdesk/claim), without node, in a dry run or when the relay is down it does nothing; it never fails the caller.
+# setup_report ARGS...: one call of setup-report.mjs (join reads the code from stdin).
+SETUP_REPORT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/setup-report.mjs"
+setup_report() {
+  if [ ! -s "${TASKDESK_CLAIM_FILE:-/etc/taskdesk/claim}" ] || [ ! -f "$SETUP_REPORT" ] || ! have node || dry; then return 0; fi
+  local relay="${TASKDESK_SETUP_RELAY:-}"
+  # The relay the user data named (bootstrap.sh keeps it in claim.env), also for a later run outside the bootstrap.
+  [ -n "$relay" ] || relay="$(sed -n 's/^TASKDESK_SETUP_RELAY=//p' /etc/taskdesk/claim.env 2>/dev/null | tail -1)"
+  if [ -n "$relay" ]; then TASKDESK_SETUP_RELAY="$relay" timeout 30 node "$SETUP_REPORT" "$@" || true
+  else timeout 30 node "$SETUP_REPORT" "$@" || true; fi
+}
+
+# metadata_guard DEPLOY_DIR: only root may ask the cloud's metadata service (169.254.169.254, fd00:ec2::254), where the
+# user data (a setup token) and on some clouds the machine's credentials are; the agents' users may not. nftables, a
+# table of its own (ufw untouched), loaded at every boot by taskdesk-metadata-guard.service. METADATA_GUARD=0: off.
+metadata_guard() {
+  local deploy="$1"
+  if [ "${METADATA_GUARD:-1}" = 0 ]; then
+    systemd_up && run systemctl disable --now taskdesk-metadata-guard.service >/dev/null 2>&1 || true
+    ok "cloud metadata: open to every user (METADATA_GUARD=0)"
+    return 0
+  fi
+  have nft || { [ -n "${_APT_UPDATED:-}" ] || run apt-get update -qq; apt_install nftables; }
+  install_copy "$deploy/taskdesk-metadata-guard.nft" /etc/taskdesk/metadata-guard.nft 0644
+  install_copy "$deploy/taskdesk-metadata-guard.service" /etc/systemd/system/taskdesk-metadata-guard.service
+  if dry; then return 0; fi
+  if systemd_up; then
+    systemctl daemon-reload
+    systemctl enable taskdesk-metadata-guard.service >/dev/null 2>&1 || true
+    systemctl restart taskdesk-metadata-guard.service || { warn "cloud metadata guard did not load (nft -f /etc/taskdesk/metadata-guard.nft)"; return 0; }
+  else
+    nft -f /etc/taskdesk/metadata-guard.nft || { warn "cloud metadata guard did not load"; return 0; }
+  fi
+  ok "cloud metadata (169.254.169.254): root only"
+}
+# setup_step <id> [text]: this step runs now; setup_done [text]: it is done. A step that fails in between is reported
+# with the die message and the log's tail (setup_fail_trap sets the EXIT trap for that).
+SR_STEP=""
+setup_step() {
+  SR_STEP="$1"
+  shift
+  setup_report step "$SR_STEP" running "$*"
+}
+setup_done() {
+  if [ -n "$SR_STEP" ]; then setup_report step "$SR_STEP" "done" "$*"; fi
+  SR_STEP=""
+}
+setup_on_exit() {
+  local rc=$?
+  if [ "$rc" != 0 ] && [ -n "$SR_STEP" ]; then setup_report step "$SR_STEP" failed "${DIE_MSG:-stopped (exit $rc)}"; fi
+  return "$rc"
+}
+setup_fail_trap() { trap setup_on_exit EXIT; }

@@ -1,0 +1,103 @@
+{
+  "about": "Written by scripts/setup-report.test.mjs (UPDATE_CASES=1): the server seals, electron/setupclaim.cjs opens.",
+  "cases": [
+    {
+      "claim": "tdc1_0_5nP8E_PEOViv8j9BPLlA_DRQbIikwNz5FTFNaYWhvdn2Ei5KZoKeutbzDytHY3-Y",
+      "nonce": "ERgfJi00O0JJUFde",
+      "write": "lwi2kdNVXx-P9Ks7cLyr_fHNbbvpdKoNwsNMehtrnF0",
+      "state": {
+        "v": 1,
+        "id": "0_5nP8E_PEOViv8j9BPLlA",
+        "seq": 1,
+        "at": 1800000000000,
+        "created": 1800000000000,
+        "steps": [
+          {
+            "id": "start",
+            "status": "done"
+          },
+          {
+            "id": "code",
+            "status": "pending"
+          },
+          {
+            "id": "install",
+            "status": "pending"
+          },
+          {
+            "id": "network",
+            "status": "pending"
+          },
+          {
+            "id": "person",
+            "status": "pending"
+          },
+          {
+            "id": "harden",
+            "status": "pending"
+          },
+          {
+            "id": "join",
+            "status": "pending"
+          }
+        ],
+        "current": "The server started.",
+        "server": {}
+      },
+      "sealed": "ERgfJi00O0JJUFde-UkOLx-N1udX7Lg_O51pmwSb6WNXjodLsePj7QDPocYjYH_eVL-KctGojnWrX5ERjh3nysMko_4LDmxZRea1_yqjfE8VQwGFEBIGo4P9JZvC0ebJm4NLX_3Jy9P0s8AKTGsc3kJBCJh3PF0NQKMq5kgYhZlM5rRgs1CFjKPTrHZEtqiJCSkM3lUnyurrgoRwR9Tvcft4-xlfjM77XPmUwoIDPn3JmcLfZlz-BbDbLDPWLgFRN4lnDPwaMj3a9KmGXrNfnCEKK2rBV_zdUdNZkBURdk69b3C-H8mOwNyIyTvI9SVVj4EG_XDiqbKws3tu0rNMI604tvoUDX3ScrzGHBlgMUNEA5o8YowbfUn-9eyyZvDXSCAAFbV-pOt1JR9UGzC5BJZN1yZf9NMh-a-_rUKrGAXVdN3gTNkdzkJA3RIqbvoRaOEa1PO9b-QkSHXSBGzEOWmjxpLTrIZkUKkqk0QfAN_Ogqp4ftTlTvBV9wDIto85JUOXUoPQ67fgWHMNzoUDOi0oaMnyjD_vnQ"
+    },
+    {
+      "claim": "tdc1_b8Ufy04_OW-OS66zXsg3ew_GiEoLzY9REtSWWBnbnV8g4qRmJ-mrbS7wsnQ197l7PM",
+      "nonce": "IikwNz5FTFNaYWhv",
+      "write": "v6giw-6rNeC98qXfZ1nqQvDfnwKgn4mSK-EqNk1nFuI",
+      "state": {
+        "v": 1,
+        "id": "b8Ufy04_OW-OS66zXsg3ew",
+        "seq": 2,
+        "at": 1800000000000,
+        "created": 1800000000000,
+        "steps": [
+          {
+            "id": "start",
+            "status": "done"
+          },
+          {
+            "id": "code",
+            "status": "pending"
+          },
+          {
+            "id": "install",
+            "status": "pending"
+          },
+          {
+            "id": "network",
+            "status": "pending"
+          },
+          {
+            "id": "person",
+            "status": "pending"
+          },
+          {
+            "id": "harden",
+            "status": "pending"
+          },
+          {
+            "id": "join",
+            "status": "pending"
+          }
+        ],
+        "current": "Über alles: “quotes” ✓",
+        "server": {
+          "ip": "192.0.2.10",
+          "meshHost": "192-0-2-10.sslip.io",
+          "provider": "aws"
+        },
+        "join": {
+          "code": "taskdesk://join?control=https%3A%2F%2F192-0-2-10.sslip.io&target=taskdesk.mesh.internal%3A80&key=hskey-auth-0123456789abcdef",
+          "until": 1800001800000
+        }
+      },
+      "sealed": "IikwNz5FTFNaYWhvEfxi1W15eKXmUGDy8tl9PNu82YX_sD6qSD2GYbrmmHEho2buBVVo-Lh_xS5eizk7MMUaG1SGci1c5lL1gcHvrOgmVf8F9cDfhZCfRb-ufsXhYJOsU8zcUwIlIrdQsj6arH68FYBvLM41_bfERH1e8LGrmkz9Q_4ir7RTQ7LYxd9mQ82b0OLhzHWPqlZjDbbSdQpRgv4IIYSNNmofA9Vu0mmFovE1MNEMiGKmAjOw2y2q9eDkAY_9yoe0Sai8qHbX6PkZvahzX4toxdqOIWjytFeruUZTOevxp7SN04R7YCTI_ggkjyMK5CzaO4yGnGJEKvYttfKjzq0YAGTagCfOLmZsj9qyiD55eB35L7gNaDoam3tpBw5nVfkYi0FBLc08P5mB-5Zpd4c7BV-WOf0QbxxxccFUkLyBFdbeEELe4mFJ44TO9-ODHNu9tctnw8kl_qSvM_HuUabJVNhO4Ug-CEYYKzjKNPHlK_HVfAFh-1ZHWnarT2oWd0V3qBg1R2LqX11pSs4fXlHJbGHSPnSlmWLlbFw58zCOqpZlhdGwyHCMQNXpLB7QwGXG-25KMHa1djZ8tS2Lm-M5F8nXSXdrTSN4D3SFb054xQiSum_r1lhGqDZ9-ACOWkNuwmNon1jXS0wRDe9fAoaSTesHXnjDsFLcpMrdL5Aq3sI65-f-Z24acMhBkajoU1QASxDxsVZBfX_tjwYljE3Opr1qyAqnJPJkUpJeNtBuzqi1x7Jv8278Etf3SnAtNk0b09Rd53JAfB7pBRNCzYpeEog4wd2kFs_mSSbxLmchf0ddxFN-L4VOvqgHSqHJbMNfxBjeMNoAP7m2tFyYVJqNWOjoOIoT"
+    }
+  ]
+}

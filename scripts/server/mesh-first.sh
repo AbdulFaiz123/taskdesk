@@ -48,13 +48,25 @@ motd() {  # motd <line>...: what an SSH login shows (update-motd.d/90-taskdesk p
   chmod 0644 "$MOTD"
 }
 
+# A setup without SSH: each step goes to the person's setup page too (lib.sh setup_step; nothing without a claim).
+setup_fail_trap
+
 step "1. The Taskdesk network"
+setup_step network "Headscale, the network's own relay and its certificate"
 margs=()
 dry && margs+=(--dry-run)
-"$HERE/mesh.sh" "${margs[@]+"${margs[@]}"}" 2>&1 | sed 's/^/  /'
-[ "${PIPESTATUS[0]}" = 0 ] || die "mesh.sh failed (see above)"
+MESH_OUT="$(mktemp)"
+"$HERE/mesh.sh" "${margs[@]+"${margs[@]}"}" 2>&1 | tee "$MESH_OUT" | sed 's/^/  /'
+if [ "${PIPESTATUS[0]}" != 0 ]; then
+  why="$(grep '✗' "$MESH_OUT" | tail -1 | sed 's/.*✗[^ ]* //' || true)"
+  rm -f "$MESH_OUT"
+  die "${why:-mesh.sh failed (see above)}"
+fi
+rm -f "$MESH_OUT"
+setup_done
 
 step "2. You, the first person"
+setup_step person "You as the first person, the server's admin"
 NEED_INSTALL=0
 if [ -f "$PEOPLE" ] && [ "$(jq '[.people[]?] | length' "$PEOPLE" 2>/dev/null || echo 0)" != 0 ]; then
   ADMIN="$(jq -r '[.people[]? | select(.admin == true)][0].id // empty' "$PEOPLE")"
@@ -83,13 +95,19 @@ if [ "$NEED_INSTALL" = 1 ] || [ ! -f "$DROPIN" ] || ! grep -q "/home/td-$OWNER_I
 else
   ok "the service already serves $OWNER_ID"
 fi
+setup_done
 
 if [ "${WITH_HARDEN:-1}" = 1 ]; then
   step "4. Hardening"
+  setup_step harden "Firewall, automatic security updates, SSH with keys only"
   hargs=()
   dry && hargs+=(--dry-run)
   "$HERE/harden.sh" "${hargs[@]+"${hargs[@]}"}" 2>&1 | sed 's/^/  /'
-  [ "${PIPESTATUS[0]}" = 0 ] || warn "harden.sh failed (see above); Taskdesk works anyway"
+  if [ "${PIPESTATUS[0]}" = 0 ]; then setup_done; else warn "harden.sh failed (see above); Taskdesk works anyway"; setup_done "harden.sh failed; Taskdesk works anyway"; fi
+elif [ "${TASKDESK_SETUP_HARDENED:-0}" = 1 ]; then
+  setup_report step harden "done" "Set up with the install"
+else
+  setup_report step harden "done" "Turned off (WITH_HARDEN=0)"
 fi
 
 CONTROL="$(sed -n 's/^TASKDESK_MESH_CONTROL=//p' "$ETC/env" 2>/dev/null | tail -1)"
@@ -111,7 +129,28 @@ if dry; then
   info "would print a join code for $OWNER_ID (sudo taskdesk-join)"
   exit 0
 fi
-"$HERE/mesh.sh" --join "$OWNER_ID"
+if [ -s "$ETC/claim" ]; then
+  # A setup without SSH: the same code also goes, sealed, to the person's setup page, and taskdesk-claim.timer keeps a
+  # fresh one there until their first device joined (at most 48 hours). The code itself is not in the install log.
+  # The token is in the user data, which the cloud's metadata service hands to anyone on the machine who asks: from
+  # here on only root may (also with WITH_HARDEN=0; harden.sh did it already otherwise).
+  metadata_guard "$ROOT/deploy"
+  setup_step join "A join code for $OWNER_ID"
+  code="$("$HERE/mesh.sh" --join "$OWNER_ID" --raw)" || die "no join code (mesh.sh --join failed)"
+  printf '%s' "$code" | setup_report join "$(($(date +%s) * 1000 + 30 * 60 * 1000))"
+  SR_STEP=""
+  install_copy "$HERE/taskdesk-claim" /usr/local/sbin/taskdesk-claim 0755
+  install_copy "$ROOT/deploy/taskdesk-claim.service" /etc/systemd/system/taskdesk-claim.service
+  install_copy "$ROOT/deploy/taskdesk-claim.timer" /etc/systemd/system/taskdesk-claim.timer
+  if systemd_up; then
+    systemctl daemon-reload
+    systemctl enable --quiet --now taskdesk-claim.timer && ok "taskdesk-claim.timer: a fresh code on your setup page until your first device joined"
+  fi
+  printf '\nYour join code is on the setup page you made the setup token with (the desktop app or taskdesk.dev/setup).\n'
+  printf 'Over SSH: sudo taskdesk-join\n'
+else
+  "$HERE/mesh.sh" --join "$OWNER_ID"
+fi
 echo "SSH: $SSH_NOTE"
 echo "Install the desktop app (https://github.com/taskdeskdev/taskdesk/releases/tag/desktop) or the phone app and paste or scan the code above."
 echo "The code works once, for 30 minutes. A new one: sudo taskdesk-join"

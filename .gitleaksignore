@@ -6,3 +6,9 @@ b49e0d3bde124bc7d1b92efca6e5781446e9ec8c:scripts/smoke-server.sh:generic-api-key
 137ac845d522cb23a1d557192d4892314aa3d2e9:server/bugreport.test.ts:generic-api-key:21
 # The original WebAuthn test vector used SHA-256 of a public seed as its P-256 test key.
 1458b420878b1439111de39d09d9c2e272bf3f1a:server/passkey.cases.json:generic-api-key:51
+# Test vectors of the setup token (made up, used only to test sealing) in electron/setupclaim.cases.json, before the
+# field was renamed to "claim" in the next commit of that branch.
+e5a7b3ad2ca54b5b02439638626a212a9a5105b8:electron/setupclaim.cases.json:generic-api-key:5
+e5a7b3ad2ca54b5b02439638626a212a9a5105b8:electron/setupclaim.cases.json:generic-api-key:50
+9bf75c88c1a29809af74346414869cab98d75c22:electron/setupclaim.cases.json:generic-api-key:5
+9bf75c88c1a29809af74346414869cab98d75c22:electron/setupclaim.cases.json:generic-api-key:50
