@@ -63,7 +63,7 @@ struct DevicesView: View {
                 ProgressView()
             }
         } header: { Text("My devices") } footer: {
-            if mesh?.on == true { HelpText("Your devices on this server's own network. Each one reaches only this server, never another person's devices. Swipe left to remove one.") }
+            if mesh?.on == true { Text("Your devices on this server's own network. Each one reaches only this server, never another person's devices. Swipe left to remove one.") }
         }
     }
 
@@ -89,7 +89,7 @@ struct DevicesView: View {
                 ProgressView()
             }
         } header: { Text("Places") } footer: {
-            HelpText("Where agents run. Add another machine over SSH, remove one or change the default in Settings › Places on the web.")
+            Text("Where agents run. Add another machine over SSH, remove one or change the default in Settings › Places on the web.")
         }
     }
 
@@ -111,7 +111,7 @@ struct DevicesView: View {
         } header: {
             Text(j.kind == "phone" ? "Scan it with the other phone's Taskdesk app" : "Paste it into the desktop app on the computer")
         } footer: {
-            HelpText("Valid once\(j.expires.map { ", until \($0.formatted(date: .omitted, time: .shortened))" } ?? ""). Keep it private: whoever uses it acts as you."
+            Text("Valid once\(j.expires.map { ", until \($0.formatted(date: .omitted, time: .shortened))" } ?? ""). Keep it private: whoever uses it acts as you."
                 + (j.kind == "phone" ? "" : " On the computer: the desktop app's start page, or its menu File › Change Server…"))
         }
     }

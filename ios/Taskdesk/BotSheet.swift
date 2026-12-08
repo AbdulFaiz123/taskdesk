@@ -46,11 +46,11 @@ struct BotSheet: View {
                         if !done.isEmpty {
                             DisclosureGroup("Done (\(done.count))") { ForEach(done) { workRow($0) } }.foregroundStyle(Palette.inkMuted)
                         }
-                    } header: { Text("Work") } footer: { HelpText("The Bot keeps this list itself. Ask it in the chat to add or change work.") }
+                    } header: { Text("Work") } footer: { Text("The Bot keeps this list itself. Ask it in the chat to add or change work.") }
                     Section {
                         if jobs.isEmpty { Text("No routine: it wakes up only when you write to it.").foregroundStyle(Palette.inkMuted) }
                         ForEach(Array(jobs.enumerated()), id: \.offset) { _, j in routine(j) }
-                    } header: { Text("Routines") } footer: { HelpText("Run now starts a wake-up at once. A paused routine does not run and costs nothing.") }
+                    } header: { Text("Routines") } footer: { Text("Run now starts a wake-up at once. A paused routine does not run and costs nothing.") }
                     Section("Bot") {
                         HStack {
                             Button { pickFace = true } label: { BotFaceView(face: face.isEmpty ? "g:ghost" : face, size: 22) }
@@ -73,11 +73,11 @@ struct BotSheet: View {
                             ForEach(BotStats.levels.indices, id: \.self) { i in Text("\(i) · \(BotStats.levels[i])").tag(i) }
                         }
                     } footer: {
-                        HelpText("Budget: company spend it may decide on (domains, tools), not Claude use; 0 = every payment is a card first. Level: what it may do without asking; everything above it becomes a card.")
+                        Text("Budget: company spend it may decide on (domains, tools), not Claude use; 0 = every payment is a card first. Level: what it may do without asking; everything above it becomes a card.")
                     }
                     Section {
                         Button("End Bot…", role: .destructive) { confirmEnd = true }.disabled(busy != nil)
-                    } footer: { HelpText("The task and its routines stay; it is a normal task again.") }
+                    } footer: { Text("The task and its routines stay; it is a normal task again.") }
                 } else {
                     Text("This is no longer a Bot.").foregroundStyle(Palette.inkMuted)
                 }

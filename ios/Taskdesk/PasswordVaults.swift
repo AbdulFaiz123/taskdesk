@@ -163,7 +163,7 @@ struct PasswordVaultsLink: View {
         Section {
             NavigationLink { PasswordVaultsView() } label: { Label("Passwords", systemImage: "key.horizontal") }
         } footer: {
-            HelpText("Your vaults in Taskdesk: open, change, and set how much agents may use them.")
+            Text("Your vaults in Taskdesk: open, change, and set how much agents may use them.")
         }
     }
 }
@@ -191,7 +191,7 @@ struct PasswordVaultsView: View {
                         }
                     }
                 } footer: {
-                    HelpText(s.unlocked ? "Open until you leave this page." : "To fill passwords in Safari and other apps: iOS Settings › General › AutoFill & Passwords › turn on Taskdesk.")
+                    Text(s.unlocked ? "Open until you leave this page." : "To fill passwords in Safari and other apps: iOS Settings › General › AutoFill & Passwords › turn on Taskdesk.")
                 }
                 Section {
                     if s.unlocked {
@@ -230,7 +230,7 @@ struct PwVaultView: View {
                     Picker(selection: Binding(get: { v.level }, set: { l in Task { await s.setLevel(store.api, vault: v, level: l) } })) {
                         ForEach(PwLevel.all, id: \.self) { l in Label(PwLevel.name(l), systemImage: PwLevel.icon(l)).tag(l) }
                     } label: { Text("Agents") }
-                } footer: { HelpText(PwLevel.detail(v.level) + (s.unlocked ? "" : " Making it less protected needs the vault open.")) }
+                } footer: { Text(PwLevel.detail(v.level) + (s.unlocked ? "" : " Making it less protected needs the vault open.")) }
                 let items = v.items.filter { !$0.archived && (query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.hosts.contains { $0.localizedCaseInsensitiveContains(query) }) }.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
                 Section {
                     ForEach(items) { it in

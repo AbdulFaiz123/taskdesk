@@ -15,6 +15,7 @@ Android (`android/…/Theme.kt`) apps use the same colors, radii and button kind
    `input.switch` (primary color when on).
 3. **Short text.** A group shows its title and at most one short line. Longer help goes behind an ⓘ (`InfoTip` in
    `web/ui.tsx`); `SetGroup`'s `note` does this by itself when the note is longer than one line.
+   The iPhone app does not use an ⓘ: its settings keep the full footer text (iOS convention).
 4. **Rows.** The name first, its meta under it; a state is a badge (`.badge`, `.badge.outline`, `.badge.ok`,
    `.badge.bad`), not a long "a · b · c" text on the right. The row's main action is an outline button; the rest goes
    into its ⋯ menu.

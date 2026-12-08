@@ -57,7 +57,7 @@ struct NewTaskView: View {
                     Section {
                         ForEach(voiceOutbox.unsentNewTasks) { it in unsentRow(it) }
                     } header: { Text("Not started") } footer: {
-                        HelpText("These voice tasks could not start. The recordings are kept on this \(Device.name) until you send or delete them.")
+                        Text("These voice tasks could not start. The recordings are kept on this \(Device.name) until you send or delete them.")
                     }
                 }
                 if store.me?.incognito == true {
@@ -65,7 +65,7 @@ struct NewTaskView: View {
                         Toggle(isOn: $incognito) { Label("Incognito", systemImage: "eyeglasses") }
                             .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
                     } footer: {
-                        HelpText(incognito ? "The agent runs in an empty box. It knows nothing of you, your files, memory or connectors, and nothing of the server." : "An agent that knows nothing of you.")
+                        Text(incognito ? "The agent runs in an empty box. It knows nothing of you, your files, memory or connectors, and nothing of the server." : "An agent that knows nothing of you.")
                     }
                 }
                 if !incognito {
@@ -79,7 +79,7 @@ struct NewTaskView: View {
                     .pickerStyle(.navigationLink)
                     if !cwd.isEmpty && cwd != "auto" { Text(cwd).font(.caption).foregroundStyle(.secondary) }
                 } footer: {
-                    if cwd == "auto" { HelpText("Taskdesk picks the folder from the task, or makes a new one.") }
+                    if cwd == "auto" { Text("Taskdesk picks the folder from the task, or makes a new one.") }
                 }
                 }
                 if store.places.count > 1 && !incognito {
@@ -94,7 +94,7 @@ struct NewTaskView: View {
                         }
                         .pickerStyle(.navigationLink)
                     } header: { Text("Place") } footer: {
-                        HelpText("Every place has the same account, connectors and logins.")
+                        Text("Every place has the same account, connectors and logins.")
                     }
                 }
                 if let error { Text(error).foregroundStyle(.red) }
@@ -277,7 +277,7 @@ struct SettingsView: View {
                     }
                     .foregroundStyle(Palette.ink)
                 } header: { Text("App") } footer: {
-                    HelpText("How Taskdesk acts for you (cards, the list, voice, links), and which notifications reach this \(Device.name).")
+                    Text("How Taskdesk acts for you (cards, the list, voice, links), and which notifications reach this \(Device.name).")
                 }
                 if store.pairing != nil { BugReportsSection() }
                 Section {
@@ -290,7 +290,7 @@ struct SettingsView: View {
                     }
                     .foregroundStyle(Palette.ink)
                 } header: { Text("AI") } footer: {
-                    HelpText("Your Claude accounts and other models: how much of each limit is used, and what the work cost.")
+                    Text("Your Claude accounts and other models: how much of each limit is used, and what the work cost.")
                 }
                 if store.multiplayer || store.showProtected {
                 Section {
@@ -307,7 +307,7 @@ struct SettingsView: View {
                         NavigationLink { VaultView() } label: { Label("Protected", systemImage: "lock.shield") }
                     }
                 } header: { Text("Access") } footer: {
-                    HelpText(store.multiplayer
+                    Text(store.multiplayer
                         ? "Connectors: everything your agents use on the server (mail, payments, code), by how it signs in. Fix a login or replace a key here." + (store.showProtected ? " Protected: your private accounts. Nothing reaches them without your \(Biometry.name)." : "")
                         : store.showProtected ? "Protected: your private accounts. Nothing reaches them without your \(Biometry.name)." : "")
                 }
@@ -325,14 +325,14 @@ struct SettingsView: View {
                     }
                     NavigationLink { DevicesView() } label: { Label("Devices and places", systemImage: "desktopcomputer.and.iphone") }
                 } header: { Text("Devices") } footer: {
-                    HelpText("Your computer: Run on my computer without asking and the Computer guard. Devices and places: your computers and phones on the Taskdesk network, and where agents run.")
+                    Text("Your computer: Run on my computer without asking and the Computer guard. Devices and places: your computers and phones on the Taskdesk network, and where agents run.")
                 }
                 if store.pairing?.isDemo == true {
                     Section {
                         Text("The demo: sample tasks, nothing runs.")
                         Button("Leave the demo", role: .destructive) { store.unpair(); dismiss() }
                     } header: { Text("Demo") } footer: {
-                        HelpText("To use your own Taskdesk, leave the demo and pair with it: press ⇧I in Taskdesk on your computer and scan the code.")
+                        Text("To use your own Taskdesk, leave the demo and pair with it: press ⇧I in Taskdesk on your computer and scan the code.")
                     }
                 } else if let p = store.pairing {
                     Section(Host.isServer ? "Paired server" : "Paired Taskdesk") {
@@ -410,7 +410,7 @@ struct NotificationsView: View {
                     Button("Send a test notification") { Task { testResult = await push.test() } }
                 }
             } footer: {
-                HelpText(testResult ?? (push.buildHasNoPush
+                Text(testResult ?? (push.buildHasNoPush
                     ? "This build of the app has no push notifications (it was built without a paid Apple developer team). Everything else works: open the app to see what needs you. For push, build it with a paid team and give Taskdesk an Apple push key (docs/iphone.md)."
                     : push.serverReady == false && push.enabled
                     ? "Taskdesk cannot reach this phone: it has no Apple push key for this app and its push relay is off or not reachable. Its admin adds a key with scripts/push-key.sh or leaves TASKDESK_PUSH_RELAY on (docs/iphone.md). Open the app to see what needs you."
@@ -428,7 +428,7 @@ struct NotificationsView: View {
                         .tint(Palette.live)
                     }
                 } header: { Text("What reaches this \(Device.name)") } footer: {
-                    HelpText("Each kind on its own, for this \(Device.name) only. What you turn off still waits in the app.")
+                    Text("Each kind on its own, for this \(Device.name) only. What you turn off still waits in the app.")
                 }
             }
         }
@@ -469,20 +469,20 @@ struct BehaviorView: View {
                 Toggle("Open the next task after a decision", isOn: $autoNext)
                     .tint(Palette.live)
             } header: { Text("After a decision") } footer: {
-                HelpText("Off (default): after an answer, Archive or a reminder the chat stays open, and the note has a Next button. On: the next task that needs you opens by itself. This device only.")
+                Text("Off (default): after an answer, Archive or a reminder the chat stays open, and the note has a Next button. On: the next task that needs you opens by itself. This device only.")
             }
             Section {
                 Toggle("Chat full width by default", isOn: $chatFullscreen)
                     .tint(Palette.live)
             } header: { Text("Wide screen") } footer: {
-                HelpText("On a wide screen (the Duo opened or turned, an iPad) a task opens with the chat over the full width and the list hidden. The button at the top left of the chat shows the list again. Off (default): list and chat side by side. This device only.")
+                Text("On a wide screen (the Duo opened or turned, an iPad) a task opens with the chat over the full width and the list hidden. The button at the top left of the chat shows the list again. Off (default): list and chat side by side. This device only.")
             }
             if store.me != nil {
                 Section {
                     Toggle("Working as its own chip", isOn: Binding(get: { store.me?.workingChip == true }, set: { on in Task { await setWorkingChip(on: on) } }))
                         .tint(Palette.live)
                 } header: { Text("List") } footer: {
-                    HelpText(chipError ?? "On: the list has the chips Needs you and Working. Off (default): one chip, Active, with Working below Needs you. Your own setting, on all your devices.")
+                    Text(chipError ?? "On: the list has the chips Needs you and Working. Off (default): one chip, Active, with Working below Needs you. Your own setting, on all your devices.")
                 }
                 Section {
                     Toggle("Voice input", isOn: Binding(get: { store.me?.voice != false }, set: { on in Task { await setVoice(on: on) } }))
@@ -491,7 +491,7 @@ struct BehaviorView: View {
                         Picker("Live text", selection: $liveText.language) { ForEach(LiveText.languages, id: \.id) { Text($0.name).tag($0.id) } }
                     }
                 } header: { Text("Voice") } footer: {
-                    HelpText(voiceError ?? "The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. Wispr Flow or the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this \(Device.name) shows a quick preview in this language; the final text from \(Host.name) replaces it.")
+                    Text(voiceError ?? "The mic in the reply box and in New task, ⌃⌥R and hold fn in the desktop app. Off when you dictate with another tool, e.g. Wispr Flow or the keyboard's own mic. Your own setting, on all your devices. Live text: while you speak, this \(Device.name) shows a quick preview in this language; the final text from \(Host.name) replaces it.")
                 }
             }
             if store.me != nil { BugOffersSection() }
@@ -501,12 +501,12 @@ struct BehaviorView: View {
                     Text("In the app").tag(true)
                 }
             } header: { Text("Links") } footer: {
-                HelpText("Links on cards and in messages. In your browser (default): they open in your default browser, e.g. Safari or Chrome. In the app: they open above the chat, with an X at the top to close them again. Hold a link on a card to open it the other way once. This device only.")
+                Text("Links on cards and in messages. In your browser (default): they open in your default browser, e.g. Safari or Chrome. In the app: they open above the chat, with an X at the top to close them again. Hold a link on a card to open it the other way once. This device only.")
             }
             Section {
                 TextField("https://…", text: $quickLink).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
             } header: { Text("Quick link") } footer: {
-                HelpText("A page one tap away in the list (the building icon), e.g. your intranet. It opens here in the app, not in the server browser. Empty: no button.")
+                Text("A page one tap away in the list (the building icon), e.g. your intranet. It opens here in the app, not in the server browser. Empty: no button.")
             }
         }
         .navigationTitle("Behavior")

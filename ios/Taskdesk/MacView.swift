@@ -55,14 +55,14 @@ struct MacView: View {
                     ProgressView()
                 }
             } footer: {
-                if mac != nil && mac?.paired == nil { HelpText("Connect your computer in Taskdesk on the computer first (⇧D on the web).") }
+                if mac != nil && mac?.paired == nil { Text("Connect your computer in Taskdesk on the computer first (⇧D on the web).") }
             }
             if let m = mac, m.paired != nil {
                 Section {
                     Toggle("Run on my computer without asking", isOn: Binding(get: { m.auto?.on ?? false }, set: { on in Task { await setMacAuto(on: on) } }))
                         .tint(Palette.live) // the global tint (ink) is near white in dark mode: the white knob would vanish
                 } footer: {
-                    HelpText("On: your agents' commands and moving a task to your computer run at once, without a card. While the computer is offline they wait and run when it is back. Every run is in the log (⇧D on the web).")
+                    Text("On: your agents' commands and moving a task to your computer run at once, without a card. While the computer is offline they wait and run when it is back. Every run is in the log (⇧D on the web).")
                 }
             }
             if let m = mac, m.paired != nil, m.online == true {
@@ -72,7 +72,7 @@ struct MacView: View {
                     }
                     .disabled(busy == "closing")
                 } footer: {
-                    HelpText("Every task on your computer finishes its current step, pushes its work to its branch and goes on on the server. No new tasks go there until it connects again.")
+                    Text("Every task on your computer finishes its current step, pushes its work to its branch and goes on on the server. No new tasks go there until it connects again.")
                 }
             }
             if let g = guardState { guardSection(g) }
@@ -152,7 +152,7 @@ struct MacView: View {
                     .disabled(busy != nil)
             }
         } header: { Text("Computer guard") } footer: {
-            HelpText(guardFooter(g, here: here, on: on))
+            Text(guardFooter(g, here: here, on: on))
         }
     }
 
