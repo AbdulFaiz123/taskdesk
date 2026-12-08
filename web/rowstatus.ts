@@ -30,6 +30,8 @@ export function rowKind(t: RowTask, view: string, needsYou: boolean): RowKind {
   if (t.status === 'input' && t.pending === 'limit') return 'limit';
   if (t.status === 'input' && t.pending === 'done') return 'done';
   if (needsYou) return 'need';
+  // A reply to read sits in Needs input until the person sends it back: their turn too.
+  if (view === 'input' && t.pending === 'reply' && !t.placeWait) return 'need';
   return 'idle';
 }
 

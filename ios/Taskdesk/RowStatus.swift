@@ -29,6 +29,7 @@ enum RowStatus {
         if t.status == "input" && t.pending == "limit" { return .limit }
         if t.status == "input" && t.pending == "done" { return .done }
         if t.needsYou { return .need }
+        if t.view == "input" && t.pending == "reply" && !t.placeWait { return .need }
         return .idle
     }
 

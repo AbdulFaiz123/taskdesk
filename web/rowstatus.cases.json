@@ -243,9 +243,9 @@
    "view": "input",
    "needsYou": false,
    "hasRun": false,
-   "kind": "idle",
-   "word": "",
-   "mark": "idle"
+   "kind": "need",
+   "word": "yourTurn",
+   "mark": "question"
   },
   {
    "name": "stopped",

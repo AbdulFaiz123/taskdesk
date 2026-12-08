@@ -28,6 +28,7 @@ object RowStatus {
         t.status == "input" && t.pending == "limit" -> Kind.LIMIT
         t.status == "input" && t.pending == "done" -> Kind.DONE
         t.needsYou -> Kind.NEED
+        t.view == View.INPUT && t.pending == "reply" && !t.placeWait -> Kind.NEED
         else -> Kind.IDLE
     }
 

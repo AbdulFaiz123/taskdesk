@@ -2576,7 +2576,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .side-list { padding-top: 2px; }
 .srow { padding: 7px 10px; border-radius: var(--radius-sm); }
 .srow-title { font-size: var(--fs-sm); }
-.srow.sel { background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.srow.sel { background: var(--surface); box-shadow: 0 0 0 1px var(--line); z-index: 1; } /* above a hovered neighbour, so its background never covers the ring */
 
 .logins-warn { border-radius: var(--radius-sm); box-shadow: none; border: 1px solid var(--line); background: var(--surface); }
 
