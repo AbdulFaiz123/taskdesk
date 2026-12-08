@@ -43,6 +43,7 @@ export const DE: Record<string, string> = {
   'The setup agent is working': 'Der Einrichtungs-Agent arbeitet',
   'Set up Taskdesk: {n} open': 'Taskdesk einrichten: {n} offen',
   '{n} free': '{n} frei',
+  free: 'frei',
   'Disk {n} free': 'Speicher {n} frei',
   'Get the Taskdesk apps': 'Hol dir die Taskdesk-Apps',
   'desktop app': 'Desktop-App',

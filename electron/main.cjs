@@ -390,6 +390,8 @@ let attempt = 0;
 let retryTimer = null;
 let loading = false;
 let showingOffline = false;
+// File › Change Server… shows the start page with no retry waiting: its Cancel (and Esc) must still load the server again.
+let changingServer = false;
 let lastKickstart = 0;
 const PROBE_MS = 6000;
 const LOAD_MS = 30_000;
@@ -566,6 +568,7 @@ async function joinServer(code) {
 async function load() {
   if (!win || loading) return;
   loading = true;
+  changingServer = false;
   clearTimeout(retryTimer);
   retryTimer = null;
   let status = null;
@@ -616,7 +619,7 @@ async function checkServiceVersion() {
 
 /** Try now (Retry button, network back, wake): only while the app waits for the service. */
 function retryNow() {
-  if (!win || loading || !retryTimer) return;
+  if (!win || !connect.mayRetry({ loading, waiting: !!retryTimer, changing: changingServer })) return;
   attempt = Math.min(attempt, 1);
   void load();
 }
@@ -1234,6 +1237,7 @@ function changeServer() {
   if (!win) return;
   clearTimeout(retryTimer);
   retryTimer = null;
+  changingServer = true;
   showingOffline = false;
   showOffline({
     ...connect.pageState({ url: URL, reason: { kind: 'starting' }, mac: MAC, changing: true }),

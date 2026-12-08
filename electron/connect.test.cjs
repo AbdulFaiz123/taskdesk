@@ -131,3 +131,10 @@ test('the network check turns a Wi-Fi without internet into offline, and names t
   const up = require('./netcheck.cjs').reportOf({ network: true, dns: true, internet: true, ping: true, server: false });
   assert.equal(c.pageState({ url: 'https://x.example.com', reason: { kind: 'offline', net: up } }).kind, 'unreachable');
 });
+
+test('Change Server…: Cancel loads the server again although no retry waits', () => {
+  assert.equal(c.mayRetry({ loading: false, waiting: false, changing: true }), true);
+  assert.equal(c.mayRetry({ loading: false, waiting: true, changing: false }), true);
+  assert.equal(c.mayRetry({ loading: false, waiting: false, changing: false }), false);
+  assert.equal(c.mayRetry({ loading: true, waiting: true, changing: true }), false);
+});

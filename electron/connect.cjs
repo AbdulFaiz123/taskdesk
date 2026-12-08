@@ -210,4 +210,10 @@ function offlinePage(state) {
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
-module.exports = { RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, backoff, isLocal, reasonOf, pageState, offlinePage };
+/** Whether the start page's Retry (and Change Server…'s Cancel, Esc) loads the server now: while a retry waits, or
+ *  while the person changes the server (that page clears the retry timer, so Cancel needs its own way back). */
+function mayRetry({ loading, waiting, changing }) {
+  return !loading && (waiting || changing);
+}
+
+module.exports = { mayRetry, RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, backoff, isLocal, reasonOf, pageState, offlinePage };

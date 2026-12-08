@@ -1224,6 +1224,8 @@ div.out-row { cursor: default; }
    with a fix button when one is near its limit, red like the usage limit banner. */
 .sys-line { display: flex; gap: 10px; margin: 0 14px 6px; font-size: var(--fs-2xs); color: var(--ink-faint); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
 .sys-line .bad { color: var(--danger); font-weight: 600; }
+/* The numbers in fixed slots: "100%" and "562G" are the widest (gb() switches to T at 1000 G). */
+.sys-n { display: inline-block; min-width: 4.4ch; text-align: right; }
 /* More than one host: one line each, the label in a fixed column; at most about six lines, then it scrolls. */
 .sys-hosts.multi { max-height: 112px; overflow-y: auto; margin-bottom: 6px; }
 /* A divider line between the session list and the server lines, like Claude desktop's sidebar footer. */
