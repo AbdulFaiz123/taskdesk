@@ -946,6 +946,14 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Pin or unpin a task for me (POST /api/tasks/<id>/pin {on}); the list moves it at once. */
+    fun setPin(t: TaskItem, on: Boolean) {
+        val who = viewer.person ?: ""
+        val pins = Pins.after(t, who, on, System.currentTimeMillis().toDouble())
+        tasks.value = tasks.value.map { if (it.id == t.id) it.copy(pins = pins, pinned = null) else it }
+        act(t.id, "pin", mapOf("on" to on)) { ok -> if (ok) toast.value = Toast(if (on) "Pinned" else "Unpinned") else refresh() }
+    }
+
     /** One call of the chat (compact, place, send-now, cancel-queued, unremind, …); `done` says whether it went through. */
     fun act(id: String, name: String, body: Map<String, Any?> = emptyMap(), done: (Boolean) -> Unit = {}) {
         viewModelScope.launch {

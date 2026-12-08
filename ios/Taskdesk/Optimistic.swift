@@ -12,6 +12,8 @@ struct TaskPatch {
     var endWorkflow = false
     var deleted = false
     var setPriority = false, priority: TaskItem.Priority? = nil
+    /// Pin or unpin (Store.setPin): the task's pins after the change, and whose pin it is.
+    var setPins = false, pins: [String: Double]? = nil, pinWho = ""
 
     static let archive = TaskPatch(status: "archived", setPending: true, pending: nil, setRemind: true, remindAt: nil)
     static let unarchive = TaskPatch(status: "input", setPending: true, pending: "reply", setRemind: true, remindAt: nil)
@@ -64,6 +66,7 @@ struct TaskPatch {
         if let title { t.title = title }
         if endWorkflow { t.workflow = nil }
         if setPriority { t.priority = priority }
+        if setPins { t.pins = pins; t.pinned = nil }
     }
 
     /// The Mac shows the change. busy is not compared: the Mac sets it when the turn starts.
@@ -77,6 +80,7 @@ struct TaskPatch {
         if endWorkflow, t.isWorkflow { return false }
         // On: the server has a priority (its own times win); off: it has none.
         if setPriority, (priority == nil) != (t.priority == nil) { return false }
+        if setPins, ((pins?[pinWho] ?? 0) > 0) != (Pins.at(t, pinWho) > 0) { return false }
         return true
     }
 

@@ -234,7 +234,7 @@ class MainActivity : ComponentActivity() {
                         workingChip = me?.workingChip == true, offline = offline, bots = bots,
                         viewer = Viewer.of(me), who = who, onWho = store::setWho, people = people,
                         hidden = hiddenRows, updating = updating, refreshing = refreshing,
-                        onRefresh = store::pullRefresh, onRowAction = store::listAction,
+                        onRefresh = store::pullRefresh, onRowAction = store::listAction, onPin = store::setPin,
                     )
                 }
                 val media = remember(pairing) { MediaLoader(pairing?.let { Api(it) }, cacheDir) }

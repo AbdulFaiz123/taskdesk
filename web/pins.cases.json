@@ -1,0 +1,36 @@
+{
+  "about": "Pinned tasks, each person's own (web/pins.ts). The web (pins.test.ts), the iPhone (PinsTests) and Android (PinsTest) run every case.",
+  "tasks": [
+    { "id": "a", "status": "input" },
+    { "id": "b", "status": "input", "pins": { "alice": 20 } },
+    { "id": "c", "status": "idle", "pins": { "alice": 10, "bob": 30 } },
+    { "id": "d", "status": "archived", "pins": { "alice": 5 } },
+    { "id": "e", "status": "input", "pinned": 7, "owner": "alice" },
+    { "id": "f", "status": "input", "pinned": 3 },
+    { "id": "g", "status": "working", "pins": { "alice": 40 }, "pinned": 1, "owner": "bob" }
+  ],
+  "cases": [
+    { "name": "own pin", "task": "b", "who": "alice", "at": 20, "pinned": true },
+    { "name": "someone else's pin", "task": "b", "who": "bob", "at": 0, "pinned": false },
+    { "name": "two people pin one task", "task": "c", "who": "bob", "at": 30, "pinned": true },
+    { "name": "not pinned", "task": "a", "who": "alice", "at": 0, "pinned": false },
+    { "name": "archived keeps its pin but is not in the group", "task": "d", "who": "alice", "at": 5, "pinned": false },
+    { "name": "older pin is the owner's", "task": "e", "who": "alice", "at": 7, "pinned": true },
+    { "name": "older pin is not another person's", "task": "e", "who": "bob", "at": 0, "pinned": false },
+    { "name": "older pin in single-user mode", "task": "f", "who": "", "at": 3, "pinned": true },
+    { "name": "own pin wins over the older one", "task": "g", "who": "alice", "at": 40, "pinned": true },
+    { "name": "older pin of the owner next to others' pins", "task": "g", "who": "bob", "at": 1, "pinned": true }
+  ],
+  "after": [
+    { "name": "pin for a second person", "task": "b", "who": "bob", "on": true, "now": 99, "pins": { "alice": 20, "bob": 99 } },
+    { "name": "unpin keeps the others", "task": "c", "who": "alice", "on": false, "now": 99, "pins": { "bob": 30 } },
+    { "name": "pin again keeps its place", "task": "b", "who": "alice", "on": true, "now": 99, "pins": { "alice": 20 } },
+    { "name": "older pin moves to the owner", "task": "e", "who": "bob", "on": true, "now": 99, "pins": { "alice": 7, "bob": 99 } },
+    { "name": "older pin in single-user mode, unpinned", "task": "f", "who": "", "on": false, "now": 99, "pins": {} }
+  ],
+  "order": [
+    { "name": "alice's group, oldest pin first, archived out", "who": "alice", "ids": ["e", "c", "b", "g"] },
+    { "name": "bob's group", "who": "bob", "ids": ["g", "c"] },
+    { "name": "single-user group", "who": "", "ids": ["f"] }
+  ]
+}

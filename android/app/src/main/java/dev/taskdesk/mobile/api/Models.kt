@@ -40,6 +40,10 @@ data class TaskItem(
     /** Priority (server Task.priority, ms epoch): pinned at the top, an amber bolt, its cards push as urgent. Active
      *  while `until` is null or ahead (`isPriority`, Priority.kt). */
     val priority: PriorityMark? = null,
+    /** Pinned tasks, each person's own (web/pins.ts, Pins.kt): person id → when they pinned it ("" in single-user mode). */
+    val pins: Map<String, Double>? = null,
+    /** The older one-for-all pin, read as the owner's (Pins.at). Remove after 2027-03-31. */
+    val pinned: Double? = null,
     /** A Bot's work list (web/worklist.ts): its one-off work; the routines are `workflow`. */
     val work: List<WorkItem>? = null,
     /** The pages an agent opened in the preview (server Task.previews, newest first, at most 8): Previews.kt. */

@@ -83,7 +83,10 @@ struct TaskListView: View {
     /// The view a task is in, as a chip: Working falls into Active unless it has its own chip.
     private func chipOf(_ v: Section4) -> Section4 { v == .working && !workingChip ? .input : v }
     /// Active: Needs you, then Working.
-    private var list: [TaskItem] { section == .input && !workingChip ? store.needsInput + store.working : store.list(section) }
+    private var list: [TaskItem] { pins + unpinned(section == .input && !workingChip ? store.needsInput + store.working : store.list(section)) }
+    /// My Pinned group (web/pins.ts): on top of every view but Archive; its tasks are left out below it.
+    private var pins: [TaskItem] { section == .archived || section == .todos ? [] : store.pinnedTasks }
+    private func unpinned(_ l: [TaskItem]) -> [TaskItem] { pins.isEmpty ? l : l.filter { !store.isPinned($0) } }
     private var taskOpen: Bool { selected != nil }
 
     /// The To-dos tab: the board (Issues.swift) while the server has it, else the plain list.
@@ -423,13 +426,22 @@ struct TaskListView: View {
             }
             .transition(.opacity)
         }
-        if section == .input && !workingChip { nowRows } else if !list.isEmpty { Section { ForEach(list) { t in row(t) } } }
+        if !pins.isEmpty { Section { ForEach(pins) { t in row(t) } } header: { listHead("Pinned", pins.count) } }
+        if section == .input && !workingChip {
+            nowRows
+        } else {
+            let rest = unpinned(store.list(section))
+            if !rest.isEmpty {
+                if pins.isEmpty { Section { ForEach(rest) { t in row(t) } } }
+                else { Section { ForEach(rest) { t in row(t) } } header: { listHead("Tasks", rest.count) } }
+            }
+        }
     }
 
     /// Active: what needs me on top, what works below it, each under a small head. With nothing working it is the old
     /// Needs you list (no heads).
     @ViewBuilder private var nowRows: some View {
-        let needs = store.needsInput, working = store.working
+        let needs = unpinned(store.needsInput), working = unpinned(store.working)
         if !working.isEmpty {
             Section {
                 ForEach(needs) { t in row(t) }
@@ -766,7 +778,8 @@ struct TaskListView: View {
                 }
             }
             // iPad: a right click (or a long press) on a row offers what the swipes do; a pointer cannot swipe.
-            .modifier(RowMenu(on: own && UIDevice.current.userInterfaceIdiom == .pad) { rowMenu(t) })
+            // A long press (a right click on an iPad) offers Pin for everyone and, on my own tasks, what the swipes do.
+            .contextMenu { rowMenu(t, own: own) }
             .swipeActions(edge: .leading) {
                 if !own {
                     EmptyView()
@@ -782,8 +795,19 @@ struct TaskListView: View {
             }
     }
 
-    /// The row's menu on an iPad: the swipe actions, as buttons.
-    @ViewBuilder private func rowMenu(_ t: TaskItem) -> some View {
+    /// The row's menu (long press; right click on an iPad): Pin, and on my own tasks the swipe actions as buttons.
+    @ViewBuilder private func rowMenu(_ t: TaskItem, own: Bool) -> some View {
+        if t.status != "archived" {
+            if store.isPinned(t) {
+                Button("Unpin", systemImage: "pin.slash") { Task { await store.setPin(t, false) } }
+            } else {
+                Button("Pin", systemImage: "pin") { Task { await store.setPin(t, true) } }
+            }
+        }
+        if own { ownMenu(t) }
+    }
+
+    @ViewBuilder private func ownMenu(_ t: TaskItem) -> some View {
         if t.isReminded {
             Button("Unremind", systemImage: "bell.slash") { Task { await store.run(t.id, "unremind") } }
         } else if t.status != "archived" {
@@ -1179,15 +1203,6 @@ struct BotRow: View {
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// A context menu only where it is wanted (the iPad's task rows); elsewhere the row stays as it is (no long-press lift).
-private struct RowMenu<Items: View>: ViewModifier {
-    let on: Bool
-    @ViewBuilder let items: () -> Items
-    func body(content: Content) -> some View {
-        if on { content.contextMenu { items() } } else { content }
     }
 }
 

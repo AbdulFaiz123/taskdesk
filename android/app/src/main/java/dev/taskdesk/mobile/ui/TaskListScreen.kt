@@ -68,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.Pins
 import dev.taskdesk.mobile.Priority
 import dev.taskdesk.mobile.RowStatus
 import dev.taskdesk.mobile.Segment
@@ -102,6 +103,20 @@ fun sectionsOf(rows: List<Pair<View, TaskItem>>, segment: Segment): List<ListSec
     val working = rows.filter { it.first == View.WORKING }
     if (working.isEmpty()) return listOf(ListSection(null, needs))
     return listOf(ListSection("Needs you · ${needs.size}", needs), ListSection("Working · ${working.size}", working))
+}
+
+/**
+ * The sections with my Pinned group on top (web/pins.ts, Pins.kt): every task I pinned, whatever its list, then the
+ * segment's other rows as sectionsOf sorts them ("Tasks · n" where they had no head). Archive shows as it is. Pure, tested.
+ */
+fun sectionsWithPins(rows: List<Pair<View, TaskItem>>, all: List<TaskItem>, segment: Segment, who: String): List<ListSection> {
+    val pins = if (segment == Segment.ARCHIVE) emptyList() else Pins.group(all, who)
+    if (pins.isEmpty()) return sectionsOf(rows, segment)
+    val ids = pins.map { it.id }.toSet()
+    val rest = sectionsOf(rows.filter { it.second.id !in ids }, segment)
+        .filter { it.head != null || it.rows.isNotEmpty() }
+        .map { if (it.head == null) it.copy(head = "Tasks · ${it.rows.size}") else it }
+    return listOf(ListSection("Pinned · ${pins.size}", pins.map { ViewRule.viewOf(it) to it })) + rest
 }
 
 /** What a row's swipes and long-press menu do (the iPhone's swipe actions): the trailing one, the leading one. Pure, tested. */
@@ -142,6 +157,8 @@ fun TaskListScreen(
     onRowAction: ((TaskItem, String) -> Unit)? = null,
     /** Shared server: the people (GET /api/people), for the owner of a teammate's task on its row. */
     people: Map<String, dev.taskdesk.mobile.api.PersonItem> = emptyMap(),
+    /** Pin or unpin a task for me (a row's long press; anyone who can read it may). */
+    onPin: ((TaskItem, Boolean) -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val segments = Segment.shown(workingChip)
@@ -200,6 +217,8 @@ fun TaskListScreen(
             } else if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             else if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             val rows = listFor(shown, segment, workingChip = workingChip).filter { it.second.id !in hidden }
+            val pinWho = viewer.person ?: ""
+            val sections = sectionsWithPins(rows, shown.filter { it.id !in hidden }, segment, pinWho)
             // The Bots section, under Active (the iPhone's): each Bot with its state; a tap opens its chat.
             val botRows = if (segment == Segment.ACTIVE) bots else emptyList()
             PullToRefreshBox(isRefreshing = refreshing, onRefresh = onRefresh, modifier = Modifier.fillMaxSize()) {
@@ -209,7 +228,7 @@ fun TaskListScreen(
                         TaskRowSkeleton(i)
                         HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
                     }
-                    if (loaded && rows.isEmpty() && botRows.isEmpty()) item(key = "empty") {
+                    if (loaded && sections.all { it.rows.isEmpty() } && botRows.isEmpty()) item(key = "empty") {
                         Box(Modifier.fillMaxWidth().padding(vertical = 64.dp), contentAlignment = Alignment.Center) {
                             Text(
                                 when (segment) {
@@ -223,7 +242,7 @@ fun TaskListScreen(
                             )
                         }
                     }
-                    sectionsOf(rows, segment).forEach { s ->
+                    sections.forEach { s ->
                         if (s.head != null) item(key = "head-" + s.head.substringBefore(" ·")) {
                             Text(s.head, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium, color = p.inkMuted,
                                 modifier = Modifier.semantics { heading() }.padding(start = 16.dp, top = 14.dp, bottom = 4.dp))
@@ -235,7 +254,8 @@ fun TaskListScreen(
                         items(s.rows, key = { it.second.id }) { (v, t) ->
                             // Archive and remind are the owner's: a teammate's task has no swipes and no menu.
                             val own = onRowAction != null && TeamRule.isMine(t, viewer) && !offline
-                            SwipeRow(t, if (own) onRowAction else null) { menu ->
+                            val pin = if (offline || t.status == "archived") null else onPin
+                            SwipeRow(t, if (own) onRowAction else null, Pins.isPinned(t, pinWho), pin) { menu ->
                                 TaskRow(t, v, owner = dev.taskdesk.mobile.PeopleRules.teammate(t, viewer, people), onClick = { onOpen(t.id) }, onLongClick = menu)
                             }
                             HorizontalDivider(color = p.line, modifier = Modifier.padding(start = 16.dp))
@@ -253,12 +273,29 @@ fun TaskListScreen(
  * swipe right for Remind 1h (Unremind in Later). A long press opens the same actions as a menu. `act` null: a plain row.
  */
 @Composable
-private fun SwipeRow(t: TaskItem, act: ((TaskItem, String) -> Unit)?, content: @Composable (menu: (() -> Unit)?) -> Unit) {
-    if (act == null) { content(null); return }
-    val p = LocalPalette.current
-    val actions = rowActionsOf(t)
+private fun SwipeRow(
+    t: TaskItem,
+    act: ((TaskItem, String) -> Unit)?,
+    pinned: Boolean = false,
+    pin: ((TaskItem, Boolean) -> Unit)? = null,
+    content: @Composable (menu: (() -> Unit)?) -> Unit,
+) {
     var menu by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
+    val pinItem: @Composable () -> Unit = {
+        if (pin != null) DropdownMenuItem(text = { Text(if (pinned) "Unpin" else "Pin") }, onClick = { menu = false; pin(t, !pinned) })
+    }
+    if (act == null) {
+        // A teammate's task: no swipes, only Pin in the long-press menu.
+        if (pin == null) { content(null); return }
+        Box {
+            content { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) { pinItem() }
+        }
+        return
+    }
+    val p = LocalPalette.current
+    val actions = rowActionsOf(t)
     val state = rememberSwipeToDismissBoxState(confirmValueChange = { v ->
         val a = when (v) {
             SwipeToDismissBoxValue.EndToStart -> actions.trailing
@@ -287,6 +324,7 @@ private fun SwipeRow(t: TaskItem, act: ((TaskItem, String) -> Unit)?, content: @
             },
         ) { Box(Modifier.background(p.bg)) { content { haptic.performHapticFeedback(HapticFeedbackType.LongPress); menu = true } } }
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            pinItem()
             actions.leading?.let { (name, _) ->
                 DropdownMenuItem(text = { Text(if (name == "remind") "Remind in 1 hour" else "Unremind") }, onClick = { menu = false; act(t, name) })
             }

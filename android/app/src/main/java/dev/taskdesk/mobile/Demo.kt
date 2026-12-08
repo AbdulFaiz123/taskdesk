@@ -73,7 +73,7 @@ object Demo {
             task("t12", "Renew the domain", "infra", 15 * 60_000L, "preview" to "Pay the registrar once you approve.", "pending" to "ask", "asking" to true)
             task("t4", "Fix the flaky login test", "web-app", 30_000L, "status" to "working", "busy" to true, "now" to mutableMapOf("text" to "Running the login suite", "step" to 3, "of" to 5))
             task("t5", "Add rate limiting to the public API", "api", 70_000L, "status" to "working", "busy" to true, "now" to mutableMapOf("text" to "Writing the middleware"))
-            task("t6", "Nightly dependency check", "infra", 7 * 3_600_000L, "preview" to "No updates needed tonight.", "workflow" to mutableMapOf("jobs" to listOf(mutableMapOf("cron" to "0 3 * * *", "id" to "j1"))))
+            task("t6", "Nightly dependency check", "infra", 7 * 3_600_000L, "pins" to mutableMapOf("" to now - 86_400_000), "preview" to "No updates needed tonight.", "workflow" to mutableMapOf("jobs" to listOf(mutableMapOf("cron" to "0 3 * * *", "id" to "j1"))))
             task("t7", "Rotate the staging keys", "infra", 3 * 3_600_000L, "preview" to "Staging keys rotated. Production next week.", "pending" to "done", "remindAt" to at9(1))
             task("t8", "Review the onboarding emails", "docs", 26 * 3_600_000L, "preview" to "Five emails drafted, waiting for a read.", "pending" to "done", "remindAt" to at9(3))
             task("t11", "Release notes", "docs", 40 * 60_000L, "preview" to "Notes for v2.4 are drafted.", "bot" to mutableMapOf("name" to "Scribe"), "workflow" to mutableMapOf("jobs" to listOf(mutableMapOf("cron" to "0 */6 * * *", "id" to "j2"))))
@@ -424,6 +424,12 @@ object Demo {
             "unremind" -> t["remindAt"] = null
             "rename" -> t["title"] = b["title"]
             "priority" -> t["priority"] = if (b["on"] == true) mutableMapOf("at" to now, "until" to (b["minutes"] as? Number)?.let { now + it.toLong() * 60_000 }) else null
+            "pin" -> {
+                // Single-user keys: the demo person is "".
+                @Suppress("UNCHECKED_CAST") val pins = (t["pins"] as? Map<String, Any?>)?.toMutableMap() ?: mutableMapOf()
+                if (b["on"] == true) { if (pins[""] == null) pins[""] = now } else pins.remove("")
+                t["pins"] = pins
+            }
             "model" -> { t["provider"] = b["provider"]; t["model"] = b["model"] }
             "stop" -> { t.putAll(mapOf("busy" to false, "status" to "input", "pending" to "stopped", "now" to null)); s.workUntil.remove(id) }
             "resume" -> work()

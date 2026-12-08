@@ -271,6 +271,17 @@ final class Store: ObservableObject {
         return top.isEmpty ? list : top + list.filter { !$0.isPriority(now: now) }
     }
 
+    /// Whose pins the list shows: the person ("" in single-user mode, as the server keys them).
+    var pinWho: String { me?.person ?? "" }
+    /// The viewer's Pinned group (web/pins.ts): on top of every view but Archive, out of the lists below it.
+    var pinnedTasks: [TaskItem] { Pins.group(tasks.filter { shown($0) }, pinWho) }
+    func isPinned(_ t: TaskItem) -> Bool { Pins.isPinned(t, pinWho) }
+    /// Pin or unpin a task for me (anyone who can read it may; it changes only my own pin).
+    func setPin(_ t: TaskItem, _ on: Bool) async {
+        let patch = TaskPatch(setPins: true, pins: Pins.after(t, pinWho, on: on, now: Date().timeIntervalSince1970 * 1000), pinWho: pinWho)
+        if await run(t.id, "pin", body: ["on": on], patch: patch) { show(on ? "Pinned" : "Unpinned", icon: on ? "pin.fill" : "pin.slash") }
+    }
+
     private func inView(_ v: Section4) -> [TaskItem] { tasks.filter { $0.view == v && shown($0) } }
 
     /// The Mine / Everyone filter. Mine keeps my tasks; a teammate's Bot shows there only in Needs you, when it asks me.

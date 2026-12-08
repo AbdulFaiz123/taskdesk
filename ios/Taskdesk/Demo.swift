@@ -43,7 +43,7 @@ enum Demo {
             task("t3", "Translate the pricing page", "docs", 21 * 60_000, ["preview": "Which languages first?", "pending": "ask", "asking": true])
             task("t4", "Fix the flaky login test", "web-app", 30_000, ["status": "working", "busy": true, "now": ["text": "Running the login suite", "step": 3, "of": 5]])
             task("t5", "Add rate limiting to the public API", "api", 70_000, ["status": "working", "busy": true, "now": ["text": "Writing the middleware"]])
-            task("t6", "Nightly dependency check", "infra", 7 * 3_600_000, ["preview": "No updates needed tonight.", "workflow": ["jobs": [["cron": "0 3 * * *", "id": "j1"]]]])
+            task("t6", "Nightly dependency check", "infra", 7 * 3_600_000, ["pins": ["": now - 86_400_000], "preview": "No updates needed tonight.", "workflow": ["jobs": [["cron": "0 3 * * *", "id": "j1"]]]])
             task("t7", "Rotate the staging keys", "infra", 3 * 3_600_000, ["preview": "Staging keys rotated. Production next week.", "pending": "done", "remindAt": at9(1)])
             task("t8", "Review the onboarding emails", "docs", 26 * 3_600_000, ["preview": "Five emails drafted, waiting for a read.", "pending": "done", "remindAt": at9(3)])
             func user(_ id: String, _ text: String) -> Obj { ["id": id, "at": 1, "kind": "user", "text": text, "by": "person", "mode": "continue"] }
@@ -274,6 +274,11 @@ enum Demo {
             } else {
                 s.tasks[ti]["priority"] = NSNull()
             }
+        case "pin":
+            // Single-user keys: the demo person is "".
+            var pins = s.tasks[ti]["pins"] as? [String: Double] ?? [:]
+            if b["on"] as? Bool == true { pins[""] = pins[""] ?? now } else { pins[""] = nil }
+            s.tasks[ti]["pins"] = pins
         case "model": s.tasks[ti]["provider"] = b["provider"]; s.tasks[ti]["model"] = b["model"]
         case "stop":
             s.tasks[ti].merge(["busy": false, "status": "input", "pending": "stopped", "now": NSNull()]) { _, x in x }

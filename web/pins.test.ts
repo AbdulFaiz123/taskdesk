@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { isPinned, pinnedAt, pinsAfter, pinSections, PINNED_HEAD, REST_HEAD, withPins } from './pins.ts';
 
 const a = { id: 'a' };
@@ -54,4 +55,20 @@ test('pinSections: the rest keeps its own heads; no pins or Archive: sectionize 
   assert.deepEqual(pinSections([b, a], false, 'alice', (r) => r.map((t) => ({ t, head: 'Work' }))).map((x) => x.head), [PINNED_HEAD, 'Work']);
   assert.deepEqual(pinSections([b, a], false, 'carol', flat).map((x) => x.head), [null, null]);
   assert.deepEqual(pinSections([b], true, 'alice', flat).map((x) => x.head), [null]);
+});
+
+test('every case of pins.cases.json (the phones run them too)', () => {
+  const file = JSON.parse(readFileSync(new URL('./pins.cases.json', import.meta.url), 'utf8'));
+  const byId = new Map(file.tasks.map((t: { id: string }) => [t.id, t]));
+  for (const c of file.cases) {
+    const t = byId.get(c.task) as Parameters<typeof pinnedAt>[0];
+    assert.equal(pinnedAt(t, c.who), c.at, `${c.name}: at`);
+    assert.equal(isPinned(t, c.who), c.pinned, `${c.name}: pinned`);
+  }
+  for (const c of file.after) {
+    assert.deepEqual(pinsAfter(byId.get(c.task) as Parameters<typeof pinsAfter>[0], c.who, c.on, c.now), c.pins, c.name);
+  }
+  for (const c of file.order) {
+    assert.deepEqual(withPins([], file.tasks, false, c.who).map((t: { id: string }) => t.id), c.ids, c.name);
+  }
 });

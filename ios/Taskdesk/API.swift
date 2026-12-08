@@ -63,6 +63,10 @@ struct TaskItem: Codable, Identifiable, Equatable {
     /// A priority task (server: `priority`, ms epoch): pinned on top of its list, an amber ⚡, its cards push as
     /// time-sensitive. `until`: when it ends by itself, nil = until the person turns it off.
     var priority: Priority?
+    /// Pinned tasks, each person's own (web/pins.ts): person id → when they pinned it ("" in single-user mode).
+    var pins: [String: Double]?
+    /// The older one-for-all pin, read as the owner's (Pins.at). Remove after 2027-03-31.
+    var pinned: Double?
 
     struct Priority: Codable, Equatable { var at: Double; var until: Double? }
     /// Priority is on: set and not run out (`now` in ms).
