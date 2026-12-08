@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type SetupInfo } from './api.ts';
 import { I } from './icons.tsx';
 import { isMultiplayer } from './team.ts';
-import { ConnectModel } from './TourModel.tsx';
+import { ConnectModel, InstallClaude } from './TourModel.tsx';
 import { AllowMac, canAllowMac } from './AllowMac.tsx';
 import { forgetScreen, keepScreen, resumeScreen } from './tourresume.ts';
 import { isTyping } from './typing.ts';
@@ -373,11 +373,7 @@ export function Onboarding({
             )}
             {setup && !ready && (
               <>
-                {!setup.claude && !server && (
-                  <p className="tm-note">
-                    Claude Code is not installed yet. Claude, OpenRouter and local models run on it (Codex and Antigravity bring their own): <code>curl -fsSL https://claude.ai/install.sh | bash</code>
-                  </p>
-                )}
+                {!setup.claude && !server && <InstallClaude onKeys={setConnecting} />}
                 <ConnectModel server={server} shared={isMultiplayer()} admin={admin} onKeys={setConnecting} />
                 {!server && joinServerApp() && (
                   <p className="tm-note">

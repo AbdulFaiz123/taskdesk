@@ -38,6 +38,8 @@ import {
 } from '../accounts.ts';
 import type { Ctx } from '../ctx.ts';
 import type http from 'node:http';
+/** Anthropic's installer for Claude Code (into ~/.local/bin), the command scripts/install.sh names. */
+export const CLAUDE_INSTALL = 'curl -fsSL https://claude.ai/install.sh | bash';
 import { getPerson, isMultiplayer } from '../people.ts';
 import { deleteProviderKey, writeProviderKey } from '../tokenstore.ts';
 import { setLocalKey } from '../providers.ts';
@@ -163,6 +165,12 @@ export function register(router: Router) {
       } catch (e) {
         return json(res, 400, { error: (e as Error).message });
       }
+    }
+    // The welcome tour's "Install Claude Code" (computer, not a server): Anthropic's own installer in a terminal of the
+    // app, into the person's ~/.local/bin, as scripts/install.sh tells; the desktop app's service has that on its PATH.
+    if (parts[1] === 'accounts' && parts[2] === 'install-claude' && method === 'POST') {
+      if (DEMO || isServer()) return json(res, 400, { error: 'Claude Code is installed on the server by its admin.' });
+      return json(res, 200, { terminalId: openTerminal({ cwd: os.homedir(), command: CLAUDE_INSTALL }) });
     }
     if (parts[1] === 'accounts' && parts[2] === 'login' && method === 'POST') {
       if (DEMO) return json(res, 400, { error: 'Account sign-in is not available in demo mode.' });

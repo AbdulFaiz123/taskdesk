@@ -233,8 +233,12 @@ time); a signature makes it say who published the app and lets the reputation gr
 
 ## 6b3. Linux desktop app (optional)
 
-The same desktop app for a Linux desktop (x86_64 and arm64; GNOME, KDE and the others), as a window on a Taskdesk
-server. Three packages, all in every release `desktop-v<version>` and, under fixed names, on the release `desktop`:
+The same desktop app for a Linux desktop (x86_64 and arm64; GNOME, KDE and the others). It carries Taskdesk itself:
+with no server set it starts its own service on this computer (`~/.taskdesk`, http://127.0.0.1:5270, log
+`~/.taskdesk/service.log`) while the app is open, and the first start goes straight into the welcome tour; "Connect to
+a server instead" (S) on the start page makes it a window on a Taskdesk server. Nothing else to install: the app
+brings its own Node.js; the tour installs Claude Code into your home when it is missing. Three packages, all in every
+release `desktop-v<version>` and, under fixed names, on the release `desktop`:
 
 - **AppImage** (recommended, updates itself):
   [Taskdesk-x86_64.AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage)
@@ -270,8 +274,10 @@ server. Three packages, all in every release `desktop-v<version>` and, under fix
   after `sudo rpm --import https://taskdesk.dev/linux/taskdesk.asc`.
 
 The packages install to `/opt/Taskdesk` with the menu entry, the icon, the `taskdesk://` handler and the launcher
-`taskdesk-desktop` (not `taskdesk`: that is the command line of section 3). The first page asks for your server's
-address (or `--server=https://…` once; File › Change Server…, Settings › General › Connection or ⌘K later; on every computer, the Mac too).
+`taskdesk-desktop` (not `taskdesk`: that is the command line of section 3). A server's address: the start page's
+"Connect to a server instead", `--server=https://…` once, or later File › Change Server…, Settings › General ›
+Connection or ⌘K (on every computer, the Mac too). The app's own service runs only while no server is set;
+`TASKDESK_LOCAL_SERVICE=0` turns it off.
 
 **The repository and its key.** Everything is signed with one key, `taskdesk.asc`, fingerprint
 `1E1C 0183 C573 A490 D7CF  C87F 2BDB 2D4C B60A 0265` (check it with `gpg --show-keys taskdesk.asc`): apt's index
@@ -299,6 +305,7 @@ computer" (⇧D on the server) works through the app.
 pnpm install --frozen-lockfile --ignore-scripts
 node node_modules/electron/install.js
 node scripts/build-desktop.mjs --linux   # dist-desktop/Taskdesk-<arch>.AppImage, taskdesk_<arch>.deb, taskdesk-<arch>.rpm
+xvfb-run -a node scripts/build-desktop.mjs --linux --smoke   # the same, then starts the app and its own service once
 xvfb-run -a scripts/linux-install-check.sh -A dist-desktop -VersionA 0.2.0 -NoDeb   # start it, check the menu entry
 ```
 
@@ -309,6 +316,28 @@ on your computer" in the packaged app, installs the .rpm on Fedora, and makes si
 throwaway key, installs the first build from them on clean Ubuntu and Fedora and upgrades it to the second
 (`scripts/linux-repo-check.sh local`); the artifacts are kept 14 days. `scripts/linux-repo.mjs` makes the
 repositories (`createrepo-c` for dnf).
+
+## 6b4. macOS app from the download (optional)
+
+Instead of a checkout and `./scripts/install.sh` (sections 1–2), the Mac can take the signed app:
+[Taskdesk.dmg](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk.dmg) (Apple silicon and
+Intel). Open it and drag Taskdesk into Applications (the app offers to move itself there when started from elsewhere).
+It carries the service and its own Node.js: on the first start it sets up the launchd job `dev.taskdesk.service`
+(macOS only: launchd keeps the service running when the app is closed; data in `~/.taskdesk`, log
+`~/.taskdesk/service.log`) and opens the welcome tour, which installs Claude Code when it is missing. It never touches
+a service `install.sh` set up: that one stays and the app shows it. The app updates itself from the releases
+(Squirrel.Mac, `RELEASES.json`), and the service with it: `scripts/update-mac.sh` is not used there. Codex is not in
+this app (its CLI alone is about 400 MB); a checkout install has it.
+
+**Build it yourself** on a Mac with Node 22, pnpm, Go and Xcode's command line tools (`swiftc`, `lipo`):
+
+```bash
+pnpm install --frozen-lockfile --ignore-scripts
+node scripts/build-desktop.mjs --mac --installer --smoke   # dist-desktop/Taskdesk-darwin-universal/Taskdesk.app, dist-desktop/Taskdesk.dmg
+```
+
+The app is universal and only ad hoc signed, so it runs on the Mac that built it; the release signs and notarizes it
+(docs/RELEASING.md, "The desktop app").
 
 ## 6c. Keep awake (on by default)
 

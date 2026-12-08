@@ -95,6 +95,24 @@ apps update from these releases (`electron/updater.cjs`). The `desktop-v…` tag
 channels above never see them. A run by hand (Actions › Desktop release › Run workflow, `force`) publishes even
 without a change.
 
+**The service inside the app (macOS, Linux).** The macOS and Linux apps carry the Taskdesk service and start it
+themselves when no server is set, so the app is all a person installs (`electron/localservice.cjs`: on macOS the
+launchd job `dev.taskdesk.service`, on Linux a child of the app). `scripts/desktop-service.mjs` stages it into the
+app's `resources/service` (macOS: `Contents/Resources/service`): the repository's server, web modules, kit, scripts,
+docs and skills, the built web UI (`dist/`), a flat `node_modules` (one `pnpm install --frozen-lockfile` with the
+hoisted linker for the target's platforms, then only what the service imports; the Agent SDK's own Claude Code and the
+Codex CLI stay out: Taskdesk runs the Claude Code installed in the person's home, which the welcome tour installs, and
+the app does not offer Codex), a Node.js of its own (`runtime/`, the version and SHA-256 of each download in
+`scripts/desktop-node.json`; a new Node: take the four lines from nodejs.org's `SHASUMS256.txt`), the kit's command
+(`bin/taskdesk`) and `BUILD.json`. So the app's fingerprint covers the service too: every change to server/, web/ or
+kit/ on `master` makes a new desktop release. The Windows app does not carry it yet. `build-desktop.mjs --mac` builds
+`dist-desktop/Taskdesk-darwin-universal/Taskdesk.app` (universal: Electron's arm64 and x64 builds joined file by file
+with lipo, the main executable `Contents/MacOS/Taskdesk`, ad hoc signed so it starts on the Mac that built it;
+`--installer` adds an unsigned `Taskdesk.dmg` to try it). Nothing is written into the app at runtime. Signing it means
+every Mach-O file inside, also those of the service: `runtime/bin/node`, node-pty's `pty.node` and `spawn-helper`,
+sharp's `.node` and dylibs, `bin/taskdesk-guard` and `bin/taskdesk-logins` (Touch ID), and `taskdesk-net` and
+`taskdesk-fn` in `Contents/Resources/app/electron`, each with `electron/entitlements.mac.plist`.
+
 **Linux package repositories.** The publish job also signs: every .rpm (`rpmsign`), `SHA256SUMS` (`SHA256SUMS.asc`),
 apt's index and dnf's `repomd.xml`, all with one GPG key (`scripts/linux-repo.mjs`). apt's flat repository index
 (`InRelease`, `Release`, `Release.gpg`, `Packages`, `Packages.gz`) goes onto the release `desktop`, InRelease last;

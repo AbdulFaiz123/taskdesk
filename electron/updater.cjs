@@ -58,6 +58,29 @@ function pickRelease(releases, current, repo = REPO) {
   return best;
 }
 
+// macOS (Squirrel.Mac, Electron's autoUpdater): each release desktop-v<version> carries the signed and notarized app as
+// a zip and its JSON feed (scripts/mac-sign.mjs makes both). The app picks the newest release like on Windows and
+// points autoUpdater at that release's RELEASES.json (serverType 'json'); Squirrel.Mac downloads the zip, checks that
+// it is signed by the same Developer ID and swaps the app at the next start (or at once with Update Now). The service
+// the app carries (electron/localservice.cjs) updates with it. An unsigned app (a local build) cannot update: 'error'.
+const MAC_ZIP = 'Taskdesk-darwin-universal.zip';
+const MAC_FEED = 'RELEASES.json';
+
+/** The newest desktop release newer than `current` that carries the Mac app's zip and feed: {version, feed, size}. */
+function pickMacRelease(releases, current, repo = REPO) {
+  let best = null;
+  for (const r of Array.isArray(releases) ? releases : []) {
+    const m = TAG.exec(String(r?.tag_name || ''));
+    if (!m || r.draft || r.prerelease) continue;
+    const zip = (r.assets || []).find((a) => a?.name === MAC_ZIP);
+    if (!zip || !(r.assets || []).some((a) => a?.name === MAC_FEED)) continue;
+    const version = `${m[1]}.${m[2]}.${m[3]}`;
+    if (!newer(version, current)) continue;
+    if (!best || newer(version, best.version)) best = { version, feed: `https://github.com/${repo}/releases/download/${r.tag_name}/${MAC_FEED}`, size: Number(zip.size) || 0 };
+  }
+  return best;
+}
+
 /**
  * How much of version `version`'s package Squirrel has downloaded so far: the biggest .nupkg of that version in the
  * install's packages\ folder (it writes the file there while it downloads). `entries`: [{name, size}].
@@ -147,8 +170,9 @@ function handleSquirrelEvent(app, argv = process.argv) {
  * The updater of the installed Windows app. `state()`: idle | checking | downloading | ready | latest | error | off.
  * `now()` checks at once and, once the new version is downloaded, restarts into it.
  */
-function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onProgress = () => {}, repo = REPO }) {
-  const installed = process.platform === 'win32' && app.isPackaged && fs.existsSync(updateExe());
+function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onProgress = () => {}, repo = REPO, mac = false }) {
+  // mac: the Mac app that carries its service (Squirrel.Mac, see pickMacRelease); else Windows (Squirrel.Windows).
+  const installed = mac ? process.platform === 'darwin' && app.isPackaged : process.platform === 'win32' && app.isPackaged && fs.existsSync(updateExe());
   let state = installed ? 'idle' : 'off';
   let version = null;
   let installWhenReady = false;
@@ -176,7 +200,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
   const set = (s, v) => {
     state = s;
     if (v) version = v;
-    if (s === 'downloading') startWatch();
+    if (s === 'downloading' && !mac) startWatch(); // Squirrel.Mac writes no packages folder to watch
     else stopWatch();
     onChange(state, version);
   };
@@ -212,7 +236,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
       }
       if (!res.ok) throw new Error(`GitHub answered ${res.status}`);
       etag = res.headers.get('etag');
-      const pick = pickRelease(await res.json(), app.getVersion(), repo);
+      const pick = (mac ? pickMacRelease : pickRelease)(await res.json(), app.getVersion(), repo);
       if (!pick) {
         busy = false;
         set('latest');
@@ -221,7 +245,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
       log('new version', pick.version, 'from', pick.feed);
       version = pick.version;
       size = pick.size || 0;
-      autoUpdater.setFeedURL({ url: pick.feed });
+      autoUpdater.setFeedURL(mac ? { url: pick.feed, serverType: 'json' } : { url: pick.feed });
       autoUpdater.checkForUpdates(); // Squirrel downloads it; 'update-downloaded' follows
       return true;
     } catch (err) {
@@ -462,4 +486,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   };
 }
 
-module.exports = { squirrelEvent, pickRelease, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { squirrelEvent, pickRelease, pickMacRelease, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

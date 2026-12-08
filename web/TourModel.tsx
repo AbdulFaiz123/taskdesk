@@ -177,3 +177,42 @@ export function ConnectModel({ server, shared, admin = false, onKeys }: { server
     </div>
   );
 }
+
+/**
+ * Claude Code is missing on this computer (the desktop app brings everything else): one button runs Anthropic's
+ * installer in a terminal right here. The tour checks every 3 s and hides this once `claude` is there.
+ */
+export function InstallClaude({ onKeys }: { onKeys: (busy: boolean) => void }) {
+  const [term, setTerm] = useState<TermSpec | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  useEffect(() => onKeys(!!term), [term, onKeys]);
+  const install = () => {
+    setNote(null);
+    setTerm({ id: '', label: 'Installing Claude Code' });
+    api
+      .installClaude()
+      .then((r) => setTerm({ id: r.terminalId, label: 'Installing Claude Code' }))
+      .catch((e) => {
+        setTerm(null);
+        setNote((e as Error).message);
+      });
+  };
+  return (
+    <div className="tm-note">
+      <p>
+        Claude Code is not installed yet. Claude, OpenRouter and local models run on it (Codex and Antigravity bring their own). It installs into your home folder, no admin needed: <code>curl -fsSL https://claude.ai/install.sh | bash</code>
+      </p>
+      {!term && (
+        <button type="button" className="btn primary" onClick={install}>
+          Install Claude Code
+        </button>
+      )}
+      {term && term.id && (
+        <div className="tm-term">
+          <TerminalPane spec={term} onClose={() => setTerm(null)} />
+        </div>
+      )}
+      {note && <p>{note}</p>}
+    </div>
+  );
+}

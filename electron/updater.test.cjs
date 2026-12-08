@@ -199,3 +199,18 @@ test('setupLinux: the AppImage downloads and is ready; a .deb only hears of it',
   assert.equal(setupLinux({ app: fakeApp, net, shell: {}, kind: 'portable', every: 0 }).state(), 'off');
   assert.equal(setupLinux({ app: fakeApp, net, shell: {}, kind: 'appimage', appImage: path.join(dir, 'gone'), every: 0 }).state(), 'off');
 });
+
+test('pickMacRelease: the newest release with the Mac zip and its feed, fed as RELEASES.json', () => {
+  const { pickMacRelease } = require('./updater.cjs');
+  const rel = (tag, names, extra = {}) => ({ tag_name: tag, assets: names.map((name) => ({ name, size: 7 })), ...extra });
+  const releases = [
+    rel('desktop-v0.4.0', ['RELEASES', 'Taskdesk-darwin-universal.zip']), // no feed yet: still uploading
+    rel('desktop-v0.3.2', ['RELEASES.json', 'Taskdesk-darwin-universal.zip']),
+    rel('desktop-v0.3.5', ['RELEASES.json', 'Taskdesk-darwin-universal.zip'], { draft: true }),
+    rel('desktop-v0.3.1', ['RELEASES.json', 'Taskdesk-darwin-universal.zip']),
+    rel('v9.9.9', ['RELEASES.json', 'Taskdesk-darwin-universal.zip']),
+  ];
+  assert.deepEqual(pickMacRelease(releases, '0.3.0', 'acme/td'), { version: '0.3.2', feed: 'https://github.com/acme/td/releases/download/desktop-v0.3.2/RELEASES.json', size: 7 });
+  assert.equal(pickMacRelease(releases, '0.3.2'), null);
+  assert.equal(pickMacRelease(null, '0.0.1'), null);
+});

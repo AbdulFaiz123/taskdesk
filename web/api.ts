@@ -410,6 +410,8 @@ const rawApi = {
   /** Single computer: forget an account added with setup-token, with its token (a saved login of the kit stays). */
   removeAccount: (email: string) => call('POST', `/api/accounts/${encodeURIComponent(email)}/delete`, {}),
   loginAccount: (email: string) => call<{ terminalId: string }>('POST', '/api/accounts/login', { email }),
+  /** Computer: Anthropic's installer for Claude Code in a terminal of the app (the welcome tour's model step). */
+  installClaude: () => call<{ terminalId: string }>('POST', '/api/accounts/install-claude', {}),
   models: () => list<Model>('/api/models', 'model list'),
   places: (fresh = false) => list<Place>(`/api/places${fresh ? '?fresh=1' : ''}`, 'place list'),
   addPlace: (body: { name: string; ssh: string }) => call<Place>('POST', '/api/places', body),
