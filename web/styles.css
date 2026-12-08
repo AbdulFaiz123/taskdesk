@@ -2147,7 +2147,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .app.phone > .side { background: var(--bg); }
 
   /* The list page */
-  .phone .phone-head { display: block; padding: calc(env(safe-area-inset-top) + 14px) 20px 2px; }
+  .phone .phone-head { display: flex; align-items: center; justify-content: space-between; padding: calc(env(safe-area-inset-top) + 14px) 20px 2px; }
+  .phone .seg-row { display: none; }
   .phone .phone-head h1 { margin: 0; font-size: var(--fs-4xl); line-height: 41px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); }
   .phone .side-top:not(:has(.private-badge)) { display: none; }
   .phone .side-actions { padding: 8px 16px 0; }
@@ -3679,7 +3680,6 @@ a.ib-at:hover { text-decoration: underline; }
 .side-sort-input { height: 28px; margin-top: 2px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
 .side-sort-input:focus { border-color: var(--accent); }
 .side-list > .side-group.drop { color: var(--accent); }
-.phone .seg-row { margin: 4px 16px 0; justify-content: flex-end; }
 
 /* A dropdown row's sign (web/ui.tsx Select `icon`): status icon, avatar or a group's colour, in one column. */
 .select-ico { flex: none; width: 18px; display: grid; place-items: center; color: var(--ink-muted); }

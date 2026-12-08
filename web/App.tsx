@@ -4824,6 +4824,7 @@ export function App() {
         {phone && (
           <div className="phone-head">
             <h1>{tr(phoneTab === "todos" ? "To-dos" : "Tasks")}</h1>
+            {phoneTab === "tasks" && <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} groups={issueGroups.names.length} />}
           </div>
         )}
         {phone && phoneTab === "tasks" && (
@@ -4959,7 +4960,7 @@ export function App() {
             ),
           )}
         </nav>
-          <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} groups={issueGroups.names.length} />
+          {!phone && <SideSort sidebar={sidebarSort} onChange={saveSidebar} who={who} onWho={setWho} showWho={mp && !onlyMine} groups={issueGroups.names.length} />}
         </div>
         {TABS.find((t) => t.id === tab)?.icon && (
           <div className="list-head">
