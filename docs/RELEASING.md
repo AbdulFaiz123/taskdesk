@@ -25,7 +25,7 @@ The channel is read from `TASKDESK_UPDATE_CHANNEL`, else the channel file (`~/.t
 
 ## Channels and promotion
 
-Three release channels with the same names on every platform. A build starts on `edge` and only moves on when it is promoted; promotion is never automatic.
+Three release channels with the same names on every platform. A build starts on `edge` and only moves on when it is promoted; a promotion never happens by itself: the release agent runs it on the release train below.
 
 | Channel | Service (Mac, server) | iPhone | Android | Desktop app (Windows, Linux) |
 | --- | --- | --- | --- | --- |
@@ -37,11 +37,25 @@ Who is on which channel: `edge` is the maintainers (their installs follow every 
 
 **What a channel has now:** `node scripts/release-status.mjs` (GitHub only, through `gh`; no Apple or Google key) prints JSON and a short text: per channel the commit, tag, date and the iPhone build and Android versionCode on it (read from the `ios-b*` and `android-v*` tags), the commits between edge → beta and beta → stable, the beta candidate and its CI state, the hours since the last beta and stable, and the open issues labelled `bug` opened since the last beta. A commit's CI state is its own required checks, or, when `master`'s run was cancelled by the next merge, the required checks of the pull request it came from.
 
-**When to promote.** An agent watches the status and proposes a promotion to the owner (a card with the plan); on his OK it runs the workflow. It proposes:
+**When to promote: the release train.** Promotions run on a fixed timetable, twice a week, so `stable` moves every few days and nobody has to decide when. The release agent (the Bot that runs the public repository) runs the train; the owner gave it a standing OK for every promotion whose gates hold, so it promotes without a card and reports afterwards. It asks first only when a gate fails and it still thinks the promotion should go, for a hotfix, and for a new minor version.
 
-- edge → beta: there are user-visible changes since the last beta, the candidate has been on `edge` for at least 24 hours, its checks are green, and no open bug came with it. At most twice a week.
-- beta → stable: the beta is at least 3 days old and nobody on the beta reported a regression. About once a week.
-- Hotfix: with the owner's OK a fix can go to beta and on to stable the same day.
+Train days: **Monday and Thursday, 09:30 (Europe/Berlin)**. Never on a Friday or a weekend: a bad release then sits until Monday. Each train has two steps, in this order:
+
+1. **beta → stable.** The newest beta that passes its gates becomes `vX.Y.Z`:
+   - on `beta` for at least 72 hours (a Thursday beta is ready on Monday, a Monday beta on Thursday);
+   - no open issue labelled `regression` against it, and the error watch saw no new error group that came with it;
+   - its phone builds passed review: the iPhone build is approved for "Public Beta" and the Android build is live on open testing (a build still in review is not tested by anyone yet).
+2. **edge → beta.** The newest `master` commit that passes its gates becomes `vX.Y.Z-beta.N`:
+   - on `edge` for at least 24 hours (the maintainers ran it for a day);
+   - its checks are green, and it has user-visible changes since the last beta (else the train skips the beta);
+   - no open `regression` issue, and it holds newer phone builds than the last beta (or the same ones, when only the service changed).
+
+So a change usually reaches `beta` 1 to 4 days after its merge and `stable` 3 to 4 days after that: about a week from merge to everyone.
+
+- **Versions.** Every stable is the next patch (`0.3.1`, `0.3.2`, …); the betas before it count up (`0.3.2-beta.1`, `-beta.2`). A new minor version (`0.4.0`: changed setup steps, data or a breaking change) needs the owner's OK on a card, and its beta stays on `beta` a full week.
+- **A skipped train.** A failed gate skips only that step. The agent says why in its report and fixes forward: it opens or chases the fix, and the next train carries it. When `stable` would skip a second train in a row, it asks the owner on a card.
+- **Hotfix.** A fix for a regression on `stable` (or a security fix) goes out the same day: merged, then beta at once (no 24 hours), then stable after at least 2 hours on beta without a new error, each with the owner's OK on a card.
+- **Regressions.** Anyone on `beta` or `edge` who finds something that worked before opens an issue with the label `regression` (or tells the agent, who does). It blocks the train until it is fixed or the owner says it may ship.
 
 **How to promote:** `.github/workflows/promote.yml` (Actions › Promote, or `gh`):
 

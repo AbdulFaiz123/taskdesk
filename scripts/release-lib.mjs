@@ -181,6 +181,8 @@ export function statusText(s) {
   else out.push('beta candidate: none (no commit with green checks found)')
   out.push(`open bugs since the last beta: ${s.bugs?.length ?? 0}`)
   for (const b of s.bugs ?? []) out.push(`  - #${b.number} ${b.title}`)
+  out.push(`open regressions (block the train): ${s.regressions?.length ?? 0}`)
+  for (const b of s.regressions ?? []) out.push(`  - #${b.number} ${b.title}`)
   return out.join('\n')
 }
 

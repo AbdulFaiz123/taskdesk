@@ -42,10 +42,12 @@ try {
   candidate = { sha: c.sha, subject: c.subject, date: c.date, ci: ciOf(c.sha), hoursOnMaster: hoursSince(c.date), note: e.message }
 }
 
-// Open bugs that came in since the last beta (all open bugs while there is none).
+// Open bugs that came in since the last beta (all open bugs while there is none), and every open regression: an open
+// `regression` issue blocks the release train (docs/RELEASING.md).
 const since = beta?.date ?? stable?.date ?? null
-const bugs = (gh(`repos/${REPO}/issues?labels=bug&state=open&per_page=100`, { paginate: true, jq: '.[] | select(.pull_request == null) | {number, title, url: .html_url, createdAt: .created_at}' }) ?? [])
-  .filter((i) => !since || i.createdAt >= since)
+const openIssues = (label) => gh(`repos/${REPO}/issues?labels=${label}&state=open&per_page=100`, { paginate: true, jq: '.[] | select(.pull_request == null) | {number, title, url: .html_url, createdAt: .created_at}' }) ?? []
+const bugs = openIssues('bug').filter((i) => !since || i.createdAt >= since)
+const regressions = openIssues('regression')
 
 const status = {
   repo: REPO, branch: BRANCH, now: new Date().toISOString(),
@@ -56,6 +58,7 @@ const status = {
   hoursSinceBeta: beta?.hours ?? null,
   hoursSinceStable: stable?.hours ?? null,
   bugs,
+  regressions,
 }
 if (wantJson) console.log(JSON.stringify(status, null, 2))
 if (wantText) console.log(`${wantJson ? '\n' : ''}${statusText(status)}`)

@@ -1,8 +1,8 @@
 name: Promote
 
 # Promotes a build from one release channel to the next (docs/RELEASING.md, "Channels and promotion"): edge → beta or
-# beta → stable, for the service, the iPhone and the Android app at once. Never automatic: the promotion agent proposes
-# it to the owner and runs this on his OK.
+# beta → stable, for the service, the iPhone and the Android app at once. Never by itself: the release agent runs it on the release train (docs/RELEASING.md)
+# and reports afterwards.
 #   gh workflow run promote.yml -f to=beta [-f commit=<sha>] [-f dry_run=true]
 #   gh workflow run promote.yml -f to=stable [-f commit=<sha of a beta>] [-f dry_run=true]
 # beta: the newest master commit with green checks that holds the newest edge builds (or `commit`) gets the tag
