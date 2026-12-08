@@ -50,6 +50,16 @@ final class Store: ObservableObject {
     @Published var failure: String?
     /// The text of a new task that did not start: the New task sheet opens with it again.
     var newTaskDraft: String?
+    /// What another app shared (the share sheet, ShareInbox.swift): New task opens with its text and files.
+    @Published var shared: SharedDraft?
+    struct SharedDraft: Equatable { var text: String; var files: [URL] }
+
+    /// Takes a share the share extension left (taskdesk://share?id=…, or any waiting one when the app comes to the front).
+    func takeShared(id: String? = nil) {
+        let into = FileManager.default.temporaryDirectory.appendingPathComponent("shared", isDirectory: true)
+        guard let s = ShareInbox.take(id: id, into: into) else { return }
+        shared = SharedDraft(text: s.text, files: s.files)
+    }
     /// Multiplayer: how many of my logins or keys need me (the badge on Settings).
     @Published var brokenLogins = 0
     /// Server mode: there is a server browser for me (its live view in the task list).

@@ -59,6 +59,10 @@ struct TaskDetailView: View {
     @State private var pagingReady = false
     @State private var spinnerNear = false
     @State private var showRemindPicker = false
+    /// The ⋯ menu's Model… (ModelPicker) and Rename (an alert with the title), as Android's chat menu.
+    @State private var showModels = false
+    @State private var renaming = false
+    @State private var newTitle = ""
     /// A decision moved the screen on to the next task (a late error then shows as an alert there).
     @State private var moved = false
     /// The limit row's account switch (pending "limit").
@@ -516,6 +520,19 @@ struct TaskDetailView: View {
         .task { if UserDefaults.standard.bool(forKey: "demoBotSheet") { try? await Task.sleep(for: .seconds(1)); showBot = true } }
         #endif
         .sheet(item: $bugReport, onDismiss: { Task { await load() } }) { r in BugReportSheet(request: r).environmentObject(store) }
+        .sheet(isPresented: $showModels) {
+            if let t = task, let api = store.api {
+                ModelPicker(task: t, api: api) { provider, model in
+                    showModels = false
+                    setModel(provider, model)
+                }
+            }
+        }
+        .alert("Rename", isPresented: $renaming) {
+            TextField("Title", text: $newTitle)
+            Button("Cancel", role: .cancel) {}
+            Button("Rename") { rename(newTitle) }
+        }
         // "Remind at…": any day and time.
         .sheet(isPresented: $showRemindPicker) {
             RemindPicker { date in setReminder(date.timeIntervalSince1970 * 1000) }
@@ -1077,6 +1094,7 @@ struct TaskDetailView: View {
                 Button("In 1 hour", systemImage: "clock") { setReminder(remindIn(hours: 1)) }
                 Button("In 3 hours", systemImage: "clock") { setReminder(remindIn(hours: 3)) }
                 Button("Tomorrow 9:00", systemImage: "sunrise") { setReminder(tomorrowMorning()) }
+                Button("Monday 9:00", systemImage: "calendar") { setReminder(RemindTime.nextMonday()) }
                 Button("At…", systemImage: "calendar.badge.clock") { showRemindPicker = true }
             } label: { Label("Later", systemImage: "clock") }
         }
@@ -1085,6 +1103,13 @@ struct TaskDetailView: View {
     /// Priority and moving to another place: the owner's alone (server/authz.ts), so they show only on my own tasks.
     /// Later and Archive are in the top bar.
     @ViewBuilder private func ownerActions(_ t: TaskItem) -> some View {
+        // Rename and the model: the task action `rename` / `model` (server routes/tasks.ts), as Android's chat menu.
+        Section {
+            Button("Rename", systemImage: "pencil") { newTitle = t.title; renaming = true }
+            if t.status != "archived", t.incognito != true {
+                Button("Model…", systemImage: "cpu") { showModels = true }
+            }
+        }
         // Priority: pinned on top of its list with an amber ⚡, its cards push as time-sensitive (server routes/tasks.ts).
         // The same choices as the web (web/priority.ts PRIORITY_CHOICES).
         Section {
@@ -1112,6 +1137,27 @@ struct TaskDetailView: View {
                 }
             } header: { Text("Runs on") }
         }
+    }
+
+    /// The task's model: one model of a provider, or Automatic (`provider` "auto"). From the next turn on.
+    private func setModel(_ provider: String, _ model: String?) {
+        let id = taskId
+        let st = store
+        let body: [String: Any] = provider == "auto" ? ["provider": "auto"] : ["provider": provider, "model": model ?? ""]
+        Task {
+            if await st.run(id, "model", body: body) {
+                st.show("Model changed", undo: nil, reopen: nil, icon: "cpu")
+                await load()
+            }
+        }
+    }
+
+    /// A new title (the list shows it at once, Optimistic.swift); an empty one changes nothing.
+    private func rename(_ title: String) {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, t != task?.title else { return }
+        let id = taskId
+        Task { await store.run(id, "rename", body: ["title": t]) }
     }
 
     /// Priority on (`minutes`: 0 = until turned off) or off (nil). The list pins it at once (Optimistic.swift).
@@ -2208,6 +2254,9 @@ enum RemindTime {
         return [("In 1 h", ms + 3_600_000), ("In 3 h", ms + 3 * 3_600_000), ("Tomorrow 9:00", tomorrow.timeIntervalSince1970 * 1000), ("Monday 9:00", monday.timeIntervalSince1970 * 1000)]
     }
 
+    /// Next Monday 9:00 in ms (the Later menu's preset; on a Monday the one a week on, as Android's RemindTimes).
+    static func nextMonday(_ now: Date = Date()) -> Double { presets(now)[3].at }
+
     /// The time an agent's `at` means now, in ms; nil when only the Mac can read it.
     static func of(_ at: String, now: Date = Date()) -> Double? {
         let s = at.trimmingCharacters(in: .whitespaces)
@@ -2279,7 +2328,7 @@ struct QueuedBar: View {
     }
 }
 
-/// "Remind at…": a day and a time of the person's choosing (the quick picks are 1 h, 3 h and tomorrow 9:00).
+/// "Remind at…": a day and a time of the person's choosing (the quick picks are 1 h, 3 h, tomorrow 9:00 and Monday 9:00).
 struct RemindPicker: View {
     let set: (Date) -> Void
     @State private var date = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0,
@@ -2340,5 +2389,75 @@ struct BotTiles: View {
 private struct NoBarTitle: ViewModifier {
     func body(content: Content) -> some View {
         if #available(iOS 18, *) { content.toolbar(removing: .title) } else { content }
+    }
+}
+
+/// Which model the task runs on: Automatic, or one model of a provider (GET /api/models), grouped by provider; the
+/// current one ticked. The same picker as Android's ModelDialog; a pick posts the task action `model`.
+struct ModelPicker: View {
+    let task: TaskItem
+    let api: API
+    let onPick: (_ provider: String, _ model: String?) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var models: [ModelItem]?
+    @State private var names: [String: String] = [:]
+    @State private var failed: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    row("Automatic", sub: "Taskdesk picks per turn", on: task.route != nil) { onPick("auto", nil) }
+                }
+                if let models {
+                    ForEach(groups(models), id: \.0) { prov, list in
+                        Section(names[prov] ?? prov) {
+                            ForEach(list, id: \.key) { m in
+                                row(m.name, sub: nil, on: task.route == nil && (task.provider ?? "claude") == prov && task.model == m.id) { onPick(prov, m.id) }
+                            }
+                        }
+                    }
+                } else if let failed {
+                    Text(failed).foregroundStyle(.secondary)
+                } else {
+                    HStack { ProgressView(); Text("Loading…").foregroundStyle(.secondary) }
+                }
+            }
+            .navigationTitle("Model")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
+        .task {
+            do { models = try await api.models() } catch { failed = "Could not load the models: \(error.localizedDescription)" }
+            // The providers' names for the headings ("OpenRouter", "Google Antigravity"); the ids when they do not load.
+            if let p = try? await api.providers() { names = Dictionary(p.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
+        }
+    }
+
+    /// The models by provider, in the order the server lists them.
+    private func groups(_ list: [ModelItem]) -> [(String, [ModelItem])] {
+        var order: [String] = []
+        var by: [String: [ModelItem]] = [:]
+        for m in list {
+            if by[m.provider] == nil { order.append(m.provider) }
+            by[m.provider, default: []].append(m)
+        }
+        return order.map { ($0, by[$0]!) }
+    }
+
+    private func row(_ label: String, sub: String?, on: Bool, _ pick: @escaping () -> Void) -> some View {
+        Button(action: pick) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(label).foregroundStyle(Palette.ink)
+                    if let sub { Text(sub).font(.caption).foregroundStyle(.secondary) }
+                }
+                Spacer()
+                if on { Image(systemName: "checkmark").foregroundStyle(Palette.ink) }
+            }
+            .contentShape(Rectangle())
+        }
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }

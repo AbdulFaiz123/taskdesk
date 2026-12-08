@@ -156,6 +156,13 @@ struct TaskListView: View {
             if new == nil { columns = .all } else if old == nil && chatFullscreen { columns = .detailOnly }
         }
         .sheet(isPresented: $showNew) { NewTaskView { id in open(id) } }
+        // Text, links or files shared from another app (TaskdeskShare): New task with them, as on Android.
+        .onChange(of: store.shared, initial: true) { _, s in
+            guard s != nil, !showNew else { return }
+            showSettings = false; showLogins = false; showVault = false; showMac = false
+            tab = .tasks
+            showNew = true
+        }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .fullScreenCover(isPresented: $showQuickLink) { if let u = QuickLink.url(quickLink) { SafariView(url: u).ignoresSafeArea() } }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: browserURL) } }

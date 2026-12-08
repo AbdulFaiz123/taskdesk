@@ -104,6 +104,11 @@ in App Store Connect, a stable promotion says "not on the App Store yet" and lea
   them the app offers no protected accounts; everything else works.
 - **Website logins from 1Password** with Face ID approvals: docs/logins.md.
 - **SMS codes** an agent may fill: a Shortcuts automation on the iPhone, docs/logins.md "SMS codes".
+- **Share to Taskdesk:** the share sheet of any app (Safari, Photos, Files, Mail) has Taskdesk; it opens New task with
+  the shared text, links and files attached, like the Android app's share target. The share extension
+  (`ios/TaskdeskShare`) hands them to the app through an App Group (`group.<bundle id>`, `ios/Taskdesk/ShareInbox.swift`),
+  which the signed builds (TestFlight, `pnpm mobile:install` with push) register by themselves; a build without
+  entitlements has no share target.
 
 ## Security review (protected connectors and website logins)
 

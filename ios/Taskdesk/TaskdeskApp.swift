@@ -34,6 +34,11 @@ struct TaskdeskApp: App {
                     if store.pairing != nil { code = CodeLink(url: url.absoluteString) }
                     return
                 }
+                // The share sheet's Taskdesk (TaskdeskShare): New task with what was shared.
+                if url.scheme?.lowercased() == "taskdesk", url.host == "share" {
+                    store.takeShared(id: URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value)
+                    return
+                }
                 offer = Pairing.from(url: url)
             }
             .sheet(item: $code) { c in
@@ -50,6 +55,8 @@ struct TaskdeskApp: App {
                 if p == .active {
                     MeshNet.cameToFront()
                     store.start()
+                    // A share the extension could not open the app for: it waits in the App Group.
+                    store.takeShared()
                     if let p = store.pairing, !p.isDemo {
                         Task { await Push.shared.checkVault() }
                         ApprovalCenter.shared.start()

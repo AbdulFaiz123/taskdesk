@@ -4,6 +4,15 @@ import UIKit
 
 // MARK: - Models (the parts of server/store.ts the phone needs)
 
+/// One model of a provider (GET /api/models), as Android's `Model`.
+struct ModelItem: Codable, Identifiable, Equatable {
+    var provider: String
+    var id: String
+    var label: String?
+    var key: String { provider + "/" + id }
+    var name: String { (label?.isEmpty == false ? label! : id) }
+}
+
 struct TaskItem: Codable, Identifiable, Equatable {
     let id: String
     var title: String
@@ -797,6 +806,8 @@ struct API {
     func accounts(refresh: Bool = false) async throws -> [AccountUsage] {
         try JSONDecoder().decode([AccountUsage].self, from: await send(refresh ? "/api/accounts?refresh=1" : "/api/accounts", timeout: refresh ? 30 : 20))
     }
+    /// The models of every provider (ids and labels only): the model picker of a task (ModelPicker in TaskDetailView.swift).
+    func models() async throws -> [ModelItem] { try JSONDecoder().decode([ModelItem].self, from: await send("/api/models", timeout: 20)) }
     /// Other providers (Google Antigravity, OpenAI Codex, OpenRouter, …) and their usage limits (read only).
     func providers() async throws -> [ProviderUsage] {
         struct Resp: Codable { var providers: [ProviderUsage] }

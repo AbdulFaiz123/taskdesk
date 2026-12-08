@@ -109,8 +109,11 @@ struct NewTaskView: View {
                         .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || cwd.isEmpty || store.offline)
                 }
             }
+            // A share that came while New task is open already.
+            .onChange(of: store.shared) { _, _ in takeShared() }
             .task {
                 if let d = store.newTaskDraft, prompt.isEmpty { prompt = d; store.newTaskDraft = nil }
+                takeShared()
                 #if DEBUG
                 // `-demoNewVoice holding|locked`: the voice states on this screen for screenshots (no microphone in the simulator).
                 if let v = UserDefaults.standard.string(forKey: "demoNewVoice") {
@@ -130,6 +133,17 @@ struct NewTaskView: View {
                 await store.loadPlaces()
                 if place.isEmpty { place = store.places.first { $0.default }?.id ?? store.places.first?.id ?? "" }
             }
+        }
+    }
+
+    /// What another app shared: its text goes into the box (after what is there), its files are attached and uploaded.
+    private func takeShared() {
+        guard let s = store.shared else { return }
+        store.shared = nil
+        if !s.text.isEmpty { prompt = prompt.isEmpty ? s.text : prompt + "\n\n" + s.text }
+        if !s.files.isEmpty {
+            files.addFiles(s.files, api: store.api)
+            for f in s.files { try? FileManager.default.removeItem(at: f) }
         }
     }
 
@@ -328,6 +342,10 @@ struct SettingsView: View {
                         LabeledContent("Status", value: store.offline ? "Offline (view only)" : "Connected")
                     }
                 }
+                // The privacy policy, always reachable in the app (as Android's Settings, ui/Privacy.kt).
+                Section {
+                    Link(destination: Privacy.url) { Label("Privacy policy", systemImage: "hand.raised") }
+                }
                 if store.pairing?.isDemo != true {
                     Section {
                         Text("The app reaches \(Host.name) over Tailscale. Keep Tailscale on, on this \(Device.name) and where Taskdesk runs.")
@@ -521,4 +539,9 @@ struct BehaviorView: View {
             chipError = error.localizedDescription
         }
     }
+}
+
+/// The privacy policy's address (the same page as Android's ui/Privacy.kt and the website's privacy.html).
+enum Privacy {
+    static let url = URL(string: "https://taskdesk.dev/privacy.html")!
 }
