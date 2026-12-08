@@ -9,8 +9,8 @@ test('seen after the news is read', () => assert.equal(isUnread({ viewAt: later,
 test('news after seen is unread again', () => assert.equal(isUnread({ viewAt: later + 5, seen: { '': later } }, ''), true));
 test('marked unread stays unread', () => assert.equal(isUnread({ viewAt: 1, seen: { '': -1 } }, ''), true));
 test('each person has their own', () => assert.equal(isUnread({ viewAt: later, seen: { a: later + 1 } }, 'b'), true));
-test('working, archived and chat tasks are never bold', () => {
-  assert.equal(isUnread({ viewAt: later, busy: true }, ''), false);
+test('a working task is bold too', () => assert.equal(isUnread({ viewAt: later, busy: true }, ''), true));
+test('archived and chat tasks are never bold', () => {
   assert.equal(isUnread({ viewAt: later, status: 'archived' }, ''), false);
   assert.equal(isUnread({ viewAt: later, channel: 'whatsapp' }, ''), false);
 });
