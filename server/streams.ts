@@ -1,13 +1,17 @@
 // Work streams: each task is one work stream of its person. Taskdesk keeps them few and clear without an overview
-// session. Two tasks of a person that collide (they change the same files of a repository, or work on the same
-// branch) get one "Merge?" card; a task that holds meaningfully different work can propose a split ("Split?" card,
-// the `propose_split` tool). Nothing happens without the person's click: Merge hands one task's state over to the
-// other and archives it (nothing is lost), Split starts a new task with a brief. "Keep separate" / "Keep together"
-// is remembered, so the same card never comes back.
+// session. Two tasks of a person that are really one work stream (both change files on the same feature branch of a
+// repository, around the same time) get one "Merge?" card; a task that holds meaningfully different work can propose
+// a split ("Split?" card, the `propose_split` tool). Nothing happens without the person's click: Merge hands one
+// task's state over to the other and archives it (nothing is lost), Split starts a new task with a brief. "Keep
+// separate" / "Keep together" is remembered, so the same card never comes back.
+//
+// What is no reason to merge: the same file changed on two branches (parallel work in worktrees; git merges it, and
+// hub files like App.tsx are in almost every change), and edits on the trunk (main, master, the origin's default
+// branch), which many unrelated tasks make. A merge card whose pair no longer meets the rule closes by itself.
 import { activity, refOf } from './activity.ts';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EDIT_TOOLS, type GitPlace, gitOf } from './gitplace.ts';
+import { EDIT_TOOLS, type GitPlace, gitOf, isTrunk } from './gitplace.ts';
 import { type ChatEvent, type Proposal, type Task, DATA_DIR, addEvent, getEvents, getTask, isHiddenTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isMultiplayer, listPeople } from './people.ts';
 import { getSettings } from './settings.ts';
@@ -26,15 +30,16 @@ export function oneLine(text: string | undefined, max = 160): string {
 
 export { type GitPlace, gitOf } from './gitplace.ts';
 
-/** A file a task changed: its repository, the branch of the checkout it changed it in, and its path in the repository. */
-export type Edit = { repo: string; branch: string | null; file: string };
+/** A file a task changed: its repository, the branch of the checkout it changed it in (`trunk` when that is the
+ *  repository's trunk), its path in the repository, and when it last changed it. */
+export type Edit = { repo: string; branch: string | null; trunk?: true; file: string; at: number };
 export type WorkInfo = { id: string; title: string; edits: Edit[] };
 export type Conflict = { a: string; b: string; reason: string; files: string[] };
 
 /** The files a task changed (from its chat), each in its git checkout, so two worktrees of one repository match. The
  *  branch is the one of the edit, not the checkout's current one: a shared checkout switched later is no collision. */
 export function workInfo(t: Pick<Task, 'id' | 'title' | 'cwd'>, events: ChatEvent[] = getEvents(t.id), git: (dir: string) => GitPlace | null = gitOf): WorkInfo {
-  const seen = new Set<string>();
+  const seen = new Map<string, Edit>();
   const edits: Edit[] = [];
   const places = new Map<string, GitPlace | null>();
   for (const e of events.slice(-400)) {
@@ -49,30 +54,50 @@ export function workInfo(t: Pick<Task, 'id' | 'title' | 'cwd'>, events: ChatEven
     // checkout's branch now may belong to another task that switched a shared checkout, so it matches by file only.
     const branch = e.branch ?? null;
     const key = `${g.repo}\0${branch}\0${file}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    edits.push({ repo: g.repo, branch, file });
+    const known = seen.get(key);
+    if (known) {
+      known.at = Math.max(known.at, e.at);
+      continue;
+    }
+    const edit: Edit = { repo: g.repo, branch, file, at: e.at };
+    if (isTrunk(g.repo, branch)) edit.trunk = true;
+    seen.set(key, edit);
+    edits.push(edit);
   }
   return { id: t.id, title: t.title, edits };
 }
 
-/** Pairs of tasks that collide: they changed the same files of a repository, or changed files on the same branch. */
+/** Two tasks' work on one branch counts as one stream only when their edits there are this close in time (ms): a
+ *  branch reused weeks later is new work. */
+export const BRANCH_WINDOW = 3 * 86_400_000;
+
+/** Pairs of tasks that are one work stream: both changed files on the same branch of a repository (not its trunk, not
+ *  a detached checkout), within BRANCH_WINDOW of each other. The same file on two branches is no collision. */
 export function findConflicts(list: WorkInfo[]): Conflict[] {
   const out: Conflict[] = [];
+  const onBranch = (w: WorkInfo) => {
+    const m = new Map<string, { branch: string; at: number; files: Set<string> }>();
+    for (const e of w.edits) {
+      if (!e.branch || e.trunk) continue;
+      const key = `${e.repo}\0${e.branch}`;
+      const b = m.get(key) ?? { branch: e.branch, at: 0, files: new Set<string>() };
+      b.at = Math.max(b.at, e.at);
+      b.files.add(e.file);
+      m.set(key, b);
+    }
+    return m;
+  };
+  const branches = list.map(onBranch);
   for (let i = 0; i < list.length; i++) {
     for (let j = i + 1; j < list.length; j++) {
-      const a = list[i];
-      const b = list[j];
-      const theirFiles = new Set(b.edits.map((e) => `${e.repo}\0${e.file}`));
-      const files = [...new Set(a.edits.filter((e) => theirFiles.has(`${e.repo}\0${e.file}`)).map((e) => e.file))].sort();
-      const theirBranches = new Set(b.edits.filter((e) => e.branch).map((e) => `${e.repo}\0${e.branch}`));
-      const branch = a.edits.find((e) => e.branch && theirBranches.has(`${e.repo}\0${e.branch}`))?.branch;
-      const reason = files.length
-        ? `both changed ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''}`
-        : branch
-          ? `both change files on the branch ${branch}`
-          : '';
-      if (reason) out.push({ a: a.id, b: b.id, reason, files });
+      for (const [key, a] of branches[i]) {
+        const b = branches[j].get(key);
+        if (!b || Math.abs(a.at - b.at) > BRANCH_WINDOW) continue;
+        const files = [...a.files].filter((f) => b.files.has(f)).sort();
+        const reason = `both change files on the branch ${a.branch}${files.length ? ` (${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''})` : ''}`;
+        out.push({ a: list[i].id, b: list[j].id, reason, files });
+        break;
+      }
     }
   }
   return out;
@@ -128,7 +153,7 @@ export function proposeMerge(newer: Task, older: Task, reason: string, now = Dat
   addEvent(newer.id, {
     kind: 'ask',
     question: `Merge with “${older.title}”?`,
-    context: `This task and “${older.title}” collide: ${reason}. **Merge**: this task hands its state (goal, what is done, what is open, branch) over to “${older.title}” and is archived; nothing is lost. **Keep separate**: Taskdesk does not ask again for these two.`,
+    context: `This task and “${older.title}” look like one work stream: ${reason}. **Merge**: this task hands its state (goal, what is done, what is open, branch) over to “${older.title}” and is archived; nothing is lost. **Keep separate**: Taskdesk does not ask again for these two.`,
     options: [
       { label: 'Merge', reply: 'merge' },
       { label: 'Keep separate', reply: 'keep' },
@@ -137,24 +162,34 @@ export function proposeMerge(newer: Task, older: Task, reason: string, now = Dat
     commands: [],
     proposal,
   });
-  addEvent(older.id, { kind: 'status', text: `Collides with “${newer.title}”: ${reason}. Taskdesk asks there whether to merge the two.` });
+  addEvent(older.id, { kind: 'status', text: `Same work stream as “${newer.title}”? ${reason[0].toUpperCase()}${reason.slice(1)}. Taskdesk asks there whether to merge the two.` });
   const s = load();
   s.proposed[pairKey(newer.id, older.id)] = now;
   save();
 }
 
-/** Collisions among each person's tasks that are not archived, while at least one of the two works. */
+/** Why a merge card closes by itself when its pair no longer meets the rule. */
+export const STALE_MERGE = 'Taskdesk no longer sees these two as one work stream';
+
+/** Collisions among each person's tasks that are not archived, while at least one of the two works. Open merge cards
+ *  whose pair is no longer one work stream (an older rule made them, the other task is gone) close. */
 export function checkCollisions(now = Date.now()): number {
   const s = load();
   const people: (string | null)[] = isMultiplayer() ? listPeople().map((p) => p.id) : [null];
   let made = 0;
   for (const person of people) {
-    if (now - (lastCard.get(person ?? '') ?? -Infinity) < PERSON_GAP) continue;
     // The WhatsApp chat is never merged: Merge would archive the chat.
     const mine = listTasks().filter((t) => t.status !== 'archived' && !t.incognito && !isHiddenTask(t) && (person ? t.owner === person : true));
-    if (mine.length < 2) continue;
+    const conflicts = mine.length < 2 ? [] : findConflicts(mine.map((t) => workInfo(t)));
+    const live = new Set(conflicts.map((c) => pairKey(c.a, c.b)));
+    for (const t of mine) {
+      for (const p of openProposals(t.id)) {
+        if (p.proposal?.kind === 'merge' && !live.has(pairKey(t.id, p.proposal.other))) patchEvent(t.id, p.id, { answered: true, closed: STALE_MERGE });
+      }
+    }
+    if (now - (lastCard.get(person ?? '') ?? -Infinity) < PERSON_GAP) continue;
     const byId = new Map(mine.map((t) => [t.id, t]));
-    for (const c of findConflicts(mine.map((t) => workInfo(t)))) {
+    for (const c of conflicts) {
       const a = byId.get(c.a)!;
       const b = byId.get(c.b)!;
       if (!(a.busy || a.status === 'working' || b.busy || b.status === 'working')) continue;

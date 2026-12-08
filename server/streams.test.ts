@@ -77,24 +77,38 @@ fs.writeFileSync(path.join(repo, '.git', 'worktrees', 'wt', 'commondir'), '../..
 const edit = (taskId: string, file: string) => store.addEvent(taskId, { kind: 'tool', name: 'Edit', summary: '', input: '', file });
 const work = (title: string, cwd = repo) => store.createTask({ prompt: `Do: ${title}`, cwd, model: 'opus', title, owner: 'ann' });
 
-test('workInfo and findConflicts: two worktrees of one repository match by file; a shared checkout alone is no collision', () => {
-  const ev = (file: string, branch: string, name = 'Edit') => ({ id: file + name, at: 1, kind: 'tool' as const, name, summary: '', input: '', file, branch });
-  const a = s.workInfo({ id: 'a', title: 'A', cwd: repo }, [ev(path.join(repo, 'src/x.ts'), 'main'), ev(path.join(repo, 'src/r.ts'), 'main', 'Read')]);
-  const b = s.workInfo({ id: 'b', title: 'B', cwd: repo }, [ev(path.join(wt, 'src/x.ts'), 'feature')]);
-  const c = s.workInfo({ id: 'c', title: 'C', cwd: repo }, [ev('src/y.ts', 'main')]);
-  const d = s.workInfo({ id: 'd', title: 'D', cwd: wt }, [ev('src/z.ts', 'feature')]);
-  assert.deepEqual(a.edits, [{ repo: path.join(repo, '.git'), branch: 'main', file: 'src/x.ts' }]);
-  assert.equal(b.edits[0].branch, 'feature');
-  const conflicts = s.findConflicts([a, b, c, d]);
+test('workInfo and findConflicts: one work stream only on the same feature branch, close in time; the same file on two branches or the trunk is none', () => {
+  const day = 86_400_000;
+  const ev = (file: string, branch: string | null, at = 1, name = 'Edit') => ({ id: file + name + at, at, kind: 'tool' as const, name, summary: '', input: '', file, branch });
+  const a = s.workInfo({ id: 'a', title: 'A', cwd: repo }, [ev(path.join(repo, 'src/x.ts'), 'main'), ev(path.join(repo, 'src/r.ts'), 'main', 1, 'Read')]);
+  const b = s.workInfo({ id: 'b', title: 'B', cwd: repo }, [ev(path.join(wt, 'src/x.ts'), 'feature', 5), ev(path.join(wt, 'src/x.ts'), 'feature', 9)]);
+  const c = s.workInfo({ id: 'c', title: 'C', cwd: repo }, [ev('src/y.ts', 'main'), ev('src/x.ts', 'main')]);
+  const d = s.workInfo({ id: 'd', title: 'D', cwd: wt }, [ev('src/z.ts', 'feature', 2 * day), ev('src/x.ts', 'feature', 2 * day)]);
+  const e = s.workInfo({ id: 'e', title: 'E', cwd: wt }, [ev('src/q.ts', 'feature', 30 * day)]);
+  const f = s.workInfo({ id: 'f', title: 'F', cwd: repo }, [ev(path.join(wt, 'src/x.ts'), null)]);
+  assert.deepEqual(a.edits, [{ repo: path.join(repo, '.git'), branch: 'main', trunk: true, file: 'src/x.ts', at: 1 }]);
+  assert.deepEqual(b.edits, [{ repo: path.join(repo, '.git'), branch: 'feature', file: 'src/x.ts', at: 9 }], 'one edit per file, its last time');
   assert.deepEqual(
-    conflicts.map((x) => [x.a, x.b, x.reason]),
-    [
-      ['a', 'b', 'both changed src/x.ts'],
-      ['a', 'c', 'both change files on the branch main'],
-      ['b', 'd', 'both change files on the branch feature'],
-    ],
+    s.findConflicts([a, b, c, d, e, f]).map((x) => [x.a, x.b, x.reason]),
+    [['b', 'd', 'both change files on the branch feature (src/x.ts)']],
+    'a–b: same file, other branches; a–c: both on the trunk; d–e: the branch again 4 weeks later; f: detached',
   );
-  assert.equal(s.findConflicts([s.workInfo({ id: 'e', title: 'E', cwd: repo }, []), s.workInfo({ id: 'f', title: 'F', cwd: repo }, [])]).length, 0);
+});
+
+test('the trunk is the origin\'s default branch too, whatever its name', async () => {
+  const { isTrunk } = await import('./gitplace.ts');
+  const git = path.join(repo, '.git');
+  assert.equal(isTrunk(git, 'release'), false);
+  fs.mkdirSync(path.join(git, 'refs', 'remotes', 'origin'), { recursive: true });
+  fs.writeFileSync(path.join(git, 'refs', 'remotes', 'origin', 'HEAD'), 'ref: refs/remotes/origin/release\n');
+  try {
+    assert.equal(isTrunk(git, 'release'), true);
+    assert.equal(isTrunk(git, 'master'), true);
+    assert.equal(isTrunk(git, 'feature'), false);
+    assert.equal(isTrunk(git, null), false);
+  } finally {
+    fs.rmSync(path.join(git, 'refs'), { recursive: true });
+  }
 });
 
 test('merge card: one card in the newer task, a note in the older; no repeat, one card per person at a time', () => {
@@ -102,7 +116,7 @@ test('merge card: one card in the newer task, a note in the older; no repeat, on
   const newer = work('Pricing copy', wt);
   store.updateTask(older.id, { createdAt: Date.now() - 60_000 });
   store.updateTask(newer.id, { status: 'working', busy: true });
-  edit(older.id, path.join(repo, 'src/pricing.ts'));
+  edit(older.id, path.join(wt, 'src/pricing.ts'));
   edit(newer.id, path.join(wt, 'src/pricing.ts'));
   const t0 = Date.now() + 3600_000;
   assert.equal(s.checkCollisions(t0), 1);
@@ -111,7 +125,7 @@ test('merge card: one card in the newer task, a note in the older; no repeat, on
   assert.deepEqual(card.proposal, { kind: 'merge', other: older.id });
   assert.deepEqual(card.options.map((o: { reply?: string }) => o.reply), ['merge', 'keep']);
   assert.equal(cards(older.id).length, 0);
-  assert.match(statuses(older.id).at(-1) ?? '', /Collides with “Pricing copy”: both changed src\/pricing.ts/);
+  assert.match(statuses(older.id).at(-1) ?? '', /Same work stream as “Pricing copy”\? Both change files on the branch feature \(src\/pricing.ts\)/);
   assert.equal(s.checkCollisions(t0 + 11 * 60_000), 0, 'the open card is enough');
   assert.equal(s.checkCollisions(t0 + 2 * 24 * 3600_000), 0, 'still open: no second card');
   store.updateTask(newer.id, { status: 'input', busy: false });
@@ -158,8 +172,8 @@ test('Keep separate: that pair never gets a card again', async () => {
   const a = work('Login fix');
   const b = work('Login copy');
   store.updateTask(a.id, { createdAt: Date.now() - 60_000, status: 'working', busy: true });
-  edit(a.id, path.join(repo, 'src/login.ts'));
-  edit(b.id, path.join(repo, 'src/login.ts'));
+  edit(a.id, path.join(wt, 'src/login.ts'));
+  edit(b.id, path.join(wt, 'src/login.ts'));
   const t0 = Date.now() + 5 * 3600_000;
   assert.equal(s.checkCollisions(t0), 1);
   const card = cards(b.id)[0];
@@ -338,9 +352,9 @@ test('an edit from before the branch stamp has no branch: no collision through t
   const b = s.workInfo({ id: 'b', title: 'B', cwd: repo }, [now]);
   assert.equal(a.edits[0].branch, null);
   assert.equal(s.findConflicts([a, b]).length, 0);
-  // The same file still collides.
+  // The same file is no collision either: without a branch nothing says it is one work stream.
   const c = s.workInfo({ id: 'c', title: 'C', cwd: repo }, [{ ...now, file: path.join(repo, 'src/w.ts') }]);
-  assert.deepEqual(s.findConflicts([a, c]).map((x) => x.reason), ['both changed src/w.ts']);
+  assert.equal(s.findConflicts([a, c]).length, 0);
 });
 
 test('the WhatsApp chat never gets a merge card', () => {
@@ -348,8 +362,35 @@ test('the WhatsApp chat never gets a merge card', () => {
   store.updateTask(chat.id, { channel: 'whatsapp', status: 'working' });
   const other = work('Other');
   store.updateTask(other.id, { status: 'working' });
-  edit(chat.id, path.join(repo, 'src/chat.ts'));
-  edit(other.id, path.join(repo, 'src/chat.ts'));
+  edit(chat.id, path.join(wt, 'src/chat.ts'));
+  edit(other.id, path.join(wt, 'src/chat.ts'));
   s.checkCollisions(Date.now() + 10 * 86_400_000);
   for (const t of [chat, other]) assert.equal(store.getEvents(t.id).some((e) => e.kind === 'ask' && e.proposal?.kind === 'merge' && (e.proposal.other === chat.id || e.proposal.other === other.id)), false);
+});
+
+test('two tasks on their own branches that change the same hub file get no card; an open card of an older rule closes', () => {
+  for (const t of store.listTasks()) if (t.status !== 'archived') store.updateTask(t.id, { status: 'archived', busy: false });
+  const git = path.join(repo, '.git');
+  fs.mkdirSync(path.join(git, 'worktrees', 'inbox'), { recursive: true });
+  const wt2 = path.join(annHome, 'repo-inbox');
+  fs.mkdirSync(path.join(wt2, 'web'), { recursive: true });
+  fs.writeFileSync(path.join(wt2, '.git'), `gitdir: ${path.join(git, 'worktrees', 'inbox')}\n`);
+  fs.writeFileSync(path.join(git, 'worktrees', 'inbox', 'HEAD'), 'ref: refs/heads/inbox\n');
+  fs.writeFileSync(path.join(git, 'worktrees', 'inbox', 'commondir'), '../..\n');
+  fs.mkdirSync(path.join(wt, 'web'), { recursive: true });
+  const chrome = work('Chrome bridge', wt);
+  const inbox = work('Inbox mockups', wt2);
+  store.updateTask(chrome.id, { status: 'working', busy: true });
+  store.updateTask(inbox.id, { createdAt: Date.now() - 60_000, status: 'working', busy: true });
+  edit(chrome.id, path.join(wt, 'web/App.tsx'));
+  edit(inbox.id, path.join(wt2, 'web/App.tsx'));
+  // A card an older rule put up (same file only).
+  store.addEvent(chrome.id, { kind: 'ask', question: 'Merge with “Inbox mockups”?', options: [], links: [], commands: [], proposal: { kind: 'merge', other: inbox.id } });
+  assert.equal(s.checkCollisions(Date.now() + 30 * 86_400_000), 0);
+  const [card] = cards(chrome.id);
+  assert.equal(card.answered, true);
+  assert.equal(card.closed, s.STALE_MERGE);
+  assert.equal(cards(inbox.id).length, 0);
+  store.updateTask(chrome.id, { status: 'archived', busy: false });
+  store.updateTask(inbox.id, { status: 'archived', busy: false });
 });

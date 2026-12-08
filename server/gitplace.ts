@@ -51,3 +51,19 @@ export function gitOf(dir: string): GitPlace | null {
   }
   return null;
 }
+
+/** Branch names every repository may use as its trunk. */
+const TRUNKS = new Set(['main', 'master', 'trunk', 'develop', 'dev']);
+
+/** Whether a branch is the repository's trunk (its origin's default branch, or a usual trunk name). Many tasks change
+ *  files on the trunk of one checkout at once without being the same work, so the trunk never makes two tasks one. */
+export function isTrunk(repo: string, branch: string | null): boolean {
+  if (!branch) return false;
+  if (TRUNKS.has(branch)) return true;
+  try {
+    const head = /^ref: refs\/remotes\/[^/]+\/(.+)$/.exec(fs.readFileSync(path.join(repo, 'refs', 'remotes', 'origin', 'HEAD'), 'utf8').trim())?.[1];
+    return head === branch;
+  } catch {
+    return false;
+  }
+}
