@@ -13,6 +13,7 @@ final class RowStatusTests: XCTestCase {
         var hasRun: Bool
         var kind: String
         var word: String
+        var mark: String
         struct T: Decodable {
             var busy: Bool
             var status: String
@@ -36,6 +37,7 @@ final class RowStatusTests: XCTestCase {
                 view: c.view, needsYou: c.needsYou, hasRun: c.hasRun)
             XCTAssertEqual(RowStatus.kind(t).rawValue, c.kind, "\(c.name): kind")
             XCTAssertEqual(RowStatus.word(t).rawValue, c.word, "\(c.name): word")
+            XCTAssertEqual(RowStatus.mark(t).rawValue, c.mark, "\(c.name): mark")
         }
     }
 }

@@ -47,6 +47,24 @@ object RowStatus {
         }
     }
 
+    /** The round mark at the start of a row (web/rowstatus.ts `rowMark`): the state at a glance. */
+    enum class Mark { WORKING, QUESTION, PASSKEY, ERROR, LIMIT, DONE, LATER, WORKFLOW, ARCHIVED, IDLE }
+
+    fun mark(t: Input): Mark {
+        val k = kind(t)
+        if (k == Kind.WORK) return Mark.WORKING
+        if (t.approval) return Mark.PASSKEY
+        return when (k) {
+            Kind.NEED -> Mark.QUESTION
+            Kind.BAD -> Mark.ERROR
+            Kind.LIMIT -> Mark.LIMIT
+            Kind.DONE -> Mark.DONE
+            Kind.LATER -> Mark.LATER
+            Kind.FLOW -> Mark.WORKFLOW
+            else -> if (t.view == View.ARCHIVED || t.status == "archived") Mark.ARCHIVED else Mark.IDLE
+        }
+    }
+
     /** The next run of a task's workflow, if it knows one. */
     fun nextRun(t: TaskItem): Double? = t.workflow?.jobs?.filter { it.paused == null }?.mapNotNull { it.nextRunAt }?.minOrNull()
 

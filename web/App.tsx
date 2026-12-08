@@ -33,8 +33,8 @@ import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.
 import { NEW_TASK_FOCUS, NewSession, newTaskId, type NewTask } from "./NewSession.tsx";
 import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
-import { I } from "./icons.tsx";
-import { ROW_WORD_TEXT, rowKind, rowWord } from "./rowstatus.ts";
+import { I, RowMark } from "./icons.tsx";
+import { ROW_WORD_TEXT, rowKind, rowMark, rowWord } from "./rowstatus.ts";
 import { ago, folderName } from "./md.tsx";
 import { splitIssueKey } from "./issuekey.ts";
 import { Panel } from "./Panel.tsx";
@@ -4895,6 +4895,7 @@ export function App() {
                     setPhoneChat(true);
                   }}
                 >
+                  <RowMark mark={rowMark(t, v, needsYou(t))} />
                   <span className="srow-text">
                     <span className="srow-title">
                       {t.bot && <span className="srow-face" aria-hidden="true"><BotFace face={face || "🤖"} /></span>}
@@ -4910,7 +4911,6 @@ export function App() {
                       const st = rowStatus(t, v, run);
                       return st || theirs ? (
                         <span className="srow-st" title={st}>
-                          {st && <i aria-hidden="true" />}
                           {theirs && <span className="srow-owner">{personName(t.owner)}{st ? " · " : ""}</span>}
                           <span className="srow-st-text">{st}</span>
                         </span>

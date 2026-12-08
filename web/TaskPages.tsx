@@ -4,9 +4,10 @@
 import type { ReactNode } from "react";
 import type { Task, WorkflowJob } from "./api.ts";
 import { Page } from "./Page.tsx";
-import { TaskMark } from "./icons.tsx";
+import { RowMark } from "./icons.tsx";
+import { rowMark } from "./rowstatus.ts";
 import { whenText } from "./when.ts";
-import { viewOf } from "./view.ts";
+import { needsYou, viewOf } from "./view.ts";
 
 /** A short name for a job: its title, else its prompt up to the first "run." or sentence end (like the panel's). */
 export function jobName(j: WorkflowJob) {
@@ -30,7 +31,7 @@ function Row({ t, now, where, owner, onOpen, pill, meta, when, action }: Omit<Co
   return (
     <div className="tp-row">
       <button type="button" className="tp-main" onClick={() => onOpen(t)}>
-        <TaskMark busy={t.busy} pending={t.pending} status={t.status} view={viewOf(t, now)} loginExpired={t.limitLogin} />
+        <RowMark mark={rowMark(t, viewOf(t, now), needsYou(t))} />
         <span className="tp-text">
           <span className="tp-title">{t.bot?.name?.trim() || t.title}</span>
           <span className="tp-meta">

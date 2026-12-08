@@ -39,6 +39,7 @@ class RowStatusTest {
             )
             assertEquals("$name: kind", o["kind"]!!.jsonPrimitive.content, RowStatus.kind(input).name.lowercase())
             assertEquals("$name: word", o["word"]!!.jsonPrimitive.content, RowStatus.word(input).key)
+            assertEquals("$name: mark", o["mark"]!!.jsonPrimitive.content, RowStatus.mark(input).name.lowercase())
         }
     }
 }

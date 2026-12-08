@@ -1,4 +1,5 @@
 // Small line icons (lucide-style, 16px).
+import type { RowMark as RowMarkKind } from './rowstatus.ts';
 import type { ReactNode } from 'react';
 
 function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
@@ -455,30 +456,28 @@ export const I = {
   ),
 };
 
-/** Status mark for a task row: spinner (working), filled dot (needs you), check (done), cross (error). */
-export function TaskMark({ busy, pending, status, view, loginExpired }: { busy: boolean; pending: string | null; status: string; view?: string; loginExpired?: boolean | null }) {
-  if (busy) return <span className="spin" aria-label="Working" />;
-  if (status === 'archived' && view !== 'workflows') return <span className="mark ring" aria-label="Archived" />;
-  if (view === 'reminders')
-    return (
-      <span className="mark icon" aria-label="Reminder">
-        <I.clock />
-      </span>
-    );
-  if (view === 'workflows')
-    return (
-      <span className="mark icon" aria-label="Workflow">
-        <I.repeat />
-      </span>
-    );
-  if (status === 'working') return <span className="mark ring" aria-label="Queued" />;
-  if (pending === 'done')
-    return (
-      <span className="mark done" aria-label="Done">
-        <I.check />
-      </span>
-    );
-  if (pending === 'error') return <span className="mark bad" aria-label="Error" />;
-  if (pending === 'limit') return <span className="mark limit" aria-label={loginExpired ? 'Login expired' : 'Usage limit'} />;
-  return <span className="mark needs" aria-label="Needs you" />;
+/** The round mark at the start of a task row (sidebar, Later and Workflows pages): which one is `rowMark` in
+ * web/rowstatus.ts, the same rule as the phone apps' rows; its colour is the row's (`data-mark` in styles.css). */
+export function RowMark({ mark }: { mark: RowMarkKind }) {
+  const label = ROW_MARK_LABEL[mark];
+  const inner =
+    mark === 'working' ? null
+    : mark === 'question' ? '?'
+    : mark === 'error' ? '!'
+    : mark === 'passkey' ? <I.fingerprint />
+    : mark === 'limit' ? <I.gauge />
+    : mark === 'done' ? <I.check />
+    : mark === 'later' ? <I.clock />
+    : mark === 'workflow' ? <I.repeat />
+    : mark === 'archived' ? <I.archive />
+    : null;
+  return (
+    <span className="rmark" data-mark={mark} role="img" aria-label={label} title={label}>
+      {inner}
+    </span>
+  );
 }
+const ROW_MARK_LABEL: Record<RowMarkKind, string> = {
+  working: 'Working', question: 'Needs you', passkey: 'Waits for your passkey', error: 'Error', limit: 'Limit',
+  done: 'Done', later: 'Later', workflow: 'Workflow', archived: 'Archived', idle: 'Idle',
+};

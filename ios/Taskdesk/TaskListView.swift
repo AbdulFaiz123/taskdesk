@@ -876,24 +876,26 @@ struct TaskRow: View {
     var body: some View {
         let kind = RowStatus.kind(task.rowInput)
         let text = task.rowText
-        VStack(alignment: .leading, spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if task.isPriority {
-                    Image(systemName: "bolt.fill").font(.footnote.weight(.bold)).foregroundStyle(Palette.priority)
-                        .padding(.trailing, -4).accessibilityHidden(true)
+        HStack(alignment: .top, spacing: 12) {
+            RowMark(mark: RowStatus.mark(task.rowInput))
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if task.isPriority {
+                        Image(systemName: "bolt.fill").font(.footnote.weight(.bold)).foregroundStyle(Palette.priority)
+                            .padding(.trailing, -4).accessibilityHidden(true)
+                    }
+                    Text(task.rowTitle).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(2)
+                    Spacer(minLength: 4)
+                    if task.priority?.until != nil { PriorityLeft(task: task) }
                 }
-                Text(task.rowTitle).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(2)
-                Spacer(minLength: 4)
-                if task.priority?.until != nil { PriorityLeft(task: task) }
-            }
-            // One short status in its colour (web/rowstatus.ts): Your turn, Error, Limit, Done, or what it does now.
-            if !text.isEmpty || owner != nil {
-                HStack(spacing: 6) {
-                    if let owner { OwnerBadge(person: owner, showName: false) }
-                    if !text.isEmpty {
-                        RowDot(color: RowStatus.color(kind), pulse: kind == .work)
-                        Text(text).font(.footnote.weight(kind == .work ? .regular : .medium))
-                            .foregroundStyle(kind == .work ? Palette.inkFaint : RowStatus.color(kind)).lineLimit(1)
+                // One short status in its colour (web/rowstatus.ts): Your turn, Error, Limit, Done, or what it does now.
+                if !text.isEmpty || owner != nil {
+                    HStack(spacing: 6) {
+                        if let owner { OwnerBadge(person: owner, showName: false) }
+                        if !text.isEmpty {
+                            Text(text).font(.footnote.weight(kind == .work ? .regular : .medium))
+                                .foregroundStyle(kind == .work ? Palette.inkFaint : RowStatus.color(kind)).lineLimit(1)
+                        }
                     }
                 }
             }
@@ -903,22 +905,52 @@ struct TaskRow: View {
     }
 }
 
-/// The small dot before a row's status; it pulses while the agent works.
-struct RowDot: View {
-    let color: Color
-    var pulse = false
-    @State private var dim = false
+/// The round mark at the start of a task row (web/rowstatus.ts `rowMark`, the same on the web and Android): a spinner
+/// while it works, "?" or a key when it is the person's turn, "!" for an error, a gauge for a limit, a check when done.
+struct RowMark: View {
+    let mark: RowStatus.Mark
+    @State private var turning = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Circle().fill(color).frame(width: 7, height: 7)
-            .opacity(pulse && dim ? 0.35 : 1)
-            .scaleEffect(pulse && dim ? 0.8 : 1)
-            .onAppear {
-                guard pulse, !reduceMotion else { return }
-                withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { dim = true }
+        Group {
+            if mark == .working {
+                Circle().trim(from: 0, to: 0.28).stroke(Palette.live, style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
+                    .background(Circle().stroke(Palette.live.opacity(0.2), lineWidth: 2.4))
+                    .frame(width: 20, height: 20)
+                    .rotationEffect(.degrees(turning ? 360 : 0))
+                    .onAppear {
+                        guard !reduceMotion else { return }
+                        withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { turning = true }
+                    }
+                    .frame(width: 26, height: 26)
+            } else if mark == .idle {
+                Circle().strokeBorder(Palette.inkFaint.opacity(0.5), lineWidth: 1.5).frame(width: 26, height: 26)
+            } else {
+                let (icon, fg, bg) = style
+                Image(systemName: icon)
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(fg)
+                    .frame(width: 26, height: 26)
+                    .background(bg, in: Circle())
             }
-            .accessibilityHidden(true)
+        }
+        .padding(.top, 1)
+        .accessibilityHidden(true)
+    }
+
+    private var style: (String, Color, Color) {
+        switch mark {
+        case .question: return ("questionmark", Palette.onInk, Palette.turn)
+        case .passkey: return ("key.fill", Palette.onInk, Palette.turn)
+        case .error: return ("exclamationmark", Palette.onInk, Palette.danger)
+        case .limit: return ("gauge.with.dots.needle.67percent", Palette.priority, Palette.priority.opacity(0.16))
+        case .done: return ("checkmark", Palette.surface, Palette.inkFaint)
+        case .later: return ("clock", Palette.inkMuted, Palette.surfaceStrong)
+        case .workflow: return ("arrow.triangle.2.circlepath", Palette.inkMuted, Palette.surfaceStrong)
+        case .archived: return ("archivebox", Palette.inkMuted, Palette.surfaceStrong)
+        case .working, .idle: return ("circle", Palette.inkFaint, .clear)
+        }
     }
 }
 

@@ -12,7 +12,8 @@
    "needsYou": true,
    "hasRun": false,
    "kind": "need",
-   "word": "yourTurn"
+   "word": "yourTurn",
+   "mark": "question"
   },
   {
    "name": "finished",
@@ -25,7 +26,8 @@
    "needsYou": true,
    "hasRun": false,
    "kind": "done",
-   "word": "done"
+   "word": "done",
+   "mark": "done"
   },
   {
    "name": "an error",
@@ -38,7 +40,8 @@
    "needsYou": true,
    "hasRun": false,
    "kind": "bad",
-   "word": "error"
+   "word": "error",
+   "mark": "error"
   },
   {
    "name": "a usage limit",
@@ -51,7 +54,8 @@
    "needsYou": true,
    "hasRun": false,
    "kind": "limit",
-   "word": "limit"
+   "word": "limit",
+   "mark": "limit"
   },
   {
    "name": "the login expired",
@@ -65,7 +69,8 @@
    "needsYou": true,
    "hasRun": false,
    "kind": "limit",
-   "word": "loginExpired"
+   "word": "loginExpired",
+   "mark": "limit"
   },
   {
    "name": "working",
@@ -77,7 +82,8 @@
    "needsYou": false,
    "hasRun": false,
    "kind": "work",
-   "word": "now"
+   "word": "now",
+   "mark": "working"
   },
   {
    "name": "working while a card is open",
@@ -90,7 +96,8 @@
    "needsYou": true,
    "hasRun": false,
    "kind": "work",
-   "word": "now"
+   "word": "now",
+   "mark": "working"
   },
   {
    "name": "a passkey approval",
@@ -104,7 +111,8 @@
    "needsYou": true,
    "hasRun": false,
    "kind": "need",
-   "word": "passkey"
+   "word": "passkey",
+   "mark": "passkey"
   },
   {
    "name": "waiting for room",
@@ -120,7 +128,8 @@
    "needsYou": false,
    "hasRun": false,
    "kind": "idle",
-   "word": "room"
+   "word": "room",
+   "mark": "idle"
   },
   {
    "name": "waiting for room beats working",
@@ -136,7 +145,8 @@
    "needsYou": false,
    "hasRun": false,
    "kind": "work",
-   "word": "room"
+   "word": "room",
+   "mark": "working"
   },
   {
    "name": "in Later with a time",
@@ -150,7 +160,8 @@
    "needsYou": false,
    "hasRun": false,
    "kind": "later",
-   "word": "back"
+   "word": "back",
+   "mark": "later"
   },
   {
    "name": "in Later without a time",
@@ -163,7 +174,8 @@
    "needsYou": false,
    "hasRun": false,
    "kind": "later",
-   "word": "later"
+   "word": "later",
+   "mark": "later"
   },
   {
    "name": "a workflow between runs",
@@ -176,7 +188,8 @@
    "needsYou": false,
    "hasRun": true,
    "kind": "flow",
-   "word": "nextRun"
+   "word": "nextRun",
+   "mark": "workflow"
   },
   {
    "name": "a workflow without a next run",
@@ -189,7 +202,8 @@
    "needsYou": false,
    "hasRun": false,
    "kind": "flow",
-   "word": "workflow"
+   "word": "workflow",
+   "mark": "workflow"
   },
   {
    "name": "a workflow that needs the person",
@@ -202,7 +216,8 @@
    "needsYou": true,
    "hasRun": false,
    "kind": "need",
-   "word": "yourTurn"
+   "word": "yourTurn",
+   "mark": "question"
   },
   {
    "name": "a workflow run that failed",
@@ -215,7 +230,8 @@
    "needsYou": true,
    "hasRun": false,
    "kind": "bad",
-   "word": "error"
+   "word": "error",
+   "mark": "error"
   },
   {
    "name": "idle after a reply",
@@ -228,7 +244,8 @@
    "needsYou": false,
    "hasRun": false,
    "kind": "idle",
-   "word": ""
+   "word": "",
+   "mark": "idle"
   },
   {
    "name": "stopped",
@@ -241,7 +258,8 @@
    "needsYou": true,
    "hasRun": false,
    "kind": "need",
-   "word": "yourTurn"
+   "word": "yourTurn",
+   "mark": "question"
   },
   {
    "name": "archived",
@@ -254,7 +272,8 @@
    "needsYou": false,
    "hasRun": false,
    "kind": "idle",
-   "word": ""
+   "word": "",
+   "mark": "archived"
   }
  ]
 }

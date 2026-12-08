@@ -20,12 +20,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.alpha
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -50,6 +44,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -61,6 +56,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -338,12 +334,16 @@ private fun TaskRow(t: TaskItem, v: View, owner: dev.taskdesk.mobile.api.PersonI
         else -> p.inkFaint
     }
     // The task open beside the list on a wide screen is shaded (WideFrame.kt).
-    Column(
+    Row(
         Modifier.fillMaxWidth().background(if (LocalOpenTask.current == t.id) p.bubble else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = if (onLongClick != null) "Actions" else null)
             .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.Top,
     ) {
+    // The round mark (web/rowstatus.ts `rowMark`): the state at a glance, as on the web and the iPhone.
+    RowMark(RowStatus.mark(RowStatus.input(t, v)))
+    Spacer(Modifier.width(12.dp))
+    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             // Priority: an amber bolt before the title, and how long it still lasts when it has an end.
             val priority = t.isPriority()
@@ -361,8 +361,6 @@ private fun TaskRow(t: TaskItem, v: View, owner: dev.taskdesk.mobile.api.PersonI
         if (text.isNotEmpty() || owner != null) Row(verticalAlignment = Alignment.CenterVertically) {
             owner?.let { OwnerBadge(it); Spacer(Modifier.width(6.dp)) }
             if (text.isNotEmpty()) {
-            RowDot(tint, pulse = kind == RowStatus.Kind.WORK)
-            Spacer(Modifier.width(6.dp))
             Text(
                 text, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = if (kind == RowStatus.Kind.WORK) p.inkFaint else tint,
@@ -371,17 +369,50 @@ private fun TaskRow(t: TaskItem, v: View, owner: dev.taskdesk.mobile.api.PersonI
         }
         }
     }
+    }
 }
 
-/** The small dot before a row's status; it pulses while the agent works. */
+/** The round mark at the start of a task row: a spinner while it works, "?" or a key when it is the person's turn,
+ * "!" for an error, a gauge for a limit, a check when done, a clock in Later, repeat arrows for a workflow. */
 @Composable
-private fun RowDot(color: Color, pulse: Boolean) {
-    val alpha = if (pulse) {
-        val anim = rememberInfiniteTransition(label = "row-dot")
-        anim.animateFloat(1f, 0.35f, infiniteRepeatable(tween(700), RepeatMode.Reverse), label = "row-dot-alpha").value
-    } else 1f
-    Box(Modifier.size(7.dp).alpha(alpha).background(color, CircleShape))
+private fun RowMark(mark: RowStatus.Mark) {
+    val p = LocalPalette.current
+    val turn = Color(0xFF2F7CF6)
+    val box = Modifier.padding(top = 1.dp).size(26.dp)
+    when (mark) {
+        RowStatus.Mark.WORKING -> Box(box, contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(Modifier.size(20.dp), color = p.live, trackColor = p.live.copy(alpha = 0.2f), strokeWidth = 2.4.dp)
+        }
+        RowStatus.Mark.IDLE -> Box(box.border(1.5.dp, p.inkFaint.copy(alpha = 0.5f), CircleShape))
+        else -> {
+            val (fg, bg) = when (mark) {
+                RowStatus.Mark.QUESTION, RowStatus.Mark.PASSKEY -> Color.White to turn
+                RowStatus.Mark.ERROR -> Color.White to p.danger
+                RowStatus.Mark.LIMIT -> p.amber to p.amber.copy(alpha = 0.16f)
+                RowStatus.Mark.DONE -> p.surface to p.inkFaint
+                else -> p.inkMuted to p.surfaceStrong
+            }
+            Box(box.background(bg, CircleShape), contentAlignment = Alignment.Center) {
+                when (mark) {
+                    RowStatus.Mark.QUESTION -> Text("?", color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    RowStatus.Mark.ERROR -> Text("!", color = fg, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    else -> Icon(
+                        when (mark) {
+                            RowStatus.Mark.PASSKEY -> Glyphs.Key
+                            RowStatus.Mark.LIMIT -> Glyphs.Speed
+                            RowStatus.Mark.DONE -> Icons.Filled.Check
+                            RowStatus.Mark.LATER -> Glyphs.Schedule
+                            RowStatus.Mark.WORKFLOW -> Glyphs.Repeat
+                            else -> Glyphs.Archive
+                        },
+                        null, tint = fg, modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+        }
+    }
 }
+
 
 /** A segmented control whose segments are as wide as their labels need (weight by length), for five segments on a phone. */
 @Composable

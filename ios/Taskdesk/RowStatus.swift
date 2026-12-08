@@ -47,6 +47,24 @@ enum RowStatus {
         }
     }
 
+    /// The round mark at the start of a row (web/rowstatus.ts `rowMark`): the state at a glance.
+    enum Mark: String { case working, question, passkey, error, limit, done, later, workflow, archived, idle }
+
+    static func mark(_ t: Input) -> Mark {
+        let k = kind(t)
+        if k == .work { return .working }
+        if t.approval { return .passkey }
+        switch k {
+        case .need: return .question
+        case .bad: return .error
+        case .limit: return .limit
+        case .done: return .done
+        case .later: return .later
+        case .flow: return .workflow
+        default: return t.view == "archived" || t.status == "archived" ? .archived : .idle
+        }
+    }
+
     static func color(_ k: Kind) -> Color {
         switch k {
         case .work: return Palette.live

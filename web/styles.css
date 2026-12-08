@@ -3648,13 +3648,9 @@ a.ib-at:hover { text-decoration: underline; }
 .srow[data-k="bad"] { --k: var(--danger, #e5484d); }
 .srow[data-k="limit"] { --k: var(--warn, #d97706); }
 .srow[data-k="done"], .srow[data-k="later"], .srow[data-k="flow"], .srow[data-k="idle"] { --k: var(--ink-faint); }
-@keyframes rowpulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.8); } }
 .srow-st { display: flex; align-items: center; gap: 5px; margin-top: 2px; min-width: 0; font-size: var(--fs-2xs); font-weight: 500; color: var(--k); white-space: nowrap; }
-.srow-st i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
 .srow-st-text { overflow: hidden; text-overflow: ellipsis; }
 .srow[data-k="work"] .srow-st { color: var(--ink-faint); font-weight: 400; }
-.srow[data-k="work"] .srow-st i { background: var(--live); animation: rowpulse 1.4s ease-in-out infinite; }
-@media (prefers-reduced-motion: reduce) { .srow[data-k="work"] .srow-st i { animation: none; } }
 
 /* The sidebar's filter next to the views (web/SideSort.tsx) and its menu. */
 .seg-row { display: flex; align-items: center; gap: 4px; margin: 4px 10px 6px; }
@@ -3707,3 +3703,17 @@ a.ib-at:hover { text-decoration: underline; }
 .face-glyphs button.on { background: var(--surface-strong); }
 .bot-page .face-picker { box-shadow: none; padding: 0; width: auto; max-width: 340px; background: none; }
 .title-face { display: inline-flex; vertical-align: -0.12em; margin-right: 6px; }
+
+/* The round mark at the start of a task row (RowMark in icons.tsx, rule `rowMark` in web/rowstatus.ts): the state at
+   a glance. Filled for what wants the person (?, key, !), tinted for a limit, a grey check when done, quiet else. */
+.rmark { width: 18px; height: 18px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1; color: var(--ink-muted); background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.rmark svg { width: 11px; height: 11px; stroke-width: 2.4; }
+.rmark[data-mark="question"], .rmark[data-mark="passkey"] { background: #2f7cf6; color: #fff; }
+.rmark[data-mark="error"] { background: var(--danger, #e5484d); color: #fff; }
+.rmark[data-mark="limit"] { background: color-mix(in srgb, var(--warn, #d97706) 16%, transparent); color: var(--warn, #d97706); }
+.rmark[data-mark="done"] { background: var(--ink-faint); color: var(--sidebar, #fff); }
+.rmark[data-mark="idle"] { background: none; box-shadow: inset 0 0 0 1.5px var(--ink-disabled); }
+.rmark[data-mark="working"] { background: none; border: 2px solid color-mix(in srgb, var(--live) 22%, transparent); border-top-color: var(--live); animation: rot 0.9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .rmark[data-mark="working"] { animation: none; border-color: var(--live); } }
+.phone .side-list > .srow .rmark { width: 24px; height: 24px; font-size: 14px; }
+.phone .side-list > .srow .rmark svg { width: 14px; height: 14px; }
