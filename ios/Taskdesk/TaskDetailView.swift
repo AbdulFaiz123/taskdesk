@@ -324,6 +324,7 @@ struct TaskDetailView: View {
                     }
                     if isWorking { workingLine }
                     if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true) }
+                    if let t = task, !t.busy, t.status == "input", t.pending == "error" || t.pending == "stopped" { resumeLine(error: t.pending == "error") }
                     if dockIds.isEmpty, replyArchive { replyArchiveRow }
                     // The open card, at the end of the chat: it scrolls with the messages like any of them.
                     if !dockIds.isEmpty {
@@ -574,6 +575,23 @@ struct TaskDetailView: View {
                 .buttonStyle(PressStyle())
                 .accessibilityHint("Stops the agent")
             }
+        }
+    }
+
+    /// The agent stopped (the person's Stop, or an error it could not get past after its own tries): Resume lets it go
+    /// on where it was (POST /api/tasks/:id/resume), the web's "The agent stopped · Resume X" line.
+    private func resumeLine(error: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(error ? "The agent stopped after an error" : "The agent stopped").font(.footnote).foregroundStyle(Palette.inkMuted)
+            Spacer(minLength: 6)
+            Button { Task { await store.run(taskId, "resume") } } label: {
+                Label("Resume", systemImage: "play.fill").font(.caption.weight(.semibold))
+                    .padding(.horizontal, 10).frame(height: 26)
+                    .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
+                    .foregroundStyle(Palette.ink)
+            }
+            .buttonStyle(PressStyle())
+            .accessibilityHint("Lets the agent go on where it stopped")
         }
     }
 

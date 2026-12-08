@@ -38,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -246,6 +247,19 @@ fun ChatScreen(
                     else -> EventRow(e)
                 }
                 if (e.id == archiveUnder) TextButton(onClick = actions.archive) { Text("Archive") }
+            }
+            // The agent stopped (the person's Stop, or an error it could not get past after its own tries): the web's
+            // "The agent stopped · Resume" line; Resume lets it go on where it was (POST /api/tasks/:id/resume).
+            if (task != null && !archived && !task.busy && task.status == "input" && task.pending in setOf("error", "stopped")) {
+                item(key = "resume") {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            if (task.pending == "error") "The agent stopped after an error" else "The agent stopped",
+                            style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.weight(1f),
+                        )
+                        OutlinedButton(onClick = actions.resume, enabled = !offline) { Text("Resume") }
+                    }
+                }
             }
             approvals?.let { a -> item(key = "approvals") { a() } }
             dock.card?.let { c ->
