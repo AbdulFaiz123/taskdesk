@@ -32,7 +32,7 @@ function Row({ t, now, where, owner, onOpen, pill, meta, when, action }: Omit<Co
       <button type="button" className="tp-main" onClick={() => onOpen(t)}>
         <TaskMark busy={t.busy} pending={t.pending} status={t.status} view={viewOf(t, now)} loginExpired={t.limitLogin} />
         <span className="tp-text">
-          <span className="tp-title">{t.title}</span>
+          <span className="tp-title">{t.bot?.name?.trim() || t.title}</span>
           <span className="tp-meta">
             {pill}
             {who && <span>{who}</span>}

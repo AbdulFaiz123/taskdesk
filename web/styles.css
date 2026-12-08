@@ -3623,3 +3623,16 @@ a.ib-at:hover { text-decoration: underline; }
 .slash-out { margin: 6px 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft, rgba(0,0,0,.02)); overflow: hidden; }
 .slash-out-name { font: 600 12px/1 var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); color: var(--ink-muted); padding: 9px 12px 0; }
 .slash-out pre { margin: 0; padding: 8px 12px 11px; font: 12.5px/1.5 var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); color: var(--ink); white-space: pre-wrap; overflow-x: auto; }
+/* Sidebar row status: one short line under the title in the state's colour (rowStatus in App.tsx). */
+.srow[data-k="work"] { --k: var(--live); }
+.srow[data-k="need"] { --k: #2f7cf6; }
+.srow[data-k="bad"] { --k: var(--danger, #e5484d); }
+.srow[data-k="limit"] { --k: var(--warn, #d97706); }
+.srow[data-k="done"], .srow[data-k="later"], .srow[data-k="flow"], .srow[data-k="idle"] { --k: var(--ink-faint); }
+@keyframes rowpulse { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: .35; transform: scale(.8); } }
+.srow-st { display: flex; align-items: center; gap: 5px; margin-top: 2px; min-width: 0; font-size: var(--fs-2xs); font-weight: 500; color: var(--k); white-space: nowrap; }
+.srow-st i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
+.srow-st-text { overflow: hidden; text-overflow: ellipsis; }
+.srow[data-k="work"] .srow-st { color: var(--ink-faint); font-weight: 400; }
+.srow[data-k="work"] .srow-st i { background: var(--live); animation: rowpulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .srow[data-k="work"] .srow-st i { animation: none; } }

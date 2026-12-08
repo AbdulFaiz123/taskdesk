@@ -33,7 +33,7 @@ import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.
 import { NEW_TASK_FOCUS, NewSession, newTaskId, type NewTask } from "./NewSession.tsx";
 import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
-import { I, TaskMark } from "./icons.tsx";
+import { I } from "./icons.tsx";
 import { ago, folderName } from "./md.tsx";
 import { splitIssueKey } from "./issuekey.ts";
 import { Panel } from "./Panel.tsx";
@@ -190,15 +190,31 @@ const nextRun = (t: Task) =>
   t.workflow?.jobs.length
     ? Math.min(...t.workflow.jobs.map((j) => j.nextRunAt))
     : null;
-const PENDING_LABEL: Record<string, string> = {
-  ask: "Question",
-  done: "Done",
-  reply: "Reply",
-  stopped: "Stopped",
-  error: "Error",
-  limit: "Usage limit",
-};
-
+/** One word for a row's state (the sidebar's status dot, chip or edge bar). */
+// A sidebar row: the title, and under it one short status in its colour (docs: the sidebar shows state, not details).
+type RowKind = "work" | "need" | "bad" | "limit" | "done" | "later" | "flow" | "idle";
+function rowKind(t: Task, v: View): RowKind {
+  if (t.busy) return "work";
+  if (v === "reminders") return "later";
+  if (v === "workflows" && !needsYou(t)) return "flow";
+  if (t.status === "input" && t.pending === "error") return "bad";
+  if (t.status === "input" && t.pending === "limit") return "limit";
+  if (t.status === "input" && t.pending === "done") return "done";
+  if (needsYou(t)) return "need";
+  return "idle";
+}
+/** The row's status line: a working task says what it does now, else one word (or when it comes back / runs next). */
+function rowStatus(t: Task, v: View, run: number | null | undefined): string {
+  if (t.placeWait) return tr("Waiting for room");
+  const kind = rowKind(t, v);
+  if (kind === "work") return nowLine(t)?.text ?? tr("Working");
+  if (t.approval) return tr("Passkey");
+  if (kind === "later") return t.remindAt ? tr("Back {when}", { when: whenText(t.remindAt) }) : tr("Later");
+  if (kind === "flow") return run ? tr("Next run {when}", { when: whenText(run) }) : tr("Workflow");
+  if (kind === "limit") return t.limitLogin ? tr("Login expired") : tr("Limit");
+  const word = { bad: "Error", done: "Done", need: "Your turn", idle: "" }[kind];
+  return word ? tr(word) : "";
+}
 const isTyping = () => {
   const el = document.activeElement as HTMLElement | null;
   return (
@@ -4814,13 +4830,15 @@ export function App() {
               const shown = splitIssueKey(t.title);
               // A Bot's task: its face in a tile instead of in the title, its name in the second line, a tinted row.
               const face = t.bot?.face?.trim();
-              const title = face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title;
+              // A Bot's row always carries the Bot's name (its tasks' own titles change with each wake-up).
+              const title = t.bot?.name?.trim() || (face && shown.title.startsWith(face) ? shown.title.slice(face.length).trim() : shown.title);
               return (
                 <Fragment key={t.id}>
                 {head && <div className="side-group">{grp || tr("No group")}</div>}
                 <button
                   type="button"
                   className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === selected && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab ? "moved" : ""}`}
+                  data-k={rowKind(t, v)}
                   onClick={() => {
                     setCreating(false);
                     setBotsBoard(false);
@@ -4829,13 +4847,6 @@ export function App() {
                     setPhoneChat(true);
                   }}
                 >
-                  <TaskMark
-                    busy={t.busy}
-                    pending={t.pending}
-                    status={t.status}
-                    view={v}
-                    loginExpired={t.limitLogin}
-                  />
                   <span className="srow-text">
                     <span className="srow-title">
                       {t.bot && <span className="srow-face" aria-hidden="true">{face || "🤖"}</span>}
@@ -4847,62 +4858,16 @@ export function App() {
                       {title}
                       {isPriority(t, now) && priorityLeft(t, now) && <span className="srow-prio-left">{priorityLeft(t, now)}</span>}
                     </span>
-                    {/* A working task's second line is what it does right now (the Now line). */}
-                    {nowLine(t) ? null : <span className="srow-meta">
-                      {v === "workflows" && needsYou(t) && (
-                        <span className="srow-need">Needs you</span>
-                      )}
-                      {t.approval && (
-                        <span className="srow-passkey" title={`Waits for your passkey: ${t.approval}`}>
-                          Passkey
-                        </span>
-                      )}
-                      {theirs && <span className="srow-owner">{personName(t.owner)} · </span>}
-                      {t.bot ? <span className="srow-botname">{t.bot.name}</span> : t.incognito ? "Incognito" : folderName(t.cwd)}
-                      {shown.key && <span className="srow-issue" title={`Linear issue ${shown.key}`}>{shown.key}</span>}
-                      {t.place && t.place !== "mac" && <span className="srow-place" title={`Runs on ${placeLabel(hosts, t.place)}`}> · on {placeLabel(hosts, t.place)}</span>}
-                      {t.placeWait && <span className="srow-wait" title={t.placeWait.reason}> · Waiting for room</span>}
-                      {v !== tab && <> · {tr(TAB_NAME[v])}</>}
-                      {v === "reminders" && t.remindAt && (
-                        <> · back {whenText(t.remindAt)}</>
-                      )}
-                      {v === "workflows" && run && (
-                        <> · next run {whenText(run)}</>
-                      )}
-                      {t.status === "input" &&
-                        t.pending &&
-                        t.pending !== "reply" &&
-                        !(t.approval && t.pending === "ask") && (
-                          <> · {t.pending === "limit" && t.limitLogin ? "Login expired" : PENDING_LABEL[t.pending]}</>
-                        )}
-                      {t.asking && t.status === "working" && <> · Question</>}
-                      {t.busy && (
-                        <>
-                          {" "}
-                          ·{" "}
-                          {t.status === "working"
-                            ? "working"
-                            : t.pending === "ask" || t.pending === "done"
-                              ? "still running"
-                              : "answering"}
-                        </>
-                      )}
-                    </span>}
                     {(() => {
-                      const nl = nowLine(t);
-                      return nl && (
-                        <span className={`srow-now ${t.heavyWait ? "heavy-wait" : ""}`} title={nl.title ?? nl.text}>
-                          <i className="now-dot" />
-                          {t.bot && <span className="srow-botname">{t.bot.name} · </span>}
-                          {nl.text}
-                          {nl.of ? ` · step ${nl.step} of ${nl.of}` : ""}
+                      const st = rowStatus(t, v, run);
+                      return st || theirs ? (
+                        <span className="srow-st" title={st}>
+                          {st && <i aria-hidden="true" />}
+                          {theirs && <span className="srow-owner">{personName(t.owner)}{st ? " · " : ""}</span>}
+                          <span className="srow-st-text">{st}</span>
                         </span>
-                      );
+                      ) : null;
                     })()}
-                  </span>
-                  <span className="srow-time">
-                    {theirs && <Avatar person={t.owner} size={16} />}
-                    {ago(t.status === "archived" ? archivedTime(t) : t.updatedAt)}
                   </span>
                 </button>
                 </Fragment>
