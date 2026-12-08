@@ -200,7 +200,8 @@ object Demo {
                 url == "/api/providers" -> encode(mapOf("providers" to listOf(mapOf("id" to "claude", "kind" to "claude", "name" to "Claude", "ready" to true, "status" to "ok"))))
                 url == "/api/usage" -> usage(now)
                 url == "/api/folders" -> encode(listOf("api", "web-app", "infra", "docs").mapIndexed { i, d -> mapOf("path" to S + d, "recent" to (i < 2)) })
-                url == "/api/places" -> encode(listOf(mapOf("id" to "auto", "name" to "Auto", "default" to true), mapOf("id" to "server", "name" to "This server", "default" to false)))
+                url == "/api/places" -> encode(listOf(mapOf("id" to "auto", "name" to "Auto", "default" to true), mapOf("id" to "server", "name" to "This server", "default" to false, "tasks" to 3, "status" to mapOf("ok" to true, "memAvailableMb" to 41000, "memTotalMb" to 64000))))
+                url == "/api/mesh" -> encode(mapOf("on" to true, "devices" to listOf(mapOf("id" to "1", "name" to "work-laptop", "ip" to "100.64.0.2", "online" to true), mapOf("id" to "2", "name" to "phone", "ip" to "100.64.0.3", "online" to false, "lastSeen" to "2026-12-01T09:00:00Z"))))
                 p.size == 4 && p[1] == "tasks" && p[3] == "events" -> encode(s.events[p[2]] ?: emptyList<Any>())
                 else -> throw dev.taskdesk.mobile.api.ApiException(404, "Not in the demo")
             }

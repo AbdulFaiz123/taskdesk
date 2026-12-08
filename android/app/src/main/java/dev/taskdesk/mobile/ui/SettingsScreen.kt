@@ -60,6 +60,8 @@ class SettingsActions(
     val usageReport: (() -> Unit)? = null,
     /** Add a Claude account or a provider key (AddAccountScreen); a shared server or a single computer (Me.addsAccounts). */
     val addAccount: (() -> Unit)? = null,
+    /** Settings › Devices and places (DevicesScreen). */
+    val devices: (() -> Unit)? = null,
 )
 
 /** Settings: Behavior (every switch of how Taskdesk acts, like the iPhone's Behavior page), Usage, and this phone. */
@@ -107,6 +109,11 @@ fun SettingsScreen(
             if (bugReports != null) item { InfoRow("GitHub", BugReports.githubLine(bugReports.github)) }
             if (bugReports?.sending == false) item { Text("Sending is off on your Taskdesk: reports stay there.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(horizontal = 16.dp)) }
             items(bugReports?.reports.orEmpty().sortedByDescending { it.at }, key = { "r-" + it.id }) { r -> ReportRow(r, r.githubTask?.takeIf { r.status == "github" }?.let { t -> { actions.openTask(t) } }) }
+
+            actions.devices?.let { d ->
+                item { Head("Devices") }
+                item { NavRow("Devices and places", "Your computers and phones on the Taskdesk network: add one with a code, remove one. And the places where agents run.", d) }
+            }
 
             if (actions.protected != null || actions.computer != null) item { Head("Access") }
             actions.protected?.let { v -> item { NavRow("Protected", "Protected accounts, website logins and SMS codes: agents get them only with your approval here.", v) } }

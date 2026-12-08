@@ -160,7 +160,30 @@ data class ChatEvent(
 }
 
 /** Where an agent runs (GET /api/places): "auto", this server, another machine, the person's Mac. */
-@Serializable data class Place(val id: String = "", val name: String = "", val default: Boolean = false)
+@Serializable data class Place(
+    val id: String = "",
+    val name: String = "",
+    val default: Boolean = false,
+    /** Unarchived tasks that run there (Settings › Devices and places); null for Auto. */
+    val tasks: Int? = null,
+    val status: Status? = null,
+) {
+    @Serializable data class Status(val ok: Boolean = true, val memAvailableMb: Double? = null, val memTotalMb: Double? = null, val error: String? = null)
+    val isAuto: Boolean get() = id == "auto"
+    /** The line under its name: how much memory is free there, or why it cannot be reached. */
+    val subtitle: String get() {
+        val s = status ?: return ""
+        if (!s.ok) return s.error ?: "Not reachable"
+        if (s.memAvailableMb != null && s.memTotalMb != null) return "%.1f of %.0f GB free".format(s.memAvailableMb / 1024, s.memTotalMb / 1024)
+        return ""
+    }
+}
+
+/** GET /api/mesh: is the Taskdesk network on, and the person's devices on it (server/mesh.ts). */
+@Serializable data class MeshPage(val on: Boolean = false, val devices: List<MeshDevice> = emptyList())
+@Serializable data class MeshDevice(val id: String = "", val name: String = "", val ip: String? = null, val online: Boolean = false, val lastSeen: String? = null)
+/** POST /api/mesh/join: a one-time code (valid once, until `expires`). */
+@Serializable data class MeshJoin(val code: String = "", val expires: String = "")
 
 /** Who the phone acts as (GET /api/me), with the person's own switches the phone may change. */
 @Serializable data class Me(

@@ -247,8 +247,12 @@ export function allowed(method: string, parts: string[]): boolean {
   if ((parts[1] === 'me' || parts[1] === 'people') && parts.length === 2) return method === 'GET';
   // The Bots section and a Bot's stat tiles (hiring stays on the web; a Bot's settings are task actions below).
   if (parts[1] === 'bots' && parts.length === 2) return method === 'GET';
-  // Places: the list (for the new task and a move); adding, removing and the default stay on the Mac.
+  // Places: the list (for the new task, a move and Settings › Devices and places); adding an SSH place, removing one
+  // and the default stay on the web.
   if (parts[1] === 'places' && parts.length === 2) return method === 'GET';
+  // The Taskdesk network (routes/mesh.ts): the person's devices, a one-time join code for a new one, and removing one.
+  // The phone is the person's own (its bearer token), never an agent: mesh.ts refuses agents for both.
+  if (parts[1] === 'mesh') return (parts.length === 2 && method === 'GET') || (parts.length === 3 && parts[2] === 'join' && method === 'POST') || (parts.length === 4 && parts[2] === 'devices' && method === 'DELETE');
   // The Claude accounts and other providers with their usage limits (read only; never a token or key): the usage overview.
   if (parts[1] === 'accounts' && parts.length === 2) return method === 'GET';
   // POST: add a provider from the phone (below).

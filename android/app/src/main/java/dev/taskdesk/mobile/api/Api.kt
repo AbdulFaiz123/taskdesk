@@ -117,6 +117,12 @@ class Api(private val pairing: Pairing) {
     suspend fun folders(): List<Folder> = json.decodeFromString(ListSerializer(Folder.serializer()), send("/api/folders"))
     suspend fun places(): List<Place> = json.decodeFromString(ListSerializer(Place.serializer()), send("/api/places"))
 
+    // The Taskdesk network (server/routes/mesh.ts): the person's devices, a one-time code for a new one, removing one.
+    suspend fun mesh(): MeshPage = json.decodeFromString(MeshPage.serializer(), send("/api/mesh"))
+    /** `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans). */
+    suspend fun meshJoin(kind: String): MeshJoin = json.decodeFromString(MeshJoin.serializer(), send("/api/mesh/join", "POST", mapOf("kind" to kind)))
+    suspend fun meshRemove(id: String) { send("/api/mesh/devices/$id", "DELETE") }
+
     /** A reply: `continue` lets the agent go on (the task goes back to Working). `askId`: the card it answers.
      *  `voice`: a recording from `voice()`; `text` is then only the typed part (may be empty). */
     suspend fun reply(id: String, text: String, mode: String = "continue", askId: String? = null, voice: String? = null, client: Map<String, String>? = null): String =

@@ -188,6 +188,7 @@ class MainActivity : ComponentActivity() {
                         sub != null -> {
                             BackHandler { subpage.value = null }
                             if (sub == "mac") dev.taskdesk.mobile.ui.ComputerScreen(store.vault) { subpage.value = null }
+                            else if (sub == "devices") dev.taskdesk.mobile.ui.DevicesScreen(Api(pairing!!)) { subpage.value = null }
                             else dev.taskdesk.mobile.ui.ProtectedScreen(store.vault) { subpage.value = null }
                         }
                         newTask -> {
@@ -306,6 +307,7 @@ class MainActivity : ComponentActivity() {
                                             protected = if (pairing?.isDemo == true) null else ({ subpage.value = "vault" }),
                                             usageReport = { usageReport = true },
                                             addAccount = if (pairing?.isDemo != true && me?.let { it.addsAccounts ?: it.multiplayer } == true) ({ addAccount = true }) else null,
+                                            devices = { subpage.value = "devices" },
                                             computer = if (pairing?.isDemo != true && macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
                                         ),
                                         bugReports = bugReports,

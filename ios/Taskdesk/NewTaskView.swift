@@ -286,6 +286,11 @@ struct SettingsView: View {
                         : store.showProtected ? "Protected: your private accounts. Nothing reaches them without your \(Biometry.name)." : "")
                 }
                 }
+                Section {
+                    NavigationLink { DevicesView() } label: { Label("Devices and places", systemImage: "desktopcomputer.and.iphone") }
+                } footer: {
+                    HelpText("Your computers and phones on the Taskdesk network: add one with a code, remove one. And the places where agents run.")
+                }
                 // Only with a paired computer: pairing starts on the computer, and without one this page has nothing to do.
                 if Host.isServer, let m = mac, m.paired != nil {
                     Section {

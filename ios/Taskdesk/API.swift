@@ -330,11 +330,25 @@ struct ChatEvent: Codable, Identifiable, Equatable {
 struct Folder: Codable, Hashable { var path: String; var recent: Bool }
 
 /// Where an agent runs: "mac", another machine, or "auto" (Taskdesk picks per new task).
+/// GET /api/mesh: is the Taskdesk network on, and the person's devices on it.
+struct MeshPage: Decodable { var on: Bool; var devices: [MeshDevice] }
+struct MeshDevice: Decodable, Identifiable, Hashable {
+    let id: String
+    var name: String
+    var ip: String?
+    var online: Bool
+    var lastSeen: String?
+}
+/// POST /api/mesh/join: the one-time code (valid once, until `expires`).
+struct MeshJoin: Decodable { var code: String; var expires: String }
+
 struct PlaceItem: Codable, Hashable, Identifiable {
     let id: String
     var name: String
     var `default`: Bool
     var status: Status?
+    /// Unarchived tasks that run there (Settings › Devices and places); nil for Auto and older servers.
+    var tasks: Int?
     struct Status: Codable, Hashable { var ok: Bool; var memAvailableMb: Double?; var memTotalMb: Double?; var error: String? }
 
     var isAuto: Bool { id == "auto" }
@@ -881,6 +895,12 @@ struct API {
         return r.on
     }
     func places() async throws -> [PlaceItem] { try JSONDecoder().decode([PlaceItem].self, from: await send("/api/places", timeout: 15)) }
+
+    // The Taskdesk network (server/routes/mesh.ts): the person's devices, a one-time code for a new one, removing one.
+    func mesh() async throws -> MeshPage { try JSONDecoder().decode(MeshPage.self, from: await send("/api/mesh", timeout: 15)) }
+    /// `kind`: "desktop" (a code to paste into the desktop app) or "phone" (a QR code another phone app scans).
+    func meshJoin(_ kind: String) async throws -> MeshJoin { try JSONDecoder().decode(MeshJoin.self, from: await send("/api/mesh/join", method: "POST", body: ["kind": kind], timeout: 20)) }
+    func meshRemove(_ id: String) async throws { _ = try await send("/api/mesh/devices/\(id)", method: "DELETE", timeout: 20) }
 
     /// `note`: "option + note", the person's own text along with a picked option (server asks.ts withNote).
     /// `voice`: the id of a recording from `voice(wav:)`; `text` is then only the typed part (may be empty).
