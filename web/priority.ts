@@ -1,0 +1,42 @@
+// Priority tasks: a task the person must not miss (an agent that watches a meeting and brings them its questions).
+// It is pinned at the top of its list, its cards drop in as a pop-up over other tasks (Peek.tsx) and push as
+// time-sensitive (server/push.ts). Pure and shared with the server; the iPhone (TaskItem.isPriority) and Android
+// (Priority.kt) have the same rule.
+
+export type Priority = { at: number; until: number | null };
+type HasPriority = { priority?: Priority | null };
+
+/** Priority now: set and not past its end. */
+export const isPriority = (t: HasPriority, now = Date.now()): boolean => !!t.priority && (t.priority.until == null || t.priority.until > now);
+
+/** The value to store for "priority for `minutes`" (none or 0: until turned off). */
+export function priorityFor(minutes: unknown, now = Date.now()): Priority {
+  const m = typeof minutes === 'number' && Number.isFinite(minutes) && minutes > 0 ? Math.min(minutes, 7 * 24 * 60) : 0;
+  return { at: now, until: m ? now + Math.round(m * 60_000) : null };
+}
+
+/** Priority tasks first, the order otherwise kept (a stable sort). */
+export function priorityFirst<T extends HasPriority>(list: T[], now = Date.now()): T[] {
+  return list
+    .map((t, i) => ({ t, i, p: isPriority(t, now) ? 0 : 1 }))
+    .sort((a, b) => a.p - b.p || a.i - b.i)
+    .map((x) => x.t);
+}
+
+/** "42 min", "2 h 5 min" left, or null without an end. */
+export function priorityLeft(t: HasPriority, now = Date.now()): string | null {
+  const until = t.priority?.until;
+  if (until == null) return null;
+  const m = Math.max(0, Math.ceil((until - now) / 60_000));
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
+}
+
+/** The choices of the priority menu (minutes; 0 = until turned off). */
+export const PRIORITY_CHOICES: { label: string; minutes: number }[] = [
+  { label: 'Until I turn it off', minutes: 0 },
+  { label: 'For 1 hour', minutes: 60 },
+  { label: 'For 2 hours', minutes: 120 },
+  { label: 'For 4 hours', minutes: 240 },
+];

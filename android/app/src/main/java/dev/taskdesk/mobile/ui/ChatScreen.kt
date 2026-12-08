@@ -64,6 +64,7 @@ import dev.taskdesk.mobile.api.Model
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.View
 import dev.taskdesk.mobile.ViewRule
+import dev.taskdesk.mobile.Priority
 import dev.taskdesk.mobile.api.ChatEvent
 import dev.taskdesk.mobile.api.TaskItem
 
@@ -92,6 +93,8 @@ class TaskActions(
     val loadModels: () -> Unit,
     /** Report a bug about this task (its steps can go along). */
     val reportBug: () -> Unit = {},
+    /** Priority on (`minutes`: null or 0 until turned off) or off (Priority.kt). */
+    val priority: (on: Boolean, minutes: Int?) -> Unit = { _, _ -> },
     /** A task that waits for room starts on the server now (POST /api/tasks/:id/start-now). */
     val startNow: () -> Unit = {},
 )
@@ -179,6 +182,18 @@ fun ChatScreen(
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (!archived) RemindTimes.presets().forEach { pr ->
                                     DropdownMenuItem(text = { Text("Later: ${pr.label}") }, onClick = { menu = false; actions.later(pr.at) })
+                                }
+                                // Priority: pinned at the top, its cards push as urgent (Priority.kt).
+                                if (task.isPriority()) DropdownMenuItem(
+                                    text = { Text("Priority off") },
+                                    leadingIcon = { Icon(Glyphs.Bolt, null, tint = p.amber) },
+                                    onClick = { menu = false; actions.priority(false, null) },
+                                ) else if (!archived) Priority.CHOICES.forEach { c ->
+                                    DropdownMenuItem(
+                                        text = { Text("Make priority: ${c.label.replaceFirstChar { it.lowercase() }}") },
+                                        leadingIcon = { Icon(Glyphs.Bolt, null, tint = p.amber) },
+                                        onClick = { menu = false; actions.priority(true, c.minutes.takeIf { it > 0 }) },
+                                    )
                                 }
                                 if (task.busy) DropdownMenuItem(text = { Text("Stop") }, onClick = { menu = false; actions.stop() })
                                 else if (task.pending in setOf("stopped", "error", "limit")) DropdownMenuItem(text = { Text("Resume") }, onClick = { menu = false; actions.resume() })

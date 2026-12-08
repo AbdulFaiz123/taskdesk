@@ -21,17 +21,21 @@ import dev.taskdesk.mobile.R
 data class Palette(
     val bg: Color, val surface: Color, val surfaceStrong: Color, val line: Color, val ink: Color, val onInk: Color,
     val inkMuted: Color, val inkFaint: Color, val bubble: Color, val live: Color, val danger: Color, val info: Color,
+    /** Priority tasks only: the bolt, the time left and the banner's edge. */
+    val amber: Color,
 )
 
 private val Light = Palette(
     bg = Color(0xFFFAFAF8), surface = Color(0xFFFFFFFF), surfaceStrong = Color(0xFFEBE9E3), line = Color(0xFFE7E4DE),
     ink = Color(0xFF1C1917), onInk = Color(0xFFFAFAF8), inkMuted = Color(0xFF645D57), inkFaint = Color(0xFF726A63),
     bubble = Color(0xFFEFEDE8), live = Color(0xFF15803D), danger = Color(0xFFB42318), info = Color(0xFF4A5F7A),
+    amber = Color(0xFFB45309),
 )
 private val Dark = Palette(
     bg = Color(0xFF1A1816), surface = Color(0xFF23201D), surfaceStrong = Color(0xFF322E2A), line = Color(0xFF2F2B27),
     ink = Color(0xFFECE9E4), onInk = Color(0xFF141210), inkMuted = Color(0xFFA39B93), inkFaint = Color(0xFF948C84),
     bubble = Color(0xFF2C2925), live = Color(0xFF4ADE80), danger = Color(0xFFF07A6E), info = Color(0xFF9DB0C8),
+    amber = Color(0xFFFBBF24),
 )
 
 val LocalPalette = staticCompositionLocalOf { Light }

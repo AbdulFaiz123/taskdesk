@@ -1,0 +1,34 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { isPriority, priorityFirst, priorityFor, priorityLeft } from './priority.ts';
+
+const NOW = 1_800_000_000_000;
+const MIN = 60_000;
+
+test('a priority with an end stops being one after it', () => {
+  assert.equal(isPriority({}), false);
+  assert.equal(isPriority({ priority: null }), false);
+  assert.equal(isPriority({ priority: { at: NOW, until: null } }, NOW + 1e9), true);
+  assert.equal(isPriority({ priority: { at: NOW, until: NOW + MIN } }, NOW), true);
+  assert.equal(isPriority({ priority: { at: NOW, until: NOW + MIN } }, NOW + MIN), false);
+});
+
+test('priorityFor: minutes or until turned off, capped at a week', () => {
+  assert.deepEqual(priorityFor(undefined, NOW), { at: NOW, until: null });
+  assert.deepEqual(priorityFor(0, NOW), { at: NOW, until: null });
+  assert.deepEqual(priorityFor('60', NOW), { at: NOW, until: null });
+  assert.deepEqual(priorityFor(60, NOW), { at: NOW, until: NOW + 60 * MIN });
+  assert.equal(priorityFor(1e9, NOW).until, NOW + 7 * 24 * 60 * MIN);
+});
+
+test('priority tasks first, the rest keeps its order', () => {
+  const list = [{ id: 'a' }, { id: 'b', priority: { at: NOW, until: null } }, { id: 'c' }, { id: 'd', priority: { at: NOW, until: NOW - 1 } }, { id: 'e', priority: { at: NOW, until: null } }];
+  assert.deepEqual(priorityFirst(list, NOW).map((t) => t.id), ['b', 'e', 'a', 'c', 'd']);
+});
+
+test('time left', () => {
+  assert.equal(priorityLeft({ priority: { at: NOW, until: null } }, NOW), null);
+  assert.equal(priorityLeft({ priority: { at: NOW, until: NOW + 42 * MIN } }, NOW), '42 min');
+  assert.equal(priorityLeft({ priority: { at: NOW, until: NOW + 125 * MIN } }, NOW), '2 h 5 min');
+  assert.equal(priorityLeft({ priority: { at: NOW, until: NOW + 120 * MIN } }, NOW), '2 h');
+});

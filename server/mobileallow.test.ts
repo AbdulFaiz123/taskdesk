@@ -85,6 +85,11 @@ test('the phone may read the Usage page, not pick a plan', () => {
   assert.equal(ok('GET', '/api/usage/plan'), false);
 });
 
+test('the phone may turn a task\'s priority on and off', () => {
+  assert.equal(ok('POST', '/api/tasks/t1/priority'), true);
+  assert.equal(ok('GET', '/api/tasks/t1/priority'), false);
+});
+
 test('the phone may compact a task (the iPhone\'s Compact session)', () => {
   assert.equal(ok('POST', '/api/tasks/abc12345/compact'), true);
 });

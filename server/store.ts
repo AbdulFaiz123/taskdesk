@@ -50,6 +50,10 @@ export type Task = {
   /** The person's own context window for this task (tokens, e.g. 1M): the session compacts only near it. Missing = the
    *  default (COMPACT_WINDOW in env.ts, 400k). Set with the `context` action (⇧K); applies from the next turn. */
   contextWindow?: number;
+  /** A priority task (`priority` action, ⇧X): pinned at the top of its list, its cards drop in as a pop-up over other
+   *  tasks (web/Peek.tsx) and push as time-sensitive. `until` ends it by itself (null: until turned off); see
+   *  `isPriority` in web/priority.ts. */
+  priority?: { at: number; until: number | null } | null;
   /** What the session's last request sent to the model (tokens: system prompt, tools, memory and the messages), as
    *  the API reported it. The panel shows it next to the window; a compaction resets it to the summary's size. */
   contextUsed?: number;
@@ -159,7 +163,7 @@ export type Task = {
 };
 
 /** What an activity row says happened (its icon). */
-export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report';
+export type Act = 'split' | 'kept' | 'merge' | 'closed' | 'account' | 'provider' | 'place' | 'schedule' | 'unschedule' | 'remind' | 'unremind' | 'reminded' | 'archive' | 'unarchive' | 'reply' | 'stop' | 'resume' | 'rename' | 'access' | 'report' | 'priority';
 
 export type CreatedBy = { kind: 'person'; person: string } | { kind: 'agent'; taskId: string } | { kind: 'workflow'; taskId: string };
 

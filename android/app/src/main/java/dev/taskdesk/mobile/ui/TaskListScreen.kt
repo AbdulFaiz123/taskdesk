@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.Priority
 import dev.taskdesk.mobile.RemindTimes
 import dev.taskdesk.mobile.Segment
 import dev.taskdesk.mobile.TeamRule
@@ -61,13 +62,15 @@ import dev.taskdesk.mobile.Who
 import dev.taskdesk.mobile.api.BotStats
 import dev.taskdesk.mobile.api.TaskItem
 
-/** What a segment lists, newest on top; Active has Needs you first, then Working (the iPhone's order). */
+/** What a segment lists, newest on top; Active has Needs you first, then Working (the iPhone's order). Priority tasks
+ *  are pinned above the rest, in the same order among themselves (Priority.first). */
 fun listFor(tasks: List<TaskItem>, segment: Segment, now: Double = System.currentTimeMillis().toDouble(), workingChip: Boolean = false): List<Pair<View, TaskItem>> =
     tasks.map { ViewRule.viewOf(it, now) to it }
         // A Bot idle between wake-ups shows only in the Bots section (docs/bots.md), not in Flows.
         .filter { (v, t) -> Segment.of(v, workingChip) == segment && !(v == View.WORKFLOWS && t.isBot) }
         .sortedWith(compareBy<Pair<View, TaskItem>> { if (it.first == View.INPUT) 0 else 1 }
             .thenByDescending { if (segment == Segment.ARCHIVE) it.second.archivedTime else it.second.listTime })
+        .let { Priority.first(it, { p -> p.second }, now) }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -181,7 +184,17 @@ private fun TaskRow(t: TaskItem, v: View, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                // Priority: an amber bolt before the title, and how long it still lasts when it has an end.
+                val priority = t.isPriority()
+                if (priority) {
+                    Icon(Glyphs.Bolt, "Priority", tint = p.amber, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                }
                 Text(t.title.ifBlank { "New task" }, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (priority) Priority.left(t)?.let { left ->
+                    Text(left, style = MaterialTheme.typography.labelSmall, color = p.amber, fontWeight = FontWeight.Medium, maxLines = 1)
+                    Spacer(Modifier.width(8.dp))
+                }
                 // Later: when it comes back, the reason it is there; else how long ago it changed.
                 val back = t.remindAt?.takeIf { v == View.REMINDERS }
                 Text(

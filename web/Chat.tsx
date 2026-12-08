@@ -1005,6 +1005,7 @@ const ACT_ICON: Record<Ev<"activity">["act"], () => ReactNode> = {
   rename: I.pencil,
   access: I.lock,
   report: I.bug,
+  priority: () => <span aria-hidden="true" style={{ color: "var(--prio)" }}>⚡</span>,
 };
 
 /** "14:05" today, else "21 Nov, 14:05". */

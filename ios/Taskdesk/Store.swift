@@ -242,15 +242,21 @@ final class Store: ObservableObject {
         return ok
     }
 
-    var needsInput: [TaskItem] { inView(.input).sorted { $0.listTime > $1.listTime } }
-    var working: [TaskItem] { inView(.working).sorted { $0.listTime > $1.listTime } }
+    var needsInput: [TaskItem] { Store.pinned(inView(.input).sorted { $0.listTime > $1.listTime }) }
+    var working: [TaskItem] { Store.pinned(inView(.working).sorted { $0.listTime > $1.listTime }) }
     /// Without the Bots between their runs: they are in the Bots section (web/view.ts botAway; the iPhone has no search).
     var workflows: [TaskItem] {
         let now = Date().timeIntervalSince1970 * 1000, botsOn = me?.caps?.bots == true
-        return inView(.workflows).filter { !$0.botAway(now: now, botsOn: botsOn) }.sorted { $0.listTime > $1.listTime }
+        return Store.pinned(inView(.workflows).filter { !$0.botAway(now: now, botsOn: botsOn) }.sorted { $0.listTime > $1.listTime })
     }
-    var reminders: [TaskItem] { inView(.reminders).sorted { ($0.remindAt ?? 0) < ($1.remindAt ?? 0) } }
-    var archived: [TaskItem] { inView(.archived).sorted { $0.archivedTime > $1.archivedTime } }
+    var reminders: [TaskItem] { Store.pinned(inView(.reminders).sorted { ($0.remindAt ?? 0) < ($1.remindAt ?? 0) }) }
+    var archived: [TaskItem] { Store.pinned(inView(.archived).sorted { $0.archivedTime > $1.archivedTime }) }
+
+    /// Priority tasks first, each part in the order it had (a stable split, not a sort).
+    nonisolated static func pinned(_ list: [TaskItem], now: Double = Date().timeIntervalSince1970 * 1000) -> [TaskItem] {
+        let top = list.filter { $0.isPriority(now: now) }
+        return top.isEmpty ? list : top + list.filter { !$0.isPriority(now: now) }
+    }
 
     private func inView(_ v: Section4) -> [TaskItem] { tasks.filter { $0.view == v && shown($0) } }
 

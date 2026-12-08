@@ -35,6 +35,9 @@ data class TaskItem(
     override val owner: String? = null,
     /** Multiplayer: the people who follow a task a Bot started (server store.ts `followersOf`): its cards reach them. */
     override val followers: List<String>? = null,
+    /** Priority (server Task.priority, ms epoch): pinned at the top, an amber bolt, its cards push as urgent. Active
+     *  while `until` is null or ahead (`isPriority`, Priority.kt). */
+    val priority: PriorityMark? = null,
     /** A Bot's work list (web/worklist.ts): its one-off work; the routines are `workflow`. */
     val work: List<WorkItem>? = null,
     /** The pages an agent opened in the preview (server Task.previews, newest first, at most 8): Previews.kt. */
@@ -42,6 +45,7 @@ data class TaskItem(
     /** Waiting for room (server/placement.ts): neither the server nor the person's computer has room; Start now starts it on the server. */
     val placeWait: PlaceWait? = null,
 ) : ViewTask, PeopleTask {
+    @Serializable data class PriorityMark(val at: Double = 0.0, val until: Double? = null)
     /** One page of the preview: a task's file (`/preview/…`) or a web address, the agent's label, when (ms). */
     @Serializable data class PreviewRef(val url: String = "", val label: String = "", val at: Double = 0.0)
     @Serializable data class PlaceWait(val since: Double = 0.0, val reason: String = "")
@@ -66,6 +70,7 @@ data class TaskItem(
     /** The lists sort by it, newest on top: a task keeps its place while it stays in a list. */
     val listTime: Double get() = viewAt ?: updatedAt
     val archivedTime: Double get() = archivedAt ?: updatedAt
+    fun isPriority(now: Double = System.currentTimeMillis().toDouble()): Boolean = dev.taskdesk.mobile.Priority.isOn(priority, now)
     val folderName: String get() = if (incognito == true) "Incognito" else cwd.trimEnd('/').substringAfterLast('/')
 
     val pendingLabel: String?

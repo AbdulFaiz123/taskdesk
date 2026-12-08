@@ -12,6 +12,7 @@
 // relay, end to end encrypted with a key only the phone and this server know (pushrelay.ts, push-relay/README.md).
 // The same for the public Android app (Google Play) without the Firebase key of its project (fcm.ts).
 import { viewOf, type View, needsPerson, type PeopleTask } from '../web/view.ts';
+import { isPriority } from '../web/priority.ts';
 import fs from 'node:fs';
 import http2 from 'node:http2';
 import path from 'node:path';
@@ -453,13 +454,16 @@ export async function notifyTask(task: Task, before?: View): Promise<number> {
   if (!devices.length) return 0;
   const { title, body } = message(task, events);
   const card = cardOf(task, events);
+  // A priority task (web/priority.ts) gets through Focus: time-sensitive on iOS, `urgent` and `priority` on Android.
+  const prio = isPriority(task);
   let sent = 0;
   for (const d of devices) {
-    const alert: Record<string, string> = { title, body };
+    const alert: Record<string, string> = { title: prio ? `⚡ ${title}` : title, body };
     if (card?.kind === 'ask' && card.answerLabel) alert.subtitle = `Recommended: ${card.answerLabel}`;
     const payload = {
-      aps: { alert, sound: 'default', badge: badgeFor(d.person), 'thread-id': task.id, category: categoryOf(card) },
+      aps: { alert, sound: 'default', badge: badgeFor(d.person), 'thread-id': task.id, category: categoryOf(card), ...(prio ? { 'interruption-level': 'time-sensitive' } : {}) },
       taskId: task.id,
+      ...(prio ? { priority: true } : {}),
       ...(card?.kind === 'ask' ? { askId: card.askId, ...(card.answer ? { answer: card.answer } : {}) } : {}),
     };
     if (await sendTo(d, payload, task.id)) sent++;

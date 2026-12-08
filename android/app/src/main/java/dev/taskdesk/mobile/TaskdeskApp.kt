@@ -34,11 +34,17 @@ class TaskdeskApp : Application() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL_TASKS, "Tasks that need you", NotificationManager.IMPORTANCE_HIGH))
         nm.createNotificationChannel(NotificationChannel(CHANNEL_OTHER, "Reminders and sign-ins", NotificationManager.IMPORTANCE_DEFAULT))
+        // Priority tasks (Priority.kt): their cards show as heads-up, so they get through while the phone is in use.
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_PRIORITY, "Priority tasks", NotificationManager.IMPORTANCE_HIGH).apply {
+            description = "Cards of the tasks you marked as priority"
+            enableVibration(true)
+        })
     }
 
     companion object {
         const val CHANNEL_TASKS = "tasks"
         const val CHANNEL_OTHER = "other"
+        const val CHANNEL_PRIORITY = "priority"
         val pushBuilt: Boolean get() = BuildConfig.FCM_APP_ID.isNotEmpty()
     }
 }

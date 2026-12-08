@@ -32,7 +32,14 @@ class TaskdeskMessaging : FirebaseMessagingService() {
             .putExtra(MainActivity.EXTRA_GRANT, d["grant"])
         val tag = taskId ?: d["open"] ?: "taskdesk"
         val pi = PendingIntent.getActivity(this, tag.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val b = NotificationCompat.Builder(this, if (taskId != null) TaskdeskApp.CHANNEL_TASKS else TaskdeskApp.CHANNEL_OTHER)
+        // A priority task's card (push.ts `priority: "true"`): its own high-importance channel, shown as heads-up.
+        val priority = taskId != null && d["priority"] == "true"
+        val channel = when {
+            priority -> TaskdeskApp.CHANNEL_PRIORITY
+            taskId != null -> TaskdeskApp.CHANNEL_TASKS
+            else -> TaskdeskApp.CHANNEL_OTHER
+        }
+        val b = NotificationCompat.Builder(this, channel)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle(title)
             .setContentText(d["body"])
@@ -40,7 +47,8 @@ class TaskdeskMessaging : FirebaseMessagingService() {
             .setSubText(d["subtitle"])
             .setAutoCancel(true)
             .setContentIntent(pi)
-            .setPriority(if (d["urgent"] == "1" || taskId != null) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(if (priority) NotificationCompat.PRIORITY_MAX else if (d["urgent"] == "1" || taskId != null) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+        if (priority) b.setCategory(NotificationCompat.CATEGORY_MESSAGE).setColor(0xFFB45309.toInt())
         // The card's one-tap answer (server push.ts categoryOf): the recommended option, or Archive for a done card.
         if (taskId != null) {
             fun action(name: String, extra: Intent.() -> Unit): PendingIntent = PendingIntent.getBroadcast(

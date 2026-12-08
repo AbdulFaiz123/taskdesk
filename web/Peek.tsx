@@ -1,0 +1,122 @@
+// The priority pop-up: when a priority task (web/priority.ts) needs the person while they look at another task, a
+// small card drops in at the top with its question. ⌘J opens the task, ⌘⌥J writes a quick answer right here (sent
+// like the reply box: to the open card), ⌘⇧J puts it away until the task needs the person again.
+import { useEffect, useMemo, useRef, useState } from "react";
+import { api, type ChatEvent, type Task } from "./api.ts";
+import { isPriority } from "./priority.ts";
+import { viewOf } from "./view.ts";
+
+/** The priority tasks that need the person now, newest first, without the one open and the ones put away. */
+export function waiting(tasks: Task[], selected: string | null, away: Set<string>, now = Date.now()): Task[] {
+  return tasks
+    .filter((t) => t.id !== selected && isPriority(t, now) && viewOf(t, now) === "input" && !away.has(keyOf(t)))
+    .sort((a, b) => (b.viewAt ?? b.updatedAt) - (a.viewAt ?? a.updatedAt));
+}
+/** One moment a task needs the person: Later hides it until the task needs them again. */
+const keyOf = (t: Task) => `${t.id}:${t.viewAt ?? t.updatedAt}`;
+
+type Open = { question: string; askId?: string };
+function openCard(events: ChatEvent[]): Open | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (e.kind === "ask" && !e.answered && !e.closed) return { question: e.question, askId: e.id };
+    if (e.kind === "done") return { question: `Done: ${e.summary}` };
+    if (e.kind === "error") return { question: `Error: ${e.text}` };
+  }
+  return null;
+}
+// Markdown marks out (emphasis, code, heading and quote marks at a line start); a "#channel" in the text stays.
+const plain = (s: string) => s.replace(/^\s*(#{1,6}|>)\s+/gm, "").replace(/[*_`]/g, "").replace(/\s+/g, " ").trim();
+
+export function Peek({ tasks, selected, now, onOpen, flash }: { tasks: Task[]; selected: string | null; now: number; onOpen: (id: string) => void; flash: (text: string) => void }) {
+  const [away, setAway] = useState<Set<string>>(() => new Set());
+  const list = useMemo(() => waiting(tasks, selected, away, now), [tasks, selected, away, now]);
+  const top = list[0] ?? null;
+  const [card, setCard] = useState<Open | null>(null);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const topKey = top ? keyOf(top) : null;
+
+  useEffect(() => {
+    setCard(null);
+    setText("");
+    if (!top) return;
+    let live = true;
+    api.events(top.id).then((ev) => live && setCard(openCard(ev))).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [topKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const later = () => top && setAway((s) => new Set(s).add(keyOf(top)));
+  const open = () => top && onOpen(top.id);
+  const send = () => {
+    const t = top;
+    if (!t || !text.trim() || sending) return;
+    setSending(true);
+    api
+      .reply(t.id, text.trim(), "continue", card?.askId)
+      .then(() => {
+        setText("");
+        flash(`Sent to ${t.title}.`);
+        setAway((s) => new Set(s).add(keyOf(t)));
+      })
+      .catch((e) => flash((e as Error).message))
+      .finally(() => setSending(false));
+  };
+
+  useEffect(() => {
+    if (!top) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.code !== "KeyJ") return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.altKey) input.current?.focus();
+      else if (e.shiftKey) later();
+      else open();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
+
+  if (!top) return null;
+  const question = card ? plain(card.question) : top.pending === "limit" ? "Waits for a usage limit" : "Needs you";
+  return (
+    <div className="peek" role="alert" aria-live="assertive" key={topKey ?? ""}>
+      <div className="peek-card">
+        <div className="peek-head">
+          <span aria-hidden="true" style={{ color: "var(--prio)" }}>⚡</span>
+          <b>{top.title}</b>
+          <span>· Priority</span>
+          {list.length > 1 && <span className="peek-n">{list.length} waiting</span>}
+        </div>
+        <div className="peek-body">{question}</div>
+        <div className="peek-acts">
+          <button type="button" className="btn sm primary" onClick={open} data-tip="Open the task · ⌘J">
+            Open <kbd>⌘J</kbd>
+          </button>
+          {card?.askId && (
+            <input
+              ref={input}
+              value={text}
+              placeholder="Quick answer… (⌘⌥J)"
+              aria-label="Quick answer"
+              disabled={sending}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") send();
+                else if (e.key === "Escape") input.current?.blur();
+                e.stopPropagation();
+              }}
+            />
+          )}
+          <button type="button" className="btn sm" onClick={later} data-tip="Put it away until it needs you again · ⌘⇧J" style={{ marginLeft: card?.askId ? 0 : "auto" }}>
+            Later <kbd>⌘⇧J</kbd>
+          </button>
+        </div>
+      </div>
+      {list.length > 1 && <div className="peek-stack" />}
+    </div>
+  );
+}

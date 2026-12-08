@@ -51,6 +51,25 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var doneTodos: [DoneTodo]?
     /// While the agent works: what it does right now (server/now.ts), e.g. "Running the tests", step 4 of 6.
     var now: NowLine?
+    /// A priority task (server: `priority`, ms epoch): pinned on top of its list, an amber ⚡, its cards push as
+    /// time-sensitive. `until`: when it ends by itself, nil = until the person turns it off.
+    var priority: Priority?
+
+    struct Priority: Codable, Equatable { var at: Double; var until: Double? }
+    /// Priority is on: set and not run out (`now` in ms).
+    func isPriority(now: Double) -> Bool {
+        guard let p = priority else { return false }
+        return p.until.map { $0 > now } ?? true
+    }
+    var isPriority: Bool { isPriority(now: Date().timeIntervalSince1970 * 1000) }
+    /// Time left of a priority with an end, for the list: "42 min", "2 h", "2 h 15 min"; nil without an end.
+    func priorityLeft(now: Double) -> String? {
+        guard isPriority(now: now), let until = priority?.until else { return nil }
+        let min = max(1, Int(((until - now) / 60_000).rounded(.up)))
+        if min < 60 { return "\(min) min" }
+        let h = min / 60, m = min % 60
+        return m == 0 ? "\(h) h" : "\(h) h \(m) min"
+    }
     /// A Bot's work list (web/worklist.ts): its one-off work, Backlog · In progress · Done; the routines are `workflow`.
     var work: [WorkItem]?
     /// The pages an agent opened in the preview (`ui` open_artifact), newest first, at most 8 (Previews.swift).

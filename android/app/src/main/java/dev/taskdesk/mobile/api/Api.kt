@@ -165,7 +165,7 @@ class Api(private val pairing: Pairing) {
     }
 
     /** A task action of the phone listener's allowlist (server/mobile.ts TASK_ACTIONS): next, todo, explain, archive,
-     *  unarchive, remind, unremind, stop, resume, rename, card-command. */
+     *  unarchive, remind, unremind, stop, resume, rename, priority, card-command. */
     suspend fun action(id: String, name: String, body: Map<String, Any?> = emptyMap()) {
         send("/api/tasks/$id/$name", "POST", body)
     }

@@ -959,9 +959,23 @@ struct TaskDetailView: View {
         }
     }
 
-    /// Moving to another place: the owner's alone (server/authz.ts), so it shows only on my own tasks. Later and Archive
-    /// are in the top bar.
+    /// Priority and moving to another place: the owner's alone (server/authz.ts), so they show only on my own tasks.
+    /// Later and Archive are in the top bar.
     @ViewBuilder private func ownerActions(_ t: TaskItem) -> some View {
+        // Priority: pinned on top of its list with an amber ⚡, its cards push as time-sensitive (server routes/tasks.ts).
+        // The same choices as the web (web/priority.ts PRIORITY_CHOICES).
+        Section {
+            if t.isPriority {
+                Button("Priority off", systemImage: "bolt.slash") { setPriority(nil) }
+            } else {
+                Menu {
+                    Button("Until I turn it off", systemImage: "bolt.fill") { setPriority(0) }
+                    Button("For 1 hour", systemImage: "clock") { setPriority(60) }
+                    Button("For 2 hours", systemImage: "clock") { setPriority(120) }
+                    Button("For 4 hours", systemImage: "clock") { setPriority(240) }
+                } label: { Label("Make priority", systemImage: "bolt.fill") }
+            }
+        }
         let places = store.places.filter { !$0.isAuto }
         // An incognito task stays in its box on the server: no other place to pick.
         if places.count > 1 && t.incognito != true {
@@ -974,6 +988,19 @@ struct TaskDetailView: View {
                     }
                 }
             } header: { Text("Runs on") }
+        }
+    }
+
+    /// Priority on (`minutes`: 0 = until turned off) or off (nil). The list pins it at once (Optimistic.swift).
+    private func setPriority(_ minutes: Int?) {
+        let id = taskId
+        let st = store
+        var body: [String: Any] = ["on": minutes != nil]
+        if let minutes, minutes > 0 { body["minutes"] = minutes }
+        Task {
+            if await st.run(id, "priority", body: body) {
+                st.show(minutes == nil ? "Priority off" : "Priority on", undo: nil, reopen: nil, icon: minutes == nil ? "bolt.slash" : "bolt.fill")
+            }
         }
     }
 

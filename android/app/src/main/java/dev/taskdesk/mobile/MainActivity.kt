@@ -122,6 +122,7 @@ class MainActivity : ComponentActivity() {
                 val bugSheet by store.bugSheet.collectAsState()
                 val bugReports by store.bugReports.collectAsState()
                 val bugAsk by store.bugAsk.collectAsState()
+                val headsUp by store.headsUp.collectAsState()
                 // Report a bug: the screenshot of what is on screen now, then the sheet (the sheet itself is not in it).
                 LaunchedEffect(bugAsk) {
                     val ask = bugAsk ?: return@LaunchedEffect
@@ -212,6 +213,7 @@ class MainActivity : ComponentActivity() {
                                     model = { prov, m -> store.setModel(id, prov, m) },
                                     loadModels = store::loadModels,
                                     reportBug = { store.askBugReport(id) },
+                                    priority = { on, minutes -> store.setPriority(id, on, minutes) },
                                     startNow = { store.startNow(id) },
                                 ),
                                 reply = ReplyActions(
@@ -306,6 +308,14 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     if (pairing != null) dev.taskdesk.mobile.ui.ApprovalPopup(store.vault)
+                    // A priority task entered Needs you while its chat is not open: the banner at the top.
+                    headsUp?.let { t ->
+                        if (pairing != null && liveUrl == null) dev.taskdesk.mobile.ui.PriorityBanner(
+                            t, Modifier.align(Alignment.TopCenter),
+                            onOpen = { newTask = false; subpage.value = null; usageReport = false; store.setTab(Store.Tab.TASKS); store.open(t.id) },
+                            onLater = store::laterHeadsUp,
+                        )
+                    }
                     toast?.let { t -> ToastBar(t, Modifier.align(Alignment.BottomCenter), onNext = { n -> store.toast.value = null; store.open(n) }, onDone = { if (store.toast.value === t) store.toast.value = null }) }
                 }
                 }

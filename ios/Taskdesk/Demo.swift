@@ -248,6 +248,13 @@ enum Demo {
         case "remind": s.tasks[ti]["remindAt"] = (b["until"] as? Double) ?? now + 86_400_000
         case "unremind": s.tasks[ti]["remindAt"] = NSNull()
         case "rename": s.tasks[ti]["title"] = b["title"] ?? s.tasks[ti]["title"]
+        case "priority":
+            if b["on"] as? Bool == true {
+                let until: Any = (b["minutes"] as? Int).map { now + Double($0) * 60_000 } ?? NSNull()
+                s.tasks[ti]["priority"] = ["at": now, "until": until] as Obj
+            } else {
+                s.tasks[ti]["priority"] = NSNull()
+            }
         case "model": s.tasks[ti]["provider"] = b["provider"]; s.tasks[ti]["model"] = b["model"]
         case "stop":
             s.tasks[ti].merge(["busy": false, "status": "input", "pending": "stopped", "now": NSNull()]) { _, x in x }

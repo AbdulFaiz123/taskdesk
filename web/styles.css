@@ -11,6 +11,8 @@
   --danger: #b42318; --danger-soft: #fdecea;
   --add: #15803d; --del: #b42318;
   --live: #16a34a;
+  /* Priority tasks only (web/priority.ts): the ⚡, the row's edge and the pop-up. */
+  --prio: #d97706; --prio-soft: #fdf3e3; --prio-line: #f2c57c;
   --skeleton: #edebe6;
   --code-bg: #1c1917; --code-ink: #f3f2ee;
   --ink-rgb: 41 37 36;
@@ -39,6 +41,7 @@
     --danger: #f07a6e; --danger-soft: #2d1a17;
     --add: #4ade80; --del: #f87171;
     --live: #4ade80;
+    --prio: #f59e0b; --prio-soft: #2e2416; --prio-line: #7a5520;
     --skeleton: #2a2723;
     --code-bg: #100e0d;
     --ink-rgb: 0 0 0;
@@ -2739,6 +2742,23 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .star-tick { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted, inherit); cursor: pointer; user-select: none; margin-right: 6px; }
 .star-tick input { margin: 0; }
 
+/* Priority tasks (web/priority.ts): an amber edge and ⚡ in the list, the pop-up over other tasks (Peek.tsx). */
+.srow.prio { position: relative; background: var(--prio-soft); }
+.srow.prio::before { content: ""; position: absolute; left: 0; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--prio); }
+.srow-prio { color: var(--prio); margin-right: 4px; font-size: var(--fs-xs); }
+.srow-prio-left { margin-left: 6px; color: var(--prio); font-size: var(--fs-2xs); font-weight: 600; font-variant-numeric: tabular-nums; }
+.peek { position: fixed; left: 50%; top: 56px; z-index: 70; width: min(560px, calc(100vw - 32px)); transform: translateX(-50%); animation: peek-in 320ms cubic-bezier(.2,.9,.3,1.2); }
+@keyframes peek-in { from { transform: translate(-50%, -140%); } to { transform: translate(-50%, 0); } }
+.peek-card { position: relative; overflow: hidden; padding: 12px 14px 10px 18px; border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-dialog), 0 0 0 1px var(--prio-line); }
+.peek-card::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 4px; background: var(--prio); }
+.peek-head { display: flex; gap: 8px; align-items: center; font-size: var(--fs-xs); color: var(--ink-faint); }
+.peek-head b { color: var(--ink); font-size: var(--fs-sm); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.peek-n { margin-left: auto; flex: none; padding: 0 8px; border-radius: 999px; background: var(--prio); color: #fff; font-size: var(--fs-2xs); font-weight: 600; line-height: 18px; }
+.peek-body { margin: 4px 0 10px; font-size: var(--fs-base); font-weight: 500; line-height: 21px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.peek-acts { display: flex; gap: 6px; align-items: center; }
+.peek-acts input { flex: 1; min-width: 0; height: var(--control-h-sm); padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); outline: none; }
+.peek-acts input:focus { border-color: var(--prio); }
+.peek-stack { position: absolute; left: 10px; right: 10px; bottom: -6px; z-index: -1; height: 12px; border-radius: 0 0 14px 14px; background: var(--surface); box-shadow: var(--shadow-card); }
 /* Settings › Passwords: Taskdesk's own vaults (PasswordVaults.tsx). */
 .pw-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 10px; }
 .pw-actions input.plain { flex: 1 1 200px; min-width: 0; }

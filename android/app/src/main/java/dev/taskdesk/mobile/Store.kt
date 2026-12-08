@@ -90,6 +90,12 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     private var poller: Job? = null
 
+    /** The in-app banner of a priority task that just entered Needs you while its chat is not open (Priority.headsUp). */
+    val headsUp = MutableStateFlow<TaskItem?>(null)
+    /** The waiting priority tasks at the last read (null before the first one) and the stays put off with Later. */
+    private var headsUpKeys: Set<String>? = null
+    private val headsUpLater = mutableSetOf<String>()
+
     fun setSegment(s: Segment) { _segment.value = s }
 
     /** Shared server: the list shows Mine or Everyone (web/team.ts `filterTasks`). Every app start opens on Mine. */
@@ -115,6 +121,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             Tab.TASKS, Tab.BROWSER -> Unit
         }
     }
+
+    private fun resetHeadsUp() { headsUp.value = null; headsUpKeys = null; headsUpLater.clear() }
 
     /** A to-do reminder's notification: the to-do list (the Issues tab when the server has issues). */
     fun openTodos() {
@@ -176,6 +184,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         p.save(ctx)
         pairing.value = p
         tasks.value = emptyList()
+        resetHeadsUp()
         loaded.value = false
         refresh()
         Push.register(ctx)
@@ -188,6 +197,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         Pairing.demo.save(ctx)
         pairing.value = Pairing.demo
         tasks.value = emptyList()
+        resetHeadsUp()
         loaded.value = false
         refresh()
     }
@@ -202,11 +212,13 @@ class Store(app: Application) : AndroidViewModel(app) {
         cache.clear()
         pairing.value = null
         tasks.value = emptyList()
+        resetHeadsUp()
         openTask.value = null
     }
 
     fun open(id: String?) {
         openTask.value = id
+        if (id != null && headsUp.value?.id == id) headsUp.value = null
         events.value = id?.let { cache.events(it) }.orEmpty()
         refresh()
     }
@@ -233,6 +245,9 @@ class Store(app: Application) : AndroidViewModel(app) {
         try {
             val list = api.tasks()
             tasks.value = list
+            val hu = Priority.headsUp(list, headsUpKeys, headsUp.value, openTask.value, headsUpLater, System.currentTimeMillis().toDouble())
+            headsUpKeys = hu.keys
+            headsUp.value = hu.show
             loaded.value = true
             cache.saveTasks(list)
             openTask.value?.let { id -> val ev = api.events(id); if (openTask.value == id) { events.value = ev; cache.saveEvents(id, ev) } }
@@ -761,6 +776,19 @@ class Store(app: Application) : AndroidViewModel(app) {
             val until = tasks.value.firstOrNull { it.id == id }?.remindAt?.toLong()
             decided(id, until?.let { "Reminder set · back ${RemindTimes.text(it)}" } ?: "Reminder set", undo = { action(id, "unremind") }, leave = true)
         }
+
+    /** Priority on for `minutes` (null: until turned off), or off (POST /api/tasks/<id>/priority). */
+    fun setPriority(id: String, on: Boolean, minutes: Int? = null) {
+        val body: Map<String, Any?> = if (!on) mapOf("on" to false) else buildMap { put("on", true); if (minutes != null && minutes > 0) put("minutes", minutes) }
+        action(id, "priority", body) { toast.value = Toast(Priority.toast(on, minutes)) }
+    }
+
+    /** The banner's Later: hidden for this card; the task stays in Needs you. */
+    fun laterHeadsUp() {
+        val t = headsUp.value ?: return
+        headsUpLater.add(Priority.key(t))
+        headsUp.value = null
+    }
 
     fun stop(id: String) = action(id, "stop")
     fun resume(id: String) = action(id, "resume")

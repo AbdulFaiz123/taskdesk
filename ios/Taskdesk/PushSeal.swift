@@ -83,6 +83,9 @@ enum PushSeal {
         }
         if let c = aps["category"] as? String { content.categoryIdentifier = c }
         if let t = aps["thread-id"] as? String { content.threadIdentifier = t }
+        // A priority task's card (server push.ts): time-sensitive, also when it came sealed through the relay, whose
+        // outer aps knows nothing of it. Needs the app's time-sensitive entitlement; without it iOS shows it as active.
+        if aps["interruption-level"] as? String == "time-sensitive" { content.interruptionLevel = .timeSensitive }
         var info = content.userInfo
         info["e"] = nil
         for (k, v) in payload where k != "aps" { info[k] = v }

@@ -51,6 +51,8 @@ import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { providerCan, refreshModels, useModels } from "./Models.tsx";
 import { needsPerson } from "./view.ts";
+import { isPriority, priorityFirst, priorityLeft, PRIORITY_CHOICES } from "./priority.ts";
+import { Peek } from "./Peek.tsx";
 import { RESYNC_MS, loadRetryMs, mergeLoaded } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
@@ -1368,6 +1370,18 @@ export function App() {
     },
     [flash, denied],
   );
+  // ⇧X: priority on or off (web/priority.ts): pinned at the top, its questions pop up over other tasks (Peek.tsx), its
+  // pushes get through Focus. ⌘K has the timed choices.
+  const setPriority = useCallback(
+    (t: Task, on: boolean, minutes = 0) => {
+      if (denied(t, "remind")) return Promise.resolve();
+      return api
+        .setPriority(t.id, on, minutes)
+        .then(() => flash(on ? `Priority${minutes ? ` for ${priorityLeft({ priority: { at: 0, until: minutes * 60_000 } }, 0)}` : ""}: pinned at the top, its questions pop up over other tasks.` : "Priority off."))
+        .catch((e) => flash((e as Error).message));
+    },
+    [flash, denied],
+  );
   // ⇧C: compact the session now (Claude Code's /compact): the agent summarizes the conversation and goes on from it.
   const compactTask = useCallback(
     (t: Task) => {
@@ -1756,6 +1770,8 @@ export function App() {
     out.archived.sort((a, b) => archivedTime(b) - archivedTime(a));
     out.reminders.sort((a, b) => (a.remindAt ?? 0) - (b.remindAt ?? 0));
     out.workflows.sort((a, b) => (nextRun(a) ?? 0) - (nextRun(b) ?? 0));
+    // Priority tasks (web/priority.ts) are pinned at the top of every list.
+    for (const v of Object.keys(out) as View[]) out[v] = priorityFirst(out[v], now);
     return out;
   }, [tasks, query, now, who, mp]); // eslint-disable-line react-hooks/exhaustive-deps
   // An open Inbox conversation shows its own session's chat on the right (its research, reasoning and your questions).
@@ -2542,6 +2558,27 @@ export function App() {
         when: !!task && !task.incognito && (task.provider ?? "claude") === "claude",
         run: () => task && void toggleContext(task),
       },
+      ...(task && isPriority(task)
+        ? [
+            {
+              id: "priority-off",
+              label: "Priority off",
+              group: "This task",
+              keys: "⇧ X",
+              hint: priorityLeft(task) ? `${priorityLeft(task)} left` : "Until you turn it off",
+              when: true,
+              run: () => void setPriority(task, false),
+            },
+          ]
+        : PRIORITY_CHOICES.map((c, i) => ({
+            id: `priority-${c.minutes}`,
+            label: `Priority: ${c.label.toLowerCase()}`,
+            group: "This task",
+            keys: i === 0 ? "⇧ X" : undefined,
+            hint: "Pinned at the top, its questions pop up over other tasks",
+            when: !!task,
+            run: () => task && void setPriority(task, true, c.minutes),
+          }))),
       {
         id: "compact",
         label: "Compact the session",
@@ -3537,6 +3574,7 @@ export function App() {
       else if (sk === "P" && placesShown) act(() => (task?.incognito ? flash("An incognito task stays in its box on this server.") : task ? !(!isMine(task) && denied(task, "place")) && setPlacesOpen(true) : setSettings("places")));
       else if (sk === "R" && task) act(() => window.dispatchEvent(new Event("taskdesk:rewind")));
       else if (sk === "K" && task) act(() => void toggleContext(task));
+      else if (sk === "X" && task) act(() => void setPriority(task, !isPriority(task)));
       else if (sk === "C" && task) act(() => void compactTask(task));
       else if (sk === "F" && task?.workflow?.jobs.length && isMine(task)) act(() => runNextNow(task));
       else if (sk === "Z" && task?.workflow?.jobs.length && isMine(task)) act(() => toggleAllJobs(task));
@@ -4401,7 +4439,7 @@ export function App() {
                 <button
                   type="button"
                   key={t.id}
-                  className={`srow ${t.bot ? "bot" : ""} ${t.id === selected && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab ? "moved" : ""}`}
+                  className={`srow ${t.bot ? "bot" : ""} ${isPriority(t, now) ? "prio" : ""} ${t.id === selected && !creating && !botsBoard && !listPage ? "sel" : ""} ${v !== tab ? "moved" : ""}`}
                   onClick={() => {
                     setCreating(false);
                     setBotsBoard(false);
@@ -4420,7 +4458,13 @@ export function App() {
                   <span className="srow-text">
                     <span className="srow-title">
                       {t.bot && <span className="srow-face" aria-hidden="true">{face || "🤖"}</span>}
+                      {isPriority(t, now) && (
+                        <span className="srow-prio" title={`Priority${priorityLeft(t, now) ? `, ${priorityLeft(t, now)} left` : ""} · ⇧X to change`} aria-label="Priority">
+                          ⚡
+                        </span>
+                      )}
                       {title}
+                      {isPriority(t, now) && priorityLeft(t, now) && <span className="srow-prio-left">{priorityLeft(t, now)}</span>}
                     </span>
                     {/* A working task's second line is what it does right now (the Now line). */}
                     {nowLine(t) ? null : <span className="srow-meta">
@@ -4837,6 +4881,20 @@ export function App() {
       {reconnect && <ReconnectBanner key={reconnect.since} state={reconnect} onRetry={() => retryNowRef.current()} />}
       <StarPrompt />
       <KeyHint below={!!toast} />
+      <Peek
+        tasks={filterTasks(tasks, who)}
+        selected={selected}
+        now={now}
+        flash={flash}
+        onOpen={(id) => {
+          setCreating(false);
+          setBotsBoard(false);
+          leaveListPage();
+          setTab("input");
+          setSelected(id);
+          setPhoneChat(true);
+        }}
+      />
       {toast && (
         <div className="toast" role="status">
           {toast.text}

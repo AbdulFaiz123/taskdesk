@@ -297,6 +297,7 @@ object Demo {
             "remind" -> t["remindAt"] = (b["until"] as? Number)?.toLong() ?: (now + 86_400_000)
             "unremind" -> t["remindAt"] = null
             "rename" -> t["title"] = b["title"]
+            "priority" -> t["priority"] = if (b["on"] == true) mutableMapOf("at" to now, "until" to (b["minutes"] as? Number)?.let { now + it.toLong() * 60_000 }) else null
             "model" -> { t["provider"] = b["provider"]; t["model"] = b["model"] }
             "stop" -> { t.putAll(mapOf("busy" to false, "status" to "input", "pending" to "stopped", "now" to null)); s.workUntil.remove(id) }
             "resume" -> work()

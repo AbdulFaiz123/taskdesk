@@ -11,6 +11,7 @@ struct TaskPatch {
     var title: String?
     var endWorkflow = false
     var deleted = false
+    var setPriority = false, priority: TaskItem.Priority? = nil
 
     static let archive = TaskPatch(status: "archived", setPending: true, pending: nil, setRemind: true, remindAt: nil)
     static let unarchive = TaskPatch(status: "input", setPending: true, pending: "reply", setRemind: true, remindAt: nil)
@@ -41,6 +42,13 @@ struct TaskPatch {
         case "remind":
             guard let until = body["until"] as? Double else { return nil }
             return .remind(until, archived: task?.status == "archived")
+        case "priority":
+            // `{on: true, minutes?}` or `{on: false}` (server routes/tasks.ts): pinned on top at once.
+            guard let on = body["on"] as? Bool else { return nil }
+            guard on else { return TaskPatch(setPriority: true, priority: nil) }
+            let now = Date().timeIntervalSince1970 * 1000
+            let until = (body["minutes"] as? Int).map { now + Double($0) * 60_000 }
+            return TaskPatch(setPriority: true, priority: TaskItem.Priority(at: now, until: until))
         case "rename":
             guard let t = body["title"] as? String else { return nil }
             return TaskPatch(title: String(t.prefix(90)))
@@ -55,6 +63,7 @@ struct TaskPatch {
         if let busy { t.busy = busy }
         if let title { t.title = title }
         if endWorkflow { t.workflow = nil }
+        if setPriority { t.priority = priority }
     }
 
     /// The Mac shows the change. busy is not compared: the Mac sets it when the turn starts.
@@ -66,6 +75,8 @@ struct TaskPatch {
         if setRemind, abs((t.remindAt ?? 0) - (remindAt ?? 0)) > 1 { return false }
         if let title, t.title != title { return false }
         if endWorkflow, t.isWorkflow { return false }
+        // On: the server has a priority (its own times win); off: it has none.
+        if setPriority, (priority == nil) != (t.priority == nil) { return false }
         return true
     }
 
@@ -79,6 +90,7 @@ struct TaskPatch {
         if let t = p.title { o.title = t }
         if p.endWorkflow { o.endWorkflow = true }
         if p.deleted { o.deleted = true }
+        if p.setPriority { o.setPriority = true; o.priority = p.priority }
         return o
     }
 }

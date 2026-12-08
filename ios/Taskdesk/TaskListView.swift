@@ -51,6 +51,18 @@ struct TaskListView: View {
     /// The column the split view shows while it is collapsed to one page (the closed iPhone Duo, an iPhone, a narrow
     /// iPad window): the list, or the open task's chat pushed over it.
     @State private var compactColumn: NavigationSplitViewColumn = .sidebar
+    /// The priority heads-up: the task whose new card shows in the banner at the top (PriorityHeadsUp), nil: none.
+    @State private var headsUp: String?
+    /// The priority cards already seen (nil until the first list from the server: what waited then gets no banner;
+    /// a push brought it already).
+    @State private var seenCards: Set<CardKey>?
+
+    /// One card of a priority task in Needs you: a new card changes its time in the list, its kind or its question.
+    /// Only my own tasks (not a teammate's that shows under Everyone).
+    struct CardKey: Hashable { let id: String; let at: Double; let pending: String?; let preview: String? }
+    private var priorityCards: [CardKey] {
+        store.needsInput.filter { $0.isPriority && !store.isTeammates($0) }.map { CardKey(id: $0.id, at: $0.listTime, pending: $0.pending, preview: $0.preview) }
+    }
 
     struct Beside: Equatable {
         var url: String?
@@ -101,6 +113,28 @@ struct TaskListView: View {
                 .tag(MainTab.settings)
         }
         .onChange(of: tab) { _, _ in UISelectionFeedbackGenerator().selectionChanged() }
+        // A priority task that needs me while I look elsewhere: a banner at the top, on every tab.
+        .overlay(alignment: .top) {
+            if let id = headsUp, let t = store.task(id) {
+                PriorityHeadsUp(task: t, open: {
+                    headsUp = nil
+                    showNew = false; showSettings = false
+                    section = chipOf(t.view)
+                    open(id)
+                }, later: { headsUp = nil })
+                .padding(.horizontal, 12).padding(.top, 4)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy, value: headsUp)
+        .onChange(of: priorityCards, initial: true) { _, keys in noticeCards(keys) }
+        .onChange(of: selected) { _, id in if id != nil, id == headsUp { headsUp = nil } }
+        // A priority push while the app is open: load the list now (the banner comes from it), not at the next poll.
+        .onChange(of: push.priorityCard) { _, id in
+            guard id != nil else { return }
+            push.priorityCard = nil
+            Task { await store.refresh() }
+        }
         // The tracker went away (an older server after a switch): back to Tasks instead of an empty tab.
         .onChange(of: store.issueList == nil) { _, gone in if gone && tab == .issues { tab = .todos } else if !gone && tab == .todos { tab = .issues } }
         .background { keyboardShortcuts }
@@ -186,6 +220,18 @@ struct TaskListView: View {
             Button("Refresh") { Task { await store.refresh() } }.keyboardShortcut("r")
         }
         .opacity(0).allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    /// New priority cards: the newest one not on screen gets the heads-up; one already shown goes once it is answered.
+    private func noticeCards(_ keys: [CardKey]) {
+        guard store.fetched else { return }
+        if let h = headsUp, !keys.contains(where: { $0.id == h }) { headsUp = nil }
+        guard let seen = seenCards else { seenCards = Set(keys); return }
+        seenCards = seen.union(keys)
+        // Not for the task I look at right now.
+        guard let card = keys.first(where: { !seen.contains($0) && !(tab == .tasks && selected == $0.id) }) else { return }
+        headsUp = card.id
+        UINotificationFeedbackGenerator().notificationOccurred(.warning)
     }
 
     private func open(_ id: String) {
@@ -807,8 +853,13 @@ struct TaskRow: View {
             StatusMark(kind: kind)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    if task.isPriority {
+                        Image(systemName: "bolt.fill").font(.footnote.weight(.bold)).foregroundStyle(Palette.priority)
+                            .padding(.trailing, -4).accessibilityHidden(true)
+                    }
                     Text(shown.title).font(.body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(2)
                     Spacer(minLength: 4)
+                    if task.priority?.until != nil { PriorityLeft(task: task) }
                     Text(timeText).font(.footnote.monospacedDigit()).foregroundStyle(Palette.inkFaint).lineLimit(1).fixedSize()
                 }
                 HStack(spacing: 6) {
@@ -818,7 +869,7 @@ struct TaskRow: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(shown.title), \(kind.label), \(line)")
+        .accessibilityLabel("\(task.isPriority ? "Priority, " : "")\(shown.title), \(kind.label), \(line)")
     }
 
     /// What the mark says: the one status that matters most for this row.
@@ -857,6 +908,72 @@ struct TaskRow: View {
         if s < 86400 { return "\(Int(s / 3600))h" }
         if s < 7 * 86400 { return "\(Int(s / 86400))d" }
         return at.formatted(.dateTime.day().month(.abbreviated))
+    }
+}
+
+/// The in-app heads-up for a priority task's new card (amber edge, ⚡, title and its question) with Open and Later;
+/// Later only puts the banner away, the task stays in Needs you.
+struct PriorityHeadsUp: View {
+    let task: TaskItem
+    let open: () -> Void
+    let later: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "bolt.fill").font(.subheadline.weight(.bold)).foregroundStyle(Palette.priority)
+                    .frame(width: 26, height: 26).background(Palette.prioritySoft, in: Circle())
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(IssueKey.split(task.title).title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                    Text(line).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button(action: later) {
+                    Text("Later").font(.subheadline.weight(.medium)).foregroundStyle(Palette.inkMuted)
+                        .padding(.horizontal, 14).frame(height: 32)
+                        .background(Palette.surfaceStrong, in: Capsule())
+                }
+                Button(action: open) {
+                    Text("Open").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.onInk)
+                        .padding(.horizontal, 16).frame(height: 32)
+                        .background(Palette.ink, in: Capsule())
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.leading, 16).padding(.trailing, 12).padding(.vertical, 12)
+        .background(Palette.surface)
+        .overlay(alignment: .leading) { Palette.priority.frame(width: 4) }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.priority.opacity(0.35), lineWidth: 1))
+        .shadow(color: .black.opacity(0.14), radius: 12, y: 4)
+        .frame(maxWidth: 560)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Priority: \(task.title). \(line)")
+    }
+
+    /// The card's question or summary, else what the list says it waits for.
+    private var line: String {
+        if let p = task.preview, !p.isEmpty { return p }
+        return task.pendingLabel ?? "Needs you"
+    }
+}
+
+/// How long a priority with an end still lasts ("42 min"), in amber; it counts down by the minute and is gone at the end.
+struct PriorityLeft: View {
+    let task: TaskItem
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            if let left = task.priorityLeft(now: ctx.date.timeIntervalSince1970 * 1000) {
+                Text(left).font(.footnote.weight(.semibold).monospacedDigit()).foregroundStyle(Palette.priority)
+                    .lineLimit(1).fixedSize()
+                    .accessibilityLabel("Priority for \(left)")
+            }
+        }
     }
 }
 

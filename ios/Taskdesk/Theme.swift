@@ -18,6 +18,9 @@ enum Palette {
     static let dangerSoft = Color(hex: 0xFDECEA, dark: 0x2D1A17)
     static let info = Color(hex: 0x4A5F7A, dark: 0x9DB0C8)
     static let infoSoft = Color(hex: 0xEDF0F4, dark: 0x1F2630)
+    /// Priority tasks only (the ⚡ in the list, the heads-up banner): amber, readable as small text in both modes.
+    static let priority = Color(hex: 0xB45309, dark: 0xFBBF24)
+    static let prioritySoft = Color(hex: 0xFEF3C7, dark: 0x2E2412)
     /// Swipe actions: iOS always draws their label white, so these stay dark in both modes (ink is near white in dark).
     static let swipe = Color(hex: 0x1C1917, dark: 0x5A534D)
     static let swipeQuiet = Color(hex: 0x645D57, dark: 0x3F3A35)
