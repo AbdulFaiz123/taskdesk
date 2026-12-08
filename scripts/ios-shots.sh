@@ -269,19 +269,45 @@ TOKEN="$(cat "$DATA/mobile-token")"
 # SHOTS_DEVICE=<udid>: another simulator (e.g. the iPhone Duo, which needs the iOS 27.1 runtime).
 DEV="${SHOTS_DEVICE:-}"
 [ -n "$DEV" ] || DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
-xcrun simctl boot "$DEV" || true
-xcrun simctl bootstatus "$DEV" -b
-xcrun simctl ui "$DEV" appearance light || true
 APP="$ROOT/ios/build/Build/Products/Debug-iphonesimulator/Taskdesk.app"
-xcrun simctl install "$DEV" "$APP"
+# The full run takes its shots in 3 lanes at once, each on a simulator of its own (SHOTS_LANES=1: one after the
+# other on $DEV, as the SHOTS_ONLY runs do). The two extra simulators are made from $DEV's model and runtime and
+# boot in the background while the first lane already works.
+LANES="${SHOTS_LANES:-3}"; [ -z "${SHOTS_ONLY:-}" ] || LANES=1
+ready_dev() { # udid: boot, fixed status bar (same pixels every shot), light, the app installed
+  xcrun simctl boot "$1" 2>/dev/null || true
+  xcrun simctl bootstatus "$1" -b > /dev/null
+  xcrun simctl status_bar "$1" override --time 9:41 --batteryState charged --batteryLevel 100 2>/dev/null || true
+  xcrun simctl ui "$1" appearance light || true
+  xcrun simctl install "$1" "$APP"
+}
+EXTRA=()
+if [ "$LANES" -gt 1 ] && [ -n "${SHOTS_EXTRA:-}" ]; then
+  # Simulators made (and booting) already, e.g. by the iOS workflow while the app built: SHOTS_EXTRA="<udid> <udid>".
+  for d in $SHOTS_EXTRA; do EXTRA+=("$d"); ready_dev "$d" > "$OUT/boot-$(( ${#EXTRA[@]} + 1 )).log" 2>&1 & done
+  LANES=$(( ${#EXTRA[@]} + 1 ))
+elif [ "$LANES" -gt 1 ]; then
+  read -r DTYPE DRUNTIME < <(xcrun simctl list devices -j | python3 -c 'import json,sys
+for rt, v in json.load(sys.stdin)["devices"].items():
+  for x in v:
+    if x["udid"] == sys.argv[1]: print(x["deviceTypeIdentifier"], rt)' "$DEV")
+  for i in $(seq 2 "$LANES"); do
+    EXTRA+=("$(xcrun simctl create "Taskdesk shots $i" "$DTYPE" "$DRUNTIME")")
+    ready_dev "${EXTRA[${#EXTRA[@]}-1]}" > "$OUT/boot-$i.log" 2>&1 &
+  done
+fi
+ready_dev "$DEV"
 PAIR="taskdesk://pair?host=$IP&port=$PORT&token=$TOKEN"
 shot() { # name, wait seconds, launch args…
   local name="$1" wait="$2"; shift 2
   xcrun simctl terminate "$DEV" dev.taskdesk.mobile 2>/dev/null || true
-  xcrun simctl launch "$DEV" dev.taskdesk.mobile -demoPair "$PAIR" "$@"
+  xcrun simctl launch "$DEV" dev.taskdesk.mobile -demoPair "$PAIR" "$@" > /dev/null
   sleep "$wait"
-  xcrun simctl io "$DEV" screenshot ${SHOTS_DISPLAY:+--display="$SHOTS_DISPLAY" --mask=black} "$OUT/$name.png"
+  xcrun simctl io "$DEV" screenshot ${SHOTS_DISPLAY:+--display="$SHOTS_DISPLAY" --mask=black} "$OUT/$name.png" > /dev/null 2>&1
+  echo "$name"
 }
+# The first launch on a freshly booted simulator is slow: one launch without a shot before a lane starts.
+warm_up() { xcrun simctl launch "$DEV" dev.taskdesk.mobile -demoPair "$PAIR" > /dev/null; sleep 6; xcrun simctl terminate "$DEV" dev.taskdesk.mobile 2>/dev/null || true; }
 # SHOTS_ONLY=serve: set up the demo server and the app, write $OUT/shot.sh (shot <name> <wait> <args…>) and keep the
 # server running, so shots can be taken by hand between pose changes (the Duo's Closed/Open in the simulator's
 # Device Hub). SHOTS_DISPLAY picks the screen (the Duo: primary = outer, primary-1 = inner).
@@ -306,7 +332,7 @@ const r = await fetch('http://$IP:$PORT/api/browser/ticket', { method: 'POST', h
 const { path } = await r.json();
 const ws = new WebSocket('ws://$IP:$PORT' + path, { headers: h });
 let n = 0;
-ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'frame') n++; else console.log('node client:', m.t, m.url ?? '', m.text ?? '', (m.tabs ?? []).map((t) => t.url).join(' ')); });
+ws.on('message', (d) => { const m = JSON.parse(d); if (m.t === 'frame' && ++n >= 2) { console.log('node client frames', n); process.exit(0); } else if (m.t === 'frame') {} else console.log('node client:', m.t, m.url ?? '', m.text ?? '', (m.tabs ?? []).map((t) => t.url).join(' ')); });
 setTimeout(() => { console.log('node client frames', n); process.exit(0); }, 8000);
 " || true
 voice_shots() { # the voice reply (tap the mic to start, tap ■ to stop): idle mic, recording
@@ -355,7 +381,7 @@ cards_shots() { # the cards (docs/cards.md): dock, Up next, the list's chips and
   shot 41-list-todos 8 -demoSection todos
   shot 48-list-workflows 8 -demoSection workflows  # a workflow whose agent works shows under Working (40), not here
   shot 42-card-in-chat 10 -demoOpen demo-tls
-  shot 43-card-line 10 -demoOpen demo-long -demoScrollTop 1
+  shot 43-card-line 14 -demoOpen demo-long -demoScrollTop 1
   shot 47-reply-four-lines 10 -demoOpen demo-tls -demoDraft "Renew staging too, but first check that the monitoring knows the new fingerprint. Then tell me which hosts still use the old chain, and whether the cron job for the renewals can run on the same box as the backups."
 }
 approval_shots() { # the approval popup (ApprovalPrompt.swift), one per kind, demo data from -demoApproval
@@ -382,7 +408,7 @@ dark_shots() { # the main screens in dark mode (contrast: nothing light on light
   xcrun simctl ui "$DEV" appearance dark
   shot 60-dark-task-list 8
   shot 61-dark-ask-card 10 -demoOpen demo-ask
-  shot 62-dark-done-card 10 -demoOpen demo-done -demoPick 0,2
+  [ "$LANES" -gt 1 ] || shot 62-dark-done-card 10 -demoOpen demo-done -demoPick 0,2  # lanes: in lane 1, after the answer
   shot 63-dark-answered 10 -demoOpen demo-answered
   shot 65-dark-settings 8 -demoSettings 1
   shot 66-dark-new-task 8 -demoNew 1
@@ -433,17 +459,31 @@ if [ "${SHOTS_ONLY:-}" = remind ]; then
   kill %1 2>/dev/null || true
   exit 0
 fi
+# Lane 2 and 3 (their own simulators; with SHOTS_LANES=1 they run after lane 1 on $DEV). They only read their demo
+# tasks, so they do not race lane 1, which sends answers (demo-multi, demo-done, demo-text) and checks them.
+lane2() { cards_shots; approval_shots; bot_shots; }
+lane3() {
+  shot 2-live-view 16 -demoBrowser https://example.com/
+  voice_shots; voice_shots2
+  shot 4b-settings 8 -demoSettings 1
+  shot 4c-settings-behavior 8 -demoSettings 1 -demoBehavior 1 -linksInApp 1
+  shot 4e-settings-notifications 8 -demoSettings 1 -demoNotifications 1
+  dark_shots
+}
+PIDS=()
+if [ "$LANES" -gt 1 ]; then
+  for i in $(seq 2 "$LANES"); do
+    ( wait_boot() { while ! xcrun simctl list devices | grep -q "${EXTRA[$((i - 2))]}) (Booted)"; do sleep 1; done; }
+      wait_boot; until xcrun simctl get_app_container "${EXTRA[$((i - 2))]}" dev.taskdesk.mobile > /dev/null 2>&1; do sleep 1; done
+      DEV="${EXTRA[$((i - 2))]}"; warm_up; "lane$i" ) > "$OUT/lane-$i.log" 2>&1 &
+    PIDS+=($!)
+  done
+fi
 shot 1-ask-card 10 -demoOpen demo-ask
 shot 70-approval-card 10 -demoOpen demo-approval
 shot 48-answered-cards 10 -demoOpen demo-answered
 shot 49-reply-archive 10 -demoOpen demo-reply
-shot 2-live-view 16 -demoBrowser https://example.com/
 shot 4-task-list 8
-voice_shots
-voice_shots2
-shot 4b-settings 8 -demoSettings 1
-shot 4c-settings-behavior 8 -demoSettings 1 -demoBehavior 1 -linksInApp 1
-shot 4e-settings-notifications 8 -demoSettings 1 -demoNotifications 1
 shot 4d-in-app-link 14 -demoOpen demo-done -demoInAppLink https://example.com/
 # Several at once (a `multi` card, and the done card's steps): boxes ticked (the first and the third), then the app
 # sends them together itself and the server must have got one combined reply and the indices of both next steps.
@@ -465,6 +505,9 @@ if (JSON.stringify(d?.chosenMany) !== "[0,2]") { console.error("multi done: chos
 if (!ev.some((e) => e.kind === "user" && /Tidy the test data[\s\S]*Run the checks again/.test(e.text ?? ""))) { console.error("multi done: no numbered message"); process.exit(1); }
 console.log("multi done: chosenMany [0,2], one numbered message");'
 shot 9-multi-done-after 8 -demoOpen demo-done
+if [ "$LANES" -gt 1 ]; then # dark_shots' done card, here: it shows the card after lane 1 answered it (the old order)
+  xcrun simctl ui "$DEV" appearance dark; shot 62-dark-done-card 10 -demoOpen demo-done -demoPick 0,2; xcrun simctl ui "$DEV" appearance light
+fi
 # An open question: the reply box is its field (its placeholder), then typed and sent as the reply to that card.
 shot 10-text-ask 10 -demoOpen demo-text
 shot 11-text-ask-typed 10 -demoOpen demo-text -demoDraft "Acme Support"
@@ -473,16 +516,22 @@ shot 14-remind-ask 10 -demoOpen demo-remind-ask
 shot 16-done-behind 10 -demoOpen demo-done-behind
 shot 18-done-behind-todo 10 -demoOpen demo-done-todo
 shot 26-side-chat 8 -demoOpen demo-side
-cards_shots
-approval_shots
-dark_shots
-bot_shots
 shot 12-text-ask-sent 12 -demoOpen demo-text -demoDraft "Acme Support" -demoSend 1
 ev demo-text | node -e '
 const ev = JSON.parse(require("fs").readFileSync(0, "utf8"));
 if (!ev.some((e) => e.kind === "user" && e.text === "Acme Support")) { console.error("text ask: no reply", JSON.stringify(ev.filter((e) => e.kind === "user"))); process.exit(1); }
 if (!ev.find((e) => e.id === "t3")?.answered) { console.error("text ask: card not answered"); process.exit(1); }
 console.log("text ask: reply sent, card answered");'
-# Last: these switch the app to its in-app demo.
-issue_shots
+# Lane 1's last shots (as before the lanes, on the first simulator, while the other lanes still work): these switch
+# the app to its in-app demo, and the issue page did not open on a fresh simulator of lane 3. Single lane: after all.
+[ "$LANES" -gt 1 ] && issue_shots
+LANE_FAIL=0
+for i in ${PIDS[@]+"${!PIDS[@]}"}; do
+  wait "${PIDS[$i]}" || { echo "lane $((i + 2)) failed"; LANE_FAIL=1; }
+  sed "s/^/[lane $((i + 2))] /" "$OUT/lane-$((i + 2)).log"
+done
+[ "$LANES" -gt 1 ] || { lane2; lane3; issue_shots; }
+for d in ${EXTRA[@]+"${EXTRA[@]}"}; do xcrun simctl shutdown "$d" 2>/dev/null || true; xcrun simctl delete "$d" 2>/dev/null || true; done
+rm -f "$OUT"/lane-*.log "$OUT"/boot-*.log
 cat "$OUT/server.log"
+[ "$LANE_FAIL" = 0 ]
