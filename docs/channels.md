@@ -8,6 +8,7 @@ Your Taskdesk agent can be your assistant in a chat app. There is one assistant 
 | Telegram | A bot of your own (BotFather), long polling, no public address needed | below |
 | Slack | A Slack app of your own in your workspace, Socket Mode, no public address needed | below |
 | Discord | A Discord bot of your own, the Gateway WebSocket, no public address needed | below |
+| Email | A mailbox of its own with an app password, IMAP and SMTP, no public address needed | below |
 
 ## Telegram
 
@@ -126,9 +127,43 @@ Messages go through Discord's servers to your bot and from there to Taskdesk. Th
 
 - `TASKDESK_DISCORD=off` turns Discord off for the whole server.
 
+## Email
+
+### What you need
+
+- A mailbox for the agent: best a new address at Gmail, iCloud, Fastmail, Yahoo, GMX or web.de (Taskdesk knows their servers). Another provider works too with its IMAP and SMTP server. Do not use your main mailbox: the agent reads every mail that comes in.
+- An app password of that mailbox (Gmail: Google account › Security › App passwords, needs 2-step verification; iCloud: account.apple.com › Sign-In and Security › App-Specific Passwords). Outlook and Hotmail no longer allow app passwords for mail programs, so they do not work.
+
+### Set it up
+
+1. In Taskdesk: Settings › Email (⌘K › "Add Email"). Type the mailbox address and paste the app password. For another provider also type its IMAP and SMTP server (`host` or `host:port`; servers on the server's own network are refused, and without TLS from the start the server must offer STARTTLS). Click **Connect**: Taskdesk signs in to both servers first and says what is wrong if one refuses.
+2. Click **Link my address**. From your own address, write a mail to the agent's mailbox with the code `TD-…` as the subject or the text (the page's link opens it). The page turns to **Linked** by itself. The code works for 30 minutes, once.
+
+Now write to the agent's mailbox, or answer its mails.
+
+### What works
+
+- Your mail goes to the agent; quotes of earlier mails and signatures are cut off. The agent answers in the same thread (`In-Reply-To`, `References`), as plain text.
+- Questions come as a numbered list: answer with the number, or in your own words. Done reports list the next steps the same way.
+- Attachments reach the agent as files (voice messages are written down), and the agent can send pictures and files back as attachments.
+- Commands: a mail that only says `new` starts a fresh chat, `stop` stops the agent, `help` lists them.
+- Taskdesk watches the mailbox with IMAP IDLE, so a mail reaches the agent within seconds (a server without IDLE: within 30 s).
+
+### Who may write
+
+Only addresses you linked with a code (or added under **Who may write to your agent**) reach your agent, and only when the mail provider confirms the sender: an `Authentication-Results` header that the agent's own provider added (its domain, for example `mx.google.com` for Gmail; for another provider the domain of its IMAP server) must say DMARC passed, or DKIM or SPF passed, for the sender's domain. Headers from anyone else and text in their comments do not count, and a mail with more than one sender is ignored. A forged sender is ignored. Auto-replies, mailing lists and bounces are ignored too, and the agent's own mails carry `Auto-Submitted: auto-replied`, so an out-of-office answer does not start a loop. Linking, the allowlist and Disconnect are the person's own: an agent cannot change them (`403`).
+
+### Privacy
+
+Mails go through your mail provider's servers to the agent's mailbox and from there to Taskdesk; Taskdesk leaves them in the mailbox. The app password stays in Taskdesk's data folder (`<data>/channels/email/<person>/secret.json`, readable only by the service). **Disconnect** forgets it and the allowlist; revoke the app password at your provider to end it there too.
+
+### For admins
+
+- `TASKDESK_EMAIL=off` turns Email off for the whole server.
+
 ## How it works (for developers)
 
 - `server/channels.ts` is the core: the one chat per person (`<data>/assistant/<person>.json`: its task, the messenger it answers on, the last message number), cards as numbered text (`cardAsk`, `cardDone`, `outgoingMd`), typed or tapped numbers as picks (`routeReply`), commands, link codes (`linkCode`, `claimCode`), the dispatcher that sends the chat's new events to the messenger (`startChannels`).
-- Each messenger is an adapter (`Channel`: `send`, `typing`, `react`, `format`, `maxLen`, `buttons`) that calls `inbound()` for every message it lets in. WhatsApp is `server/whatsapp.ts`, Telegram `server/telegram.ts` (plain `fetch` to the Bot API, no library), Slack `server/slack.ts` (the Web API with plain `fetch`, Socket Mode over Node's own WebSocket, the app made from `SLACK_MANIFEST`), Discord `server/discord.ts` (the REST API with plain `fetch`, the Gateway over Node's own WebSocket with resume, slash commands registered for direct messages).
+- Each messenger is an adapter (`Channel`: `send`, `typing`, `react`, `format`, `maxLen`, `buttons`) that calls `inbound()` for every message it lets in. WhatsApp is `server/whatsapp.ts`, Telegram `server/telegram.ts` (plain `fetch` to the Bot API, no library), Slack `server/slack.ts` (the Web API with plain `fetch`, Socket Mode over Node's own WebSocket, the app made from `SLACK_MANIFEST`), Discord `server/discord.ts` (the REST API with plain `fetch`, the Gateway over Node's own WebSocket with resume, slash commands registered for direct messages), Email `server/email.ts` (IMAP with `imapflow`, SMTP with `nodemailer`, mails read with `mailparser`).
 - The API: `GET /api/chat` (which messengers, which are linked), `POST /api/chat/send|react|new` for the agent; `GET /api/channels/<id>` and `POST /api/channels/<id>/setup|link|allow|unlink` for the Settings page (`server/routes/channels.ts`, `web/Messenger.tsx`).
 - Tests: `server/telegram.test.ts` runs the adapter against a fake Bot API (`TASKDESK_TELEGRAM_API`), `server/slack.test.ts` against a fake Slack with a Socket Mode WebSocket (`TASKDESK_SLACK_API`), `server/discord.test.ts` against a fake Discord REST API and Gateway (`TASKDESK_DISCORD_API`, `TASKDESK_DISCORD_GATEWAY`), `server/channels.test.ts` the core with a fake messenger.

@@ -30,6 +30,7 @@ export type SettingsId =
   | "telegram"
   | "slack"
   | "discord"
+  | "email"
   | "browser"
   | "reports"
   | "care"

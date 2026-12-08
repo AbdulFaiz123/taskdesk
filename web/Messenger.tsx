@@ -9,8 +9,8 @@ import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 type Spec = {
   label: string;
   intro: string;
-  /** The key fields of step 1 (the bot token; Slack has two). */
-  keys: { name: string; label: string; placeholder: string }[];
+  /** The key fields of step 1 (the bot token; Slack has two; Email: address, app password and optional servers). */
+  keys: { name: string; label: string; placeholder: string; text?: boolean; optional?: boolean; tip?: string }[];
   /** How to get the keys, one step per line (`manifest`: the server's link that creates the app, Slack). */
   keySteps: (st: ChannelStatus) => React.ReactNode[];
   /** What the link step asks: "tap Start" (a link that sends the code) or "send it the code" (Slack). */
@@ -27,6 +27,14 @@ type Spec = {
   botTitle: string;
   /** A step before sending the code (Discord: add the bot to one of your servers first). */
   linkFirst?: (st: ChannelStatus) => React.ReactNode;
+  /** What the person can send (default: voice notes, photos, files, buttons). */
+  points?: string;
+  /** The link step's first line, when it is not "open the bot and send the code" (Email: a mail with the code). */
+  linkStep?: (st: ChannelStatus) => React.ReactNode;
+  /** The key's word in the Privacy text (default token/tokens). */
+  secretWord?: string;
+  /** Email: "address" and "mail" instead of "account" and "chat". */
+  email?: boolean;
 };
 
 export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
@@ -127,6 +135,58 @@ export const MESSENGERS: Partial<Record<ChannelId, Spec>> = {
     connectTitle: "Connect a Discord bot",
     botTitle: "Bot",
   },
+  email: {
+    label: "Email",
+    intro: "Talk to your Taskdesk agent by email. You give it a mailbox of its own (a new address at Gmail, iCloud, Fastmail, GMX, … works best), connect it here with an app password, and link your own address. The agent answers your mails in the same thread, with the same access as your tasks.",
+    keys: [
+      { name: "address", label: "Mailbox address", placeholder: "agent@example.com", text: true },
+      { name: "password", label: "App password", placeholder: "abcd efgh ijkl mnop", tip: "It stays on this server, readable only by Taskdesk" },
+      { name: "imapHost", label: "IMAP server", placeholder: "Optional: imap.example.com", text: true, optional: true, tip: "Only for other providers (Gmail, iCloud, Fastmail, Yahoo, GMX and web.de need none); host or host:port" },
+      { name: "smtpHost", label: "SMTP server", placeholder: "Optional: smtp.example.com", text: true, optional: true, tip: "Only for other providers; host or host:port (465 by default)" },
+    ],
+    linkTaps: false,
+    commands: (
+      <>
+        a mail that only says <b>new</b> starts a fresh chat, <b>stop</b> stops the agent, <b>help</b> lists them
+      </>
+    ),
+    keySteps: () => [
+      "Make a new mailbox for your agent, or use one you have (not your main one: the agent reads every mail that comes in).",
+      <>
+        Make an app password for it in the provider's security settings (Gmail:{" "}
+        <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer">
+          App passwords
+        </a>
+        , iCloud:{" "}
+        <a href="https://account.apple.com/account/manage" target="_blank" rel="noreferrer">
+          Sign-In and Security
+        </a>
+        ).
+      </>,
+      "Type the address and paste the app password here. Outlook and Hotmail do not allow app passwords any more.",
+    ],
+    botWord: (b) => b,
+    idWord: "Email address",
+    idPlaceholder: "you@example.com",
+    connectTitle: "Connect a mailbox",
+    botTitle: "Mailbox",
+    points: "Photos and files come and go as attachments, voice notes too. Questions come as a numbered list: answer with the number.",
+    linkStep: (st) => (
+      <>
+        From your own address, write a mail to{" "}
+        {st.link ? (
+          <a href={st.link} data-testid="ch-open">
+            {st.bot}
+          </a>
+        ) : (
+          st.bot
+        )}{" "}
+        with this code (as the subject or the text):
+      </>
+    ),
+    secretWord: "app password",
+    email: true,
+  },
 };
 
 /** The words for a messenger's state. */
@@ -143,7 +203,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [keys, setKeys] = useState<Record<string, string>>({});
-  const filled = spec.keys.every((k) => keys[k.name]?.trim());
+  const filled = spec.keys.every((k) => k.optional || keys[k.name]?.trim());
   const [add, setAdd] = useState("");
   const live = useRef(true);
 
@@ -202,7 +262,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
     if (await run(api.channelSetup(id, Object.fromEntries(spec.keys.map((k) => [k.name, (keys[k.name] ?? "").trim()]))), `${spec.label} connected.`)) setKeys({});
   };
   const unlink = () => {
-    if (!window.confirm(`Disconnect ${spec.label}? Taskdesk forgets the bot's token and who may write. Connect it again any time.`)) return;
+    if (!window.confirm(`Disconnect ${spec.label}? Taskdesk forgets the ${spec.botTitle.toLowerCase()}'s ${spec.secretWord ?? "token"} and who may write. Connect it again any time.`)) return;
     void run(api.channelUnlink(id), `${spec.label} disconnected.`);
   };
   const saveAllow = (list: string[]) => run(api.channelAllow(id, list), "Saved who may write to your agent.");
@@ -216,6 +276,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
     );
   }
   const state = channelStateText(st);
+  const acct = spec.email ? "address" : "account";
   const minutes = st.until ? Math.max(1, Math.round((st.until - Date.now()) / 60000)) : 0;
   return (
     <>
@@ -227,8 +288,8 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
       <SetGroup>
         <p className="wa-intro">{spec.intro}</p>
         <ul className="wa-points">
-          <li>Only the accounts you link or allow below reach your agent. Every other chat is ignored.</li>
-          <li>Voice notes work (Taskdesk writes them down), and so do photos and files. Questions come with buttons.</li>
+          <li>Only the {spec.email ? "addresses" : "accounts"} you link or allow below reach your agent. Every other {spec.email ? "mail" : "chat"} is ignored.</li>
+          <li>{spec.points ?? "Voice notes work (Taskdesk writes them down), and so do photos and files. Questions come with buttons."}</li>
           <li>
             Commands: {spec.commands}.
           </li>
@@ -245,10 +306,10 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
             </ol>
           </div>
           {spec.keys.map((k, i) => (
-            <SetRow key={k.name} label={k.label} tip="It stays on this server, readable only by Taskdesk">
+            <SetRow key={k.name} label={k.label} tip={k.tip ?? "It stays on this server, readable only by Taskdesk"}>
               <input
                 className="set-input mono"
-                type="password"
+                type={k.text ? "text" : "password"}
                 autoComplete="off"
                 value={keys[k.name] ?? ""}
                 onChange={(e) => setKeys((v) => ({ ...v, [k.name]: e.target.value }))}
@@ -268,7 +329,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
         </SetGroup>
       ) : (
         <SetGroup title={spec.botTitle}>
-          <SetRow label={<span className="mono">{spec.botWord(st.bot)}{st.team ? <span className="ch-id"> · {st.team}</span> : null}</span>} tip={`The ${spec.label} bot Taskdesk answers as`}>
+          <SetRow label={<span className="mono">{spec.botWord(st.bot)}{st.team ? <span className="ch-id"> · {st.team}</span> : null}</span>} tip={`The ${spec.botTitle.toLowerCase()} Taskdesk answers as`}>
             <span className={`badge ${st.state === "connected" ? "ok" : st.state === "error" ? "bad" : ""}`}>{st.state === "connected" ? "Connected" : st.state === "error" ? "Problem" : "Connecting…"}</span>
             <button type="button" className="btn sm" onClick={unlink} disabled={busy} data-tip="Forget the bot's token and who may write">
               Disconnect
@@ -279,13 +340,13 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
       )}
 
       {st.bot && (
-        <SetGroup title="Link your account" note={st.code ? undefined : `Links the ${spec.label} account you send the code from. Do it once per account.`}>
+        <SetGroup title={spec.email ? "Link your address" : "Link your account"} note={st.code ? undefined : spec.email ? "Links the address you send the code from. Do it once per address." : `Links the ${spec.label} account you send the code from. Do it once per account.`}>
           {st.code ? (
             <div className="mrow wa-code-box">
               <ol className="wa-steps">
                 {spec.linkFirst?.(st) && <li>{spec.linkFirst(st)}</li>}
                 <li>
-                  {st.link && spec.linkTaps ? (
+                  {spec.linkStep ? spec.linkStep(st) : st.link && spec.linkTaps ? (
                     <>
                       Open{" "}
                       <a href={st.link} target="_blank" rel="noreferrer" data-testid="ch-open">
@@ -306,7 +367,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
                       in {spec.label}
                     </>
                   )}{" "}
-                  {spec.linkTaps ? "or send it this code:" : "and send it this code in a direct message:"}
+                  {spec.linkStep ? null : spec.linkTaps ? "or send it this code:" : "and send it this code in a direct message:"}
                 </li>
                 <li>This page shows “Linked” by itself. The code works for {minutes} min.</li>
               </ol>
@@ -317,7 +378,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
           ) : (
             <SetRow label="">
               <button type="button" className={`btn sm ${st.allow.length ? "" : "primary"}`} onClick={() => void run(api.channelLink(id))} disabled={busy || st.state !== "connected"} data-testid="ch-link">
-                {st.allow.length ? "Link another account" : `Link my ${spec.label}`}
+                {st.allow.length ? `Link another ${acct}` : spec.email ? "Link my address" : `Link my ${spec.label}`}
               </button>
             </SetRow>
           )}
@@ -337,12 +398,12 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
               }
               tip={spec.idWord}
             >
-              <button type="button" className="btn sm ghost" onClick={() => void saveAllow(st.allow.filter((x) => x !== n))} disabled={busy} data-tip="Remove this account">
+              <button type="button" className="btn sm ghost" onClick={() => void saveAllow(st.allow.filter((x) => x !== n))} disabled={busy} data-tip={`Remove this ${acct}`}>
                 Remove
               </button>
             </SetRow>
           ))}
-          <SetRow label="Add an account by ID" tip={`A ${spec.idWord}; linking with a code is easier`}>
+          <SetRow label={spec.email ? "Add an address" : "Add an account by ID"} tip={`A ${spec.idWord}; linking with a code is easier`}>
             <input
               className="set-input mono"
               value={add}
@@ -351,7 +412,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
                 if (e.key === "Enter" && add.trim()) void saveAllow([...st.allow, add.trim()]).then((ok) => ok && setAdd(""));
               }}
               placeholder={spec.idPlaceholder}
-              aria-label="Add an account by ID"
+              aria-label={spec.email ? "Add an address" : "Add an account by ID"}
               spellCheck={false}
             />
             <button type="button" className="btn sm" onClick={() => void saveAllow([...st.allow, add.trim()]).then((ok) => ok && setAdd(""))} disabled={busy || !add.trim()}>
@@ -364,7 +425,7 @@ export function MessengerPage({ id, onChanged, flash }: { id: ChannelId; onChang
 
       <SetGroup title="Privacy">
         <p className="wa-intro wa-privacy">
-            Messages go through {spec.label}'s servers to your {spec.botTitle.toLowerCase()}, and from there to this server; its {spec.keys.length > 1 ? "tokens" : "token"} and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An
+            Messages go through {id === "email" ? "your mail provider's" : `${spec.label}'s`} servers to your {spec.botTitle.toLowerCase()}, and from there to this server; its {spec.secretWord ?? (spec.keys.length > 1 ? "tokens" : "token")} and the chat log stay in Taskdesk's data folder here. Use one chat: the messengers share one assistant chat, which answers where you wrote last. An
             admin turns {spec.label} off for the whole server with <span className="mono">TASKDESK_{id.toUpperCase()}=off</span>.
         </p>
       </SetGroup>
