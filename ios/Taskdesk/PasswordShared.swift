@@ -165,11 +165,20 @@ enum PwShared {
         if let keyBlob { put("key", keyBlob) }
     }
 
+    /// The username of each login ("vault/item" → username), so the AutoFill list can tell accounts of one site apart
+    /// before Face ID. The same usernames iOS already gets for the bar above the keyboard (`publish`); no secret.
+    static func users() -> [String: String] {
+        get("users").flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:]
+    }
+    static func setUsers(_ all: [String: String]) {
+        if let d = try? JSONEncoder().encode(all) { put("users", d) }
+    }
+
     static func page() -> PwPage? { get("page").flatMap { try? JSONDecoder().decode(PwPage.self, from: $0) } }
     static func keyBlob() -> Data? { get("key") }
 
     static func clear() {
-        for a in ["page", "key", "pending", "server"] { if let q = query(a) { SecItemDelete(q as CFDictionary) } }
+        for a in ["page", "key", "pending", "server", "users"] { if let q = query(a) { SecItemDelete(q as CFDictionary) } }
         ASCredentialIdentityStore.shared.removeAllCredentialIdentities { _, _ in }
     }
 
@@ -229,6 +238,7 @@ enum PwShared {
             page.vaults[vi].items.append(PwItem(id: id, kind: body["kind"] as? String ?? "login", title: body["title"] as? String ?? hosts.first ?? "Login", urls: urls, hosts: hosts, folder: nil, last4: nil, exp: nil, updatedAt: Date().timeIntervalSince1970 * 1000, archived: false, versions: 0, fields: fields))
         }
         if let d = try? JSONEncoder().encode(page) { put("page", d) }
+        if !user.isEmpty { var u = users(); u["\(slug)/\(id)"] = user; setUsers(u) }
         let ids: [ASCredentialIdentity] = passkey.map { [ASPasskeyCredentialIdentity(relyingPartyIdentifier: $0.rpId, userName: user, credentialID: $0.credentialIdData, userHandle: $0.userHandleData, recordIdentifier: "\(slug)/\(id)")] }
             ?? hosts.map { ASPasswordCredentialIdentity(serviceIdentifier: ASCredentialServiceIdentifier(identifier: $0, type: .domain), user: user, recordIdentifier: "\(slug)/\(id)") }
         ASCredentialIdentityStore.shared.getState { state in
@@ -242,6 +252,9 @@ enum PwShared {
     /// passkey entry per passkey (`passkey`: its rpId, credential id and user handle, from the opened vault).
     struct Entry { var host: String; var user: String; var record: String; var title: String; var password: Bool; var code: Bool; var passkey: PwPasskey? = nil }
     static func publish(_ entries: [Entry]) {
+        var u = users()
+        for e in entries where !e.user.isEmpty { u[e.record] = e.user }
+        setUsers(u)
         let store = ASCredentialIdentityStore.shared
         store.getState { state in
             guard state.isEnabled else { return }

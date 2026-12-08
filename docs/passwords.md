@@ -94,7 +94,9 @@ keep copies (`resealForPhone`); the other vaults stay readable only on the phone
 
 AutoFill (`ios/TaskdeskAutoFill`): the app saves the vaults as last seen (sealed fields only) and its Secure Enclave
 key's blob (usable only on that phone, only after Face ID) into a Keychain group it shares with the extension
-(`TASKDESK_PW_GROUP`), and after each unlock tells iOS the logins (site, username, `vault/item`) for the QuickType bar.
+(`TASKDESK_PW_GROUP`), and after each unlock tells iOS the logins (site, username, `vault/item`) for the QuickType bar. The same usernames
+go into that group too (`PwShared.users`), so the extension's list shows each login's account before Face ID (several
+accounts of one site look alike otherwise); a login of a vault the app has not opened yet shows without one.
 The extension works without the network: Face ID, the keep box, the vault key, then that one username and password.
 The person turns it on in iOS Settings › General › AutoFill & Passwords › Taskdesk. It answers every way iOS asks:
 a suggestion above the keyboard (the request-based calls of iOS 17+), the list (also the passkey-capable list call,

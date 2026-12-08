@@ -275,8 +275,10 @@ struct PickView: View {
     let insert: (String) -> Void
     let cancel: () -> Void
     @State private var query = ""
+    /// Usernames the app saw when it last opened the vaults (sealed in the page itself, so not readable here).
+    private let users = PwShared.users()
 
-    private struct Row: Identifiable { var vault: PwVault; var item: PwItem; var id: String { "\(vault.slug)/\(item.id)" } }
+    private struct Row: Identifiable { var vault: PwVault; var item: PwItem; var user: String?; var id: String { "\(vault.slug)/\(item.id)" } }
 
     private var rows: [Row] {
         (page?.vaults ?? []).flatMap { v in
@@ -288,7 +290,7 @@ struct PickView: View {
                 case .text: return it.kind == "login"
                 default: return true
                 }
-            }.map { Row(vault: v, item: $0) }
+            }.map { Row(vault: v, item: $0, user: users["\(v.slug)/\($0.id)"].flatMap { $0.isEmpty ? nil : $0 }) }
         }
     }
 
@@ -318,10 +320,14 @@ struct PickView: View {
             } else {
                 let fit = rows.filter { r in sites.contains { PwShared.fits(r.item.hosts, $0) } }
                 if !fit.isEmpty, query.isEmpty {
-                    Section("For this site") { ForEach(fit) { row($0) } }
+                    Section("For this site") { ForEach(fit.sorted(by: inOrder)) { row($0) } }
                 }
-                let all = rows.filter { query.isEmpty || $0.item.title.localizedCaseInsensitiveContains(query) || $0.item.hosts.contains { $0.localizedCaseInsensitiveContains(query) } }
-                Section(query.isEmpty ? "All logins" : "Found") { ForEach(all.sorted { $0.item.title.localizedCaseInsensitiveCompare($1.item.title) == .orderedAscending }) { row($0) } }
+                let all = rows.filter { query.isEmpty || $0.item.title.localizedCaseInsensitiveContains(query) || ($0.user?.localizedCaseInsensitiveContains(query) ?? false) || $0.item.hosts.contains { $0.localizedCaseInsensitiveContains(query) } }
+                Section {
+                    ForEach(all.sorted(by: inOrder)) { row($0) }
+                } header: { Text(query.isEmpty ? "All logins" : "Found") } footer: {
+                    if rows.contains(where: { $0.user == nil }) { Text("Open Taskdesk › Settings › Protected › Passwords once with Face ID to show every username here.") }
+                }
             }
         }
         .searchable(text: $query)
@@ -344,10 +350,24 @@ struct PickView: View {
         Button { pick(r.vault.slug, r.item.id) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(r.item.title).foregroundStyle(.primary)
-                Text("\(r.item.kind == "passkey" ? "Passkey · " : "")\(r.item.hosts.first ?? "") · \(r.vault.name)").font(.caption).foregroundStyle(.secondary)
+                if let user = r.user { Text(user).font(.subheadline).foregroundStyle(.primary).lineLimit(1).truncationMode(.middle) }
+                Text(place(r)).font(.caption).foregroundStyle(.secondary)
             }
         }
         .disabled(model.busy)
+    }
+
+    /// By title, then by username (several accounts of one site).
+    private func inOrder(_ a: Row, _ b: Row) -> Bool {
+        let t = a.item.title.localizedCaseInsensitiveCompare(b.item.title)
+        return t != .orderedSame ? t == .orderedAscending : (a.user ?? "").localizedCaseInsensitiveCompare(b.user ?? "") == .orderedAscending
+    }
+
+    /// Site and vault, without the site again when the title already is it.
+    private func place(_ r: Row) -> String {
+        let host = r.item.hosts.first ?? ""
+        let site = host.isEmpty || host.caseInsensitiveCompare(r.item.title) == .orderedSame ? r.vault.name : "\(host) · \(r.vault.name)"
+        return r.item.kind == "passkey" ? "Passkey · \(site)" : site
     }
 }
 
