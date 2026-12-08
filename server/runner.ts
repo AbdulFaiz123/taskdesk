@@ -2906,13 +2906,15 @@ async function settleTurn(taskId: string, run: Run) {
   // An open card of the agent (from this run or before) still waits under Needs you.
   const nowJobs = getTask(taskId)?.workflow?.jobs.length ?? 0;
   if (nowJobs && (scheduled || !task.workflow?.jobs.length)) {
-    if (scheduled && jobId && isQuietEnd(outcome.lastText)) bumpTally(taskId, jobId, 'quiet');
+    // The person's quietFyi setting: the run decided itself that its report needs no one (a last line "Quiet: …").
+    const fyi = getSettings(task.owner ?? null).quietFyi;
+    if (scheduled && jobId && isQuietEnd(outcome.lastText, fyi)) bumpTally(taskId, jobId, 'quiet');
     if (scheduled && jobId) noteLast(taskId, jobId, outcome.lastText);
     const paused = scheduled && jobId ? countFailure(taskId, jobId, outcome.lastText) : false;
     // A quiet end ("Quiet: nothing new") is for no one: it leaves no line in the chat.
     const quietId = scheduled ? quietLineToHide(getEvents(taskId), outcome.lastText) : null;
     if (quietId) patchEvent(taskId, quietId, { hidden: 'cancelled' });
-    updateTask(taskId, { status: 'input', pending: paused ? 'ask' : workflowEnd(outcome.lastText, openAsks(taskId).length, run.prior) });
+    updateTask(taskId, { status: 'input', pending: paused ? 'ask' : workflowEnd(outcome.lastText, openAsks(taskId).length, run.prior, fyi) });
     return;
   }
   // The agent moved itself to another place and ended its turn: it goes on there at once.
@@ -4321,7 +4323,7 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
   runJobs.set(taskId, job.id);
   // A Bot's wake-ups are always fresh (bots.ts): its memory is its folder, not the chat.
   const fresh = (!!job.fresh || !!t.bot) && engineOf(getProvider(t.provider)) === 'claude' && !t.incognito;
-  let prompt = job.prompt + gateNote + quietNote(ownerName(t));
+  let prompt = job.prompt + gateNote + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi);
   // The nightly retro job is the nightly care run too (docs/care.md): its care steps go along, for the job's owner.
   const care = isRetroJob(job.prompt) && careForJob(job.prompt, t.owner ?? null) ? careNightlyNote({ n: ownerName(t), reports: getSettings(t.owner ?? null).careReports, server: isServer(), repo: reportRepo(), kit: retroKit() }) : '';
   prompt += care;
@@ -4333,7 +4335,7 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
     const input = [gateNote.trim(), t.bot ? budgetLine(t.bot) : ''].filter(Boolean).join('\n\n');
     updateTask(taskId, { freshRun: { jobId: job.id, sessionId: null, lastUuid: null, ...(model ? { model } : {}), startedAt: Date.now(), ...(input ? { input } : {}), ...(connectors ? { connectors } : {}) }, freshSince: t.freshSince ?? Date.now() });
     const kept = t.bot && fs.existsSync(stateFileOf(t, job.id)) ? `This routine also has its own state file from before it joined you: ${statePath(taskId, job.id)}. Read it first and keep it current.\n\n` : '';
-    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, statePath(taskId, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t)) + care;
+    prompt = (t.bot ? botNote({ id: t.id, title: t.title, bot: t.bot }, ownerName(t), connectors, botNames(t), botPeers(t)) + kept : freshRunNote(t.title, statePath(taskId, job.id), ownerName(t), connectors)) + job.prompt + quietNote(ownerName(t), getSettings(t.owner ?? null).quietFyi) + care;
   } else if (runModelOf(job, !!t.route)) runModels.set(taskId, runModelOf(job, !!t.route)!);
   void send(taskId, prompt, 'continue', 'system');
 }

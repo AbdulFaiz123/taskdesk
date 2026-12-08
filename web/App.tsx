@@ -597,6 +597,8 @@ export function App() {
   // "Only my tasks" (⇧O, the person's own setting): no Mine / Everyone switch, always only their tasks.
   const [onlyMine, setOnlyMine] = useState(false);
   const [sameTask, setSameTask] = useState(false);
+  // Scheduled runs (workflows, Bots) decide themselves whether a report needs the person (quietFyi, on by default).
+  const [quietFyi, setQuietFyi] = useState(true);
   const [smartOrder, setSmartOrder] = useState(false);
   // Task names in the app's language (the person's own; off: the language the task is written in).
   const [namesInAppLang, setNamesInAppLang] = useState(false);
@@ -678,6 +680,7 @@ export function App() {
         setOnlyMine(!!s.onlyMine);
         setSidebarSort(s.sidebar ?? DEFAULT_SIDEBAR);
         setSameTask(!!s.sameTask);
+        setQuietFyi(s.quietFyi !== false);
         setSmartOrder(!!s.smartOrder);
         setNamesInAppLang(!!s.namesInAppLanguage);
         setFeatureSet(s.features ?? {});
@@ -1414,6 +1417,19 @@ export function App() {
         flash((e as Error).message);
       });
   }, [sameTask, flash]);
+  const toggleQuietFyi = useCallback(() => {
+    const on = !quietFyi;
+    record(`Scheduled runs decide what needs you ${on ? "on" : "off"}`, () => togglesRef.current.toggleQuietFyi());
+    const say: typeof flash = isMuted() ? () => {} : flash;
+    setQuietFyi(on);
+    api
+      .saveSettings({ quietFyi: on })
+      .then(() => say(on ? "Scheduled runs and Bots keep low-impact reports out of Needs you." : "Every scheduled run with a report shows under Needs you."))
+      .catch((e) => {
+        setQuietFyi(!on);
+        flash((e as Error).message);
+      });
+  }, [quietFyi, flash]);
 
   // Working as its own tab (`workingChip`, each person's own, on every device): off by default, one Active tab.
   const toggleWorkingTab = useCallback(() => {
@@ -1500,7 +1516,7 @@ export function App() {
       });
   }, [showBots, flash]);
 
-  togglesRef.current = { toggleAwake, toggleOnlyMine, toggleAutoNext, toggleKeyHints, toggleBugOffers, toggleSameTask, toggleBringToFront, toggleVoice, toggleShowBots, toggleWorkingTab };
+  togglesRef.current = { toggleAwake, toggleOnlyMine, toggleAutoNext, toggleKeyHints, toggleBugOffers, toggleSameTask, toggleQuietFyi, toggleBringToFront, toggleVoice, toggleShowBots, toggleWorkingTab };
   const startNow = useCallback(
     (t: Task) =>
       api
@@ -3614,6 +3630,13 @@ export function App() {
         run: toggleSameTask,
       },
       {
+        id: "quiet-fyi",
+        label: quietFyi ? "Scheduled runs decide what needs you: off" : "Scheduled runs decide what needs you: on",
+        group: "Taskdesk",
+        hint: "Low-impact reports of workflows and Bots stay out of Needs you",
+        run: toggleQuietFyi,
+      },
+      {
         id: "show-bots",
         label: showBots ? "Bots: off" : "Bots: on",
         group: "Taskdesk",
@@ -3920,6 +3943,8 @@ export function App() {
     toggleOnlyMine,
     onlyMine,
     toggleSameTask,
+    toggleQuietFyi,
+    quietFyi,
     toggleWorkingTab,
     workingTab,
     sameTask,
@@ -4600,6 +4625,7 @@ export function App() {
               <SetSwitch label="Working as its own tab" tip="Off (default): one Active tab with Needs you on top and Working below it; your own setting, on all your devices" on={workingTab} onChange={toggleWorkingTab} />
               <SetSwitch label="Smart order" tip="Quietly puts the most important tasks in Needs you at the top" on={smartOrder} onChange={(on: boolean) => { setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
+              <SetSwitch label="Scheduled runs decide what needs you" tip="On (default): a workflow run or a Bot's wake-up with only a low-impact report (an FYI, routine work) goes back to Scheduled or Bots; the report stays in its chat" on={quietFyi} onChange={toggleQuietFyi} />
               {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
               {server && (
                 <SetRow label="Open links in" tip="Where a link on a card or in a message opens; ⌥-click asks again">
