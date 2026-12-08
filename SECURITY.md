@@ -23,4 +23,4 @@ The code in this repository. Problems in Claude Code, the Claude Agent SDK, Code
 
 ## Supported versions
 
-Taskdesk is alpha. Fixes land on `master`; there are no maintained release branches.
+Taskdesk is in beta. Fixes land on `master`; there are no maintained release branches.

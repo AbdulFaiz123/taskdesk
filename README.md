@@ -15,7 +15,7 @@
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
   <a href="https://github.com/taskdeskdev/taskdesk/releases"><img alt="Release" src="https://img.shields.io/github/v/tag/taskdeskdev/taskdesk?filter=v*&label=release"></a>
   <img alt="Runs on Linux, Windows, macOS, iOS and Android" src="https://img.shields.io/badge/runs%20on-Linux%20%7C%20Windows%20%7C%20macOS%20%7C%20iOS%20%7C%20Android-lightgrey">
-  <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-orange">
+  <img alt="Status: beta" src="https://img.shields.io/badge/status-beta-yellow">
 </p>
 
 <p align="center">
@@ -37,8 +37,8 @@ choice), on your own server (recommended) or your Mac.
 After every stop an orchestrator decides: go on, answer the agent itself, or ask you. What reaches you is a card with
 buttons, in one inbox on the web, the desktop app, your phone and WhatsApp.
 
-> **Alpha.** Taskdesk is in testing and changes fast. Agents act with your real logins, files and money, so mistakes can
-> cost you. Try it on a machine and accounts you can afford to lose, and read the [security model](docs/security-model.md) first.
+> **Beta.** Taskdesk is in testing, changes fast and not everything works perfectly yet. Agents act with your real logins,
+> files and money, so mistakes can cost you. Try it on a machine and accounts you can afford to lose, and read the [security model](docs/security-model.md) first.
 
 ## Get started
 
