@@ -1232,9 +1232,11 @@ div.out-row { cursor: default; }
 /* A divider line between the session list and the server lines, like Claude desktop's sidebar footer. */
 .sys-hosts { flex: none; border-top: 1px solid var(--line); margin: 0 14px; padding-top: 8px; }
 .sys-hosts .sys-line { margin-left: 0; margin-right: 0; }
-.sys-hosts.multi .sys-line { margin-bottom: 2px; gap: 6px; }
+.sys-hosts.multi .sys-line { margin-bottom: 2px; gap: 0; }
+.sys-hosts.multi .sys-dot { margin-right: 3px; }
 /* Thin vertical lines between host, CPU, RAM and disk so the columns read at a glance. */
-.sys-hosts.multi .sys-line > span:not(.sys-dot) + span { border-left: 1px solid var(--line); padding-left: 6px; }
+.sys-hosts.multi .sys-line > span:not(.sys-dot) + span { border-left: 1px solid var(--line); padding-left: 3px; margin-left: 1px; }
+.sys-hosts.multi .sys-host { flex-basis: 66px; }
 .sys-host { flex: 0 0 72px; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); font-weight: 600; }
 .sys-line { align-items: center; }
 .sys-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; margin-right: -3px; }
