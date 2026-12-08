@@ -26,6 +26,7 @@ export type SettingsHit = { key: string; section: SettingsId; sectionLabel: stri
 const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   general: "version update about name account help",
   behavior: "preferences options how taskdesk acts",
+  features: "modules side products turn on off inbox assistant messengers passwords vaults",
   care: "health repair failures nightly updates server updates self heal maintenance bug report issue feedback idea github problem",
   accounts: "claude anthropic login subscription models providers api key llm ai",
   providers: "claude anthropic models providers",
@@ -55,6 +56,10 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "general", label: "Also while the server runs tasks here", words: "keep awake sleep server sessions commands lid", only: ["mac"] },
   { section: "general", label: "Also while an agent uses this computer", words: "keep awake sleep computer use cua lock lease chrome", only: ["mac"] },
   { section: "general", label: "Version", words: "update upgrade new version reload", find: "Version" },
+  { section: "features", label: "Features", words: "modules side products on off" },
+  { section: "features", label: "Inbox", group: "Features", words: "mail triage chats drafts" },
+  { section: "features", label: "Personal assistant", group: "Features", words: "whatsapp telegram slack discord email messenger chat" },
+  { section: "features", label: "Passwords", group: "Features", words: "vaults logins passkeys password manager autofill", only: ["server"] },
   { section: "care", label: "Server updates", words: "update upgrade server deploy", only: ["server"] },
   { section: "care", label: "This server", group: "Server updates", words: "commit version server", only: ["server"] },
   { section: "care", label: "Update now", group: "Server updates", words: "upgrade deploy install", only: ["server"] },

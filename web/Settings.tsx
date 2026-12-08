@@ -37,7 +37,8 @@ export type SettingsId =
   | "browser"
   | "reports"
   | "care"
-  | "general";
+  | "general"
+  | "features";
 
 /** A section in the list: its title, which group it sits in, a short state on the right, and its key if it has one. */
 export type SettingsSection = {

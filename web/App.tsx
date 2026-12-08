@@ -84,6 +84,7 @@ import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
 import { autoHideMs, ended, serverFeed, type UpdateFeed } from "./updateprogress.ts";
 import { UpdatePanel } from "./UpdateProgress.tsx";
 import { AppsBox, appsToShow } from "./AppsBox.tsx";
+import { FEATURES, featureOn, type Feature, type FeatureSettings } from "./features.ts";
 import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { MessengerPage } from "./Messenger.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
@@ -535,6 +536,26 @@ export function App() {
     if (linked) return linked.id as "telegram" | "slack" | "discord" | "email";
     return waOn ? "whatsapp" : ((tg ?? sl ?? dc ?? em)?.id as "telegram" | "slack" | "discord" | "email" | undefined) ?? "whatsapp";
   };
+  // Side products as modules (features.ts, Settings › Features): off until in use, or as the person set them.
+  const [featureSet, setFeatureSet] = useState<FeatureSettings>({});
+  const [pwCount, setPwCount] = useState(0);
+  useEffect(() => {
+    if (!server || privateSide) return;
+    api.passwords().then((p) => setPwCount(p.available ? p.vaults.length + p.connected.length : 0), () => {});
+  }, [server, privateSide]);
+  const featureUse = {
+    inbox: !!inbox && (inbox.threads.length > 0 || inbox.sources.length > 0),
+    assistant: !!wa?.linked || [tg, sl, dc, em].some((c) => c?.linked) || tasksAll.some((t) => t.channel === "whatsapp"),
+    passwords: pwCount > 0,
+  };
+  const featOn = (f: Feature) => featureOn(f, featureSet, featureUse);
+  const inboxOn = featOn("inbox");
+  const assistantOn = featOn("assistant");
+  const passwordsOn = server && featOn("passwords");
+  const setFeature = (f: Feature, on: boolean) => {
+    setFeatureSet((cur) => ({ ...cur, [f]: on }));
+    void api.saveSettings({ features: { [f]: on } }).catch(() => {});
+  };
   // Multiplayer (people.json on a shared server): who I am and the other people. Single-user: nothing changes.
   const [me, setMeState] = useState<Me | null>(null);
   useEffect(() => {
@@ -638,6 +659,7 @@ export function App() {
         setSidebarSort(s.sidebar ?? DEFAULT_SIDEBAR);
         setSameTask(!!s.sameTask);
         setNamesInAppLang(!!s.namesInAppLanguage);
+        setFeatureSet(s.features ?? {});
         setFullContext(s.fullContext === true);
         setBringToFront(s.bringToFront !== false);
         setVoiceOn(s.voice !== false);
@@ -2787,6 +2809,7 @@ export function App() {
         label: "Inbox: mail and chats",
         group: "Tasks",
         keys: "G M",
+        when: inboxOn,
         run: () => showInbox(),
       },
       {
@@ -3197,7 +3220,7 @@ export function App() {
         keys: "K",
         run: () => move(-1),
       },
-      ...(server
+      ...(passwordsOn
         ? [
             {
               id: "passwords",
@@ -3578,7 +3601,7 @@ export function App() {
         group: "Taskdesk",
         keys: "⇧ H",
         hint: wa?.linked ? waStateText(wa).text : "Talk to your agent from WhatsApp",
-        when: waOn,
+        when: waOn && assistantOn,
         run: () => setSettings("whatsapp"),
       },
       {
@@ -3587,7 +3610,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: tg?.linked ? "Your agent's Telegram bot" : "Talk to your agent from Telegram",
-        when: !!tg,
+        when: !!tg && assistantOn,
         run: () => setSettings("telegram"),
       },
       {
@@ -3596,7 +3619,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: sl?.linked ? "Your agent's Slack app" : "Talk to your agent from Slack",
-        when: !!sl,
+        when: !!sl && assistantOn,
         run: () => setSettings("slack"),
       },
       {
@@ -3605,7 +3628,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: dc?.linked ? "Your agent's Discord bot" : "Talk to your agent from Discord",
-        when: !!dc,
+        when: !!dc && assistantOn,
         run: () => setSettings("discord"),
       },
       {
@@ -3614,7 +3637,7 @@ export function App() {
         group: "Taskdesk",
         keys: undefined,
         hint: em?.linked ? "Your agent's mailbox" : "Talk to your agent by email",
-        when: !!em,
+        when: !!em && assistantOn,
         run: () => setSettings("email"),
       },
       {
@@ -4040,7 +4063,7 @@ export function App() {
           showTodos();
           return;
         }
-        if (k === "m") {
+        if (k === "m" && inboxOn) {
           e.preventDefault();
           showInbox();
           return;
@@ -4076,7 +4099,7 @@ export function App() {
       else if (sk === "D" && server) act(() => setMacOpen(true));
       else if (sk === "I" && has("iphone", caps)) act(() => setPairOpen(true));
       else if (sk === "Q") act(() => void openReport({ task: task?.id ?? null }));
-      else if (sk === "H" && waOn) act(() => setSettings("whatsapp"));
+      else if (sk === "H" && waOn && assistantOn) act(() => setSettings("whatsapp"));
       else if (sk === "S") act(() => openSetupTask());
       else if (sk === "N" && botsShown) act(() => setHire({}));
       else if (sk === "G" && botsShown && task?.bot && !botsBoard) act(() => setBotEdit(task.id));
@@ -4249,7 +4272,7 @@ export function App() {
   // Settings (⌘,), grouped by topic: the app itself, the AI, what agents may reach, and your devices. Pages that belong
   // to another one (a messenger in Personal assistant, Per folder in Connectors) are its children: not in the list, but their
   // keys, links and search hits still open them. Old section ids land where their rows went (MOVED).
-  const chatApps = [
+  const chatApps = !assistantOn ? [] : [
     ...(waOn ? [{ id: "whatsapp" as const, label: "WhatsApp", keys: "⇧H", state: wa ? waStateText(wa).text : undefined, warn: !!wa?.linked && wa.state !== "connected" && wa.state !== "connecting" }] : []),
     ...(tg ? [{ id: "telegram" as const, label: "Telegram", state: tg.linked ? "Linked" : undefined }] : []),
     ...(sl ? [{ id: "slack" as const, label: "Slack", state: sl.linked ? "Linked" : undefined }] : []),
@@ -4262,6 +4285,7 @@ export function App() {
     { id: "general", label: "General", group: "App" },
     { id: "behavior", label: "Behavior", group: "App" },
     { id: "care", label: "Care", group: "App" },
+    { id: "features", label: "Features", group: "App" },
     { id: "accounts", label: mp ? "AI models" : "AI models and providers", group: "AI", keys: "⇧A" },
     { id: "usage", label: "Usage", group: "AI", keys: "⇧Y" },
     { id: "memory", label: "Memory", group: "AI", keys: "⇧J" },
@@ -4277,7 +4301,7 @@ export function App() {
           { id: "folders" as const, label: "Per folder", group: "Access", parent: "logins" as const },
         ]
       : [{ id: "connectors" as const, label: "Connectors per folder", group: "Access", keys: "⇧M" }]),
-    ...(server ? [{ id: "passwords" as const, label: "Passwords", group: "Access" }] : []),
+    ...(passwordsOn ? [{ id: "passwords" as const, label: "Passwords", group: "Access" }] : []),
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Access", keys: "⇧B" }] : []),
     ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
     ...(has("iphone", caps) ? [{ id: "phone" as const, label: "Phone app", group: "Devices", keys: "⇧I" }] : []),
@@ -4389,6 +4413,23 @@ export function App() {
                   Start
                 </button>
               </SetRow>
+            </SetGroup>
+          </>
+        );
+      case "features":
+        return (
+          <>
+            <SetTitle title="Features" />
+            <SetGroup>
+              {FEATURES.filter((f) => f.id !== "passwords" || server).map((f) => (
+                <SetSwitch
+                  key={f.id}
+                  label={f.label}
+                  tip={`${f.about}. ${typeof featureSet[f.id] === "boolean" ? "Set by you" : featureUse[f.id] ? "On by itself: in use" : "Off until you use it"}`}
+                  on={featOn(f.id)}
+                  onChange={(on) => setFeature(f.id, on)}
+                />
+              ))}
             </SetGroup>
           </>
         );
@@ -4988,11 +5029,11 @@ export function App() {
               </button>
             );
           })}
-          <button type="button" className={`side-item${inboxPage && !creating ? " sel" : ""}`} onClick={showInbox} data-tip="Inbox: mail and chats · G M">
+          {inboxOn && <button type="button" className={`side-item${inboxPage && !creating ? " sel" : ""}`} onClick={showInbox} data-tip="Inbox: mail and chats · G M">
             <I.tray />
             <span>{tr("Inbox")}</span>
             {!!inbox && inboxNeeds(inbox.threads, now) > 0 && <span className="count strong">{inboxNeeds(inbox.threads, now)}</span>}
-          </button>
+          </button>}
           <YourTodos
             {...todoProps}
             mode={phone && phoneTab === "todos" ? "list" : "side"}

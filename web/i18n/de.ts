@@ -83,6 +83,7 @@ export const DE: Record<string, string> = {
   'Personal assistant': 'Persönlicher Assistent',
   'General': 'Allgemein',
   'Behavior': 'Verhalten',
+  'Features': 'Funktionen',
   'Notifications': 'Benachrichtigungen',
   'Bug reports': 'Fehlerberichte',
   'Care': 'Pflege',
