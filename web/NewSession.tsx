@@ -361,34 +361,28 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
       <div className="drag-strip" />
       <div className="ns-head">{incognito ? 'Incognito task' : privateOn ? 'Private task' : 'New task'}</div>
       <div className="ns-center">
-        <div className="ns-cards">
+        <div className="ns-stack">
+          <h2 className="ns-title">{incognito ? 'What should the incognito agent do?' : 'What should the agent do?'}</h2>
           {!incognito && (
-            <div className="ns-card" role="group" aria-label="Folder and environment">
+            <div className="ns-chips" role="group" aria-label="Folder and environment">
               {recent.map((p) => (
-                <button key={p} type="button" className="ns-row" aria-pressed={cwd === p} onClick={() => pickFolder(p)} title={p === AUTO_FOLDER ? AUTO_HINT : p}>
+                <button key={p} type="button" className="ns-chip" aria-pressed={cwd === p} onClick={() => pickFolder(p)} data-tip={p === AUTO_FOLDER ? AUTO_HINT : tildify(p)}>
                   <I.folder />
-                  <span className="ns-name">{p === AUTO_FOLDER ? 'Automatic' : folderName(p)}</span>
-                  <span className="ns-sub">{p === AUTO_FOLDER ? AUTO_HINT : tildify(p).split('/').slice(0, -1).join('/')}</span>
-                  {cwd === p && (
-                    <span className="ns-check">
-                      <I.check />
-                    </span>
-                  )}
+                  <span>{p === AUTO_FOLDER ? 'Automatic' : folderName(p)}</span>
                 </button>
               ))}
-              <div className="ns-pop">
-                <button type="button" className="ns-row ns-quiet" onClick={() => setPicker(picker === 'folder-card' ? null : 'folder-card')}>
+              <span className="ns-pop">
+                <button type="button" className="ns-chip ns-quiet" onClick={() => setPicker(picker === 'folder-card' ? null : 'folder-card')} data-tip="Another folder · ⌘O">
                   <I.search />
-                  <span className="ns-name">Other folder…</span>
-                  <kbd className="ns-kbd">⌘O</kbd>
+                  <span>Other folder…</span>
                 </button>
                 {picker === 'folder-card' && <FolderPicker folders={folders} current={cwd} onClose={closePicker} onPick={pickFolder} />}
-              </div>
+              </span>
               {!privateOn && places && places.length > 1 && (
-                <div className="ns-pop ns-env">
-                  <button type="button" className="ns-row ns-quiet" onClick={() => setPicker(picker === 'place-card' ? null : 'place-card')} data-tip="Where the agent runs · ⇧⌘P">
+                <span className="ns-pop">
+                  <button type="button" className="ns-chip ns-quiet" onClick={() => setPicker(picker === 'place-card' ? null : 'place-card')} data-tip="Where the agent runs · ⇧⌘P">
                     <I.server />
-                    <span className="ns-name">
+                    <span>
                       Runs on <b>{placeName(places, placeId)}</b>
                     </span>
                     <span className="caret" />
@@ -404,185 +398,179 @@ export function NewSession({ onCancel, onStart, error: startError }: { onCancel:
                       }}
                     />
                   )}
-                </div>
+                </span>
               )}
             </div>
           )}
-          {starters.length > 0 && (
-            <div className="ns-card" role="group" aria-label="Start with">
-              {starters.map((st) => (
-                <button key={st.id} type="button" className="ns-row" aria-pressed={st.on} onClick={st.run}>
-                  <st.icon />
-                  <span className="ns-name">{st.title}</span>
-                  <span className="ns-sub">{st.sub}</span>
-                  {st.on && (
-                    <span className="ns-check">
-                      <I.check />
+          <div className="new-inner ns-bottom">
+            <div className={`composer big ${incognito ? 'incognito' : privateOn ? 'private' : ''}`}>
+              {files.chips}
+              {files.picker}
+              {folderPick && (
+                <FolderRefPicker
+                  base={cwd === AUTO_FOLDER ? '' : cwd}
+                  onPick={insertFolderRef}
+                  onClose={() => {
+                    setFolderPick(null);
+                    requestAnimationFrame(() => textRef.current?.focus());
+                  }}
+                />
+              )}
+              <textarea
+                ref={textRef}
+                onPaste={files.onPaste}
+                autoFocus
+                value={prompt}
+                rows={Math.min(14, Math.max(3, prompt.split('\n').length + 1))}
+                placeholder="Describe the task"
+                onChange={(e) => {
+                  setPrompt(e.target.value);
+                  // "@" at the start of a word opens the folder picker (folderrefs.ts), as in the reply box.
+                  const ne = e.nativeEvent as InputEvent;
+                  const at = ne.inputType === 'insertText' && ne.data === '@' ? atTrigger(e.target.value, e.target.selectionStart) : -1;
+                  if (at >= 0) setFolderPick({ from: at, to: at + 1 });
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    void submit();
+                  }
+                }}
+              />
+              {/* The typed text and the files stay in view while recording: they go with the voice message. */}
+              {voice.recording && <VoiceBar voice={voice} />}
+              <div className="composer-bar">
+                <span className="bar-left">
+                  <button type="button" className="icon-btn sm" onClick={files.pick} data-tip="Attach files (or drop or paste them)" aria-label="Attach files">
+                    <I.clip />
+                  </button>
+                  {!privateOn && <VoiceMic voice={voice} />}
+                  {canPrivate() && (
+                    <button
+                      type="button"
+                      className={`pill private-toggle ${privateOn ? 'on' : ''}`}
+                      aria-pressed={privateOn}
+                      onClick={() => {
+                        setPrivateOn((v) => !v);
+                        setIncognitoOn(false);
+                        setPrivateError(null);
+                        textRef.current?.focus();
+                      }}
+                      data-tip={privateOn ? 'Private: only on this computer; nothing reaches the server · ⇧⌘I' : 'Private: only on this computer · ⇧⌘I'}
+                    >
+                      <I.eyeOff />
+                      {privateOn && <span className="pill-text">Private</span>}
+                    </button>
+                  )}
+                  {canIncognito && (
+                    <button
+                      type="button"
+                      className={`pill incognito-toggle ${incognito ? 'on' : ''}`}
+                      aria-pressed={incognito}
+                      onClick={() => {
+                        setIncognitoOn((v) => !v);
+                        setPrivateOn(false);
+                        setPrivateError(null);
+                        setPicker(null);
+                        textRef.current?.focus();
+                      }}
+                      data-tip={incognito ? 'Incognito: the agent knows nothing of you or this server · ⇧⌘U' : 'Incognito: an agent that knows nothing of you · ⇧⌘U'}
+                      aria-label="Incognito"
+                    >
+                      <I.incognito />
+                      {incognito && <span className="pill-text">Incognito</span>}
+                    </button>
+                  )}
+                  {!incognito && <button type="button" className={`pill ${picker === 'folder' ? 'on' : ''}`} onClick={() => setPicker(picker === 'folder' ? null : 'folder')} data-tip={cwd === AUTO_FOLDER ? `${AUTO_HINT} · ⌘O` : 'Folder · ⌘O'}>
+                    <I.folder />
+                    <span className="pill-text">{cwd === AUTO_FOLDER ? 'Auto folder' : cwd ? folderName(cwd) : 'Choose folder'}</span>
+                    <span className="caret" />
+                  </button>}
+                  {!incognito && info?.exists && info.branch && (
+                    <span className="pill flat" title="Current branch of this folder. The agent decides if it needs its own worktree.">
+                      <I.branch />
+                      <span className="pill-text">{info.branch}</span>
+                      {info.changed > 0 && <span className="muted">· {info.changed} changed</span>}
                     </span>
                   )}
+                  {info && !info.exists && !privateOn && !incognito && <span className="pill flat bad">Folder not found</span>}
+                </span>
+                <span className="bar-right">
+                  {!privateOn && !incognito && places && places.length > 1 && (
+                    <button
+                      type="button"
+                      className={`pill ${picker === 'place' ? 'on' : ''} ${places.find((p) => p.id === placeId)?.status.ok === false ? 'bad' : ''}`}
+                      onClick={() => setPicker(picker === 'place' ? null : 'place')}
+                      data-tip="Where the agent runs · ⇧⌘P"
+                    >
+                      <I.server />
+                      <span className="pill-text">{placeName(places, placeId)}</span>
+                      <span className="caret" />
+                    </button>
+                  )}
+                  <button type="button" className={`pill ${picker === 'model' ? 'on' : ''}`} onClick={() => setPicker(picker === 'model' ? null : 'model')} data-tip="Model · ⇧⌘M">
+                    <span className="pill-text">{modelLabel}</span>
+                    <span className="caret" />
+                  </button>
+                  <button type="button" className="send" disabled={(!prompt.trim() && !voice.recording) || (!privateOn && !incognito && cwd !== AUTO_FOLDER && !info?.exists)} onClick={() => submit()} data-tip={voice.recording ? 'Start with this voice message; Taskdesk writes it down · ↵' : 'Start · ↵'} aria-label="Start">
+                    <I.arrowUp />
+                  </button>
+                </span>
+              </div>
+              {picker === 'folder' && (
+                <FolderPicker
+                  folders={folders}
+                  current={cwd}
+                  onClose={closePicker}
+                  onPick={(p) => {
+                    setCwd(p);
+                    closePicker();
+                  }}
+                />
+              )}
+              {picker === 'place' && places && (
+                <PlacePicker
+                  places={places}
+                  current={placeId}
+                  onClose={closePicker}
+                  onPick={(id) => {
+                    setPlace(id);
+                    closePicker();
+                  }}
+                />
+              )}
+              {picker === 'model' && (
+                <ModelPicker
+                  models={models}
+                  providers={providers}
+                  only={incognito ? 'claude' : undefined}
+                  current={shownModel ?? AUTO_PICK}
+                  auto
+                  onClose={closePicker}
+                  onPick={(p) => {
+                    setPicked(p);
+                    closePicker();
+                  }}
+                />
+              )}
+            </div>
+            {error && <div className="field-error new-error">{error}</div>}
+            <div className="composer-hint">
+              <span className="hint-item"><kbd>↵</kbd> start</span>
+              <span className="hint-item"><kbd>⇧↵</kbd> new line</span>
+              <span className="hint-item"><kbd>esc</kbd> back</span>
+            </div>
+          </div>
+          {starters.length > 0 && (
+            <div className="ns-starters" role="group" aria-label="Start with">
+              {starters.map((st) => (
+                <button key={st.id} type="button" className="ns-chip ns-quiet" aria-pressed={st.on} onClick={st.run} data-tip={st.sub}>
+                  <st.icon />
+                  <span>{st.title}</span>
                 </button>
               ))}
             </div>
           )}
-        </div>
-      </div>
-      <div className="new-inner ns-bottom">
-        <div className={`composer big ${incognito ? 'incognito' : privateOn ? 'private' : ''}`}>
-          {files.chips}
-          {files.picker}
-          {folderPick && (
-            <FolderRefPicker
-              base={cwd === AUTO_FOLDER ? '' : cwd}
-              onPick={insertFolderRef}
-              onClose={() => {
-                setFolderPick(null);
-                requestAnimationFrame(() => textRef.current?.focus());
-              }}
-            />
-          )}
-          <textarea
-            ref={textRef}
-            onPaste={files.onPaste}
-            autoFocus
-            value={prompt}
-            rows={Math.min(14, Math.max(3, prompt.split('\n').length + 1))}
-            placeholder="Describe the task"
-            onChange={(e) => {
-              setPrompt(e.target.value);
-              // "@" at the start of a word opens the folder picker (folderrefs.ts), as in the reply box.
-              const ne = e.nativeEvent as InputEvent;
-              const at = ne.inputType === 'insertText' && ne.data === '@' ? atTrigger(e.target.value, e.target.selectionStart) : -1;
-              if (at >= 0) setFolderPick({ from: at, to: at + 1 });
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                void submit();
-              }
-            }}
-          />
-          {/* The typed text and the files stay in view while recording: they go with the voice message. */}
-          {voice.recording && <VoiceBar voice={voice} />}
-          <div className="composer-bar">
-            <span className="bar-left">
-              <button type="button" className="icon-btn sm" onClick={files.pick} data-tip="Attach files (or drop or paste them)" aria-label="Attach files">
-                <I.clip />
-              </button>
-              {!privateOn && <VoiceMic voice={voice} />}
-              {canPrivate() && (
-                <button
-                  type="button"
-                  className={`pill private-toggle ${privateOn ? 'on' : ''}`}
-                  aria-pressed={privateOn}
-                  onClick={() => {
-                    setPrivateOn((v) => !v);
-                    setIncognitoOn(false);
-                    setPrivateError(null);
-                    textRef.current?.focus();
-                  }}
-                  data-tip={privateOn ? 'Private: only on this computer; nothing reaches the server · ⇧⌘I' : 'Private: only on this computer · ⇧⌘I'}
-                >
-                  <I.eyeOff />
-                  {privateOn && <span className="pill-text">Private</span>}
-                </button>
-              )}
-              {canIncognito && (
-                <button
-                  type="button"
-                  className={`pill incognito-toggle ${incognito ? 'on' : ''}`}
-                  aria-pressed={incognito}
-                  onClick={() => {
-                    setIncognitoOn((v) => !v);
-                    setPrivateOn(false);
-                    setPrivateError(null);
-                    setPicker(null);
-                    textRef.current?.focus();
-                  }}
-                  data-tip={incognito ? 'Incognito: the agent knows nothing of you or this server · ⇧⌘U' : 'Incognito: an agent that knows nothing of you · ⇧⌘U'}
-                  aria-label="Incognito"
-                >
-                  <I.incognito />
-                  {incognito && <span className="pill-text">Incognito</span>}
-                </button>
-              )}
-              {!incognito && <button type="button" className={`pill ${picker === 'folder' ? 'on' : ''}`} onClick={() => setPicker(picker === 'folder' ? null : 'folder')} data-tip={cwd === AUTO_FOLDER ? `${AUTO_HINT} · ⌘O` : 'Folder · ⌘O'}>
-                <I.folder />
-                <span className="pill-text">{cwd === AUTO_FOLDER ? 'Auto folder' : cwd ? folderName(cwd) : 'Choose folder'}</span>
-                <span className="caret" />
-              </button>}
-              {!incognito && info?.exists && info.branch && (
-                <span className="pill flat" title="Current branch of this folder. The agent decides if it needs its own worktree.">
-                  <I.branch />
-                  <span className="pill-text">{info.branch}</span>
-                  {info.changed > 0 && <span className="muted">· {info.changed} changed</span>}
-                </span>
-              )}
-              {info && !info.exists && !privateOn && !incognito && <span className="pill flat bad">Folder not found</span>}
-            </span>
-            <span className="bar-right">
-              {!privateOn && !incognito && places && places.length > 1 && (
-                <button
-                  type="button"
-                  className={`pill ${picker === 'place' ? 'on' : ''} ${places.find((p) => p.id === placeId)?.status.ok === false ? 'bad' : ''}`}
-                  onClick={() => setPicker(picker === 'place' ? null : 'place')}
-                  data-tip="Where the agent runs · ⇧⌘P"
-                >
-                  <I.server />
-                  <span className="pill-text">{placeName(places, placeId)}</span>
-                  <span className="caret" />
-                </button>
-              )}
-              <button type="button" className={`pill ${picker === 'model' ? 'on' : ''}`} onClick={() => setPicker(picker === 'model' ? null : 'model')} data-tip="Model · ⇧⌘M">
-                <span className="pill-text">{modelLabel}</span>
-                <span className="caret" />
-              </button>
-              <button type="button" className="send" disabled={(!prompt.trim() && !voice.recording) || (!privateOn && !incognito && cwd !== AUTO_FOLDER && !info?.exists)} onClick={() => submit()} data-tip={voice.recording ? 'Start with this voice message; Taskdesk writes it down · ↵' : 'Start · ↵'} aria-label="Start">
-                <I.arrowUp />
-              </button>
-            </span>
-          </div>
-          {picker === 'folder' && (
-            <FolderPicker
-              folders={folders}
-              current={cwd}
-              onClose={closePicker}
-              onPick={(p) => {
-                setCwd(p);
-                closePicker();
-              }}
-            />
-          )}
-          {picker === 'place' && places && (
-            <PlacePicker
-              places={places}
-              current={placeId}
-              onClose={closePicker}
-              onPick={(id) => {
-                setPlace(id);
-                closePicker();
-              }}
-            />
-          )}
-          {picker === 'model' && (
-            <ModelPicker
-              models={models}
-              providers={providers}
-              only={incognito ? 'claude' : undefined}
-              current={shownModel ?? AUTO_PICK}
-              auto
-              onClose={closePicker}
-              onPick={(p) => {
-                setPicked(p);
-                closePicker();
-              }}
-            />
-          )}
-        </div>
-        {error && <div className="field-error new-error">{error}</div>}
-        <div className="composer-hint">
-          <span className="hint-item"><kbd>↵</kbd> start</span>
-          <span className="hint-item"><kbd>⇧↵</kbd> new line</span>
-          <span className="hint-item"><kbd>esc</kbd> back</span>
         </div>
       </div>
       {picker && <div className="pick-scrim" onMouseDown={closePicker} />}
