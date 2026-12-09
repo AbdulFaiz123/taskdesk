@@ -5,7 +5,7 @@
 import { I } from './icons.tsx';
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { record } from './undo.ts';
-import { api, urlEditable, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
+import { api, signsIn, urlEditable, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
 import { AddProvider, KIND_INFO, resetText } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
 import { AUTO_PICK, ModelPicker, isAutoPick, modelName, modelsUseRev, refreshModels, seedModels, setCachedUse, useModels } from './Models.tsx';
@@ -105,7 +105,9 @@ function providerState(p: ProviderStatus, limit: { resetsAt: number | null } | n
   return { text: 'Ready', tone: 'ok' };
 }
 
-export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved: (message: string) => void }) {
+/** `onSignIn`: opens a provider's own sign-in (Codex: ChatGPT, Antigravity: Google) in the app's terminal; it runs as
+ * the person on a shared server. */
+export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void; onSaved: (message: string) => void; onSignIn?: (label: string, call: () => Promise<{ terminalId: string }>) => void }) {
   const cached = useModels();
   const [accounts, setAccounts] = useState<TeamAccount[] | null>(null);
   const [providers, setProviders] = useState<ProviderStatus[]>(() => cached.providers);
@@ -287,6 +289,8 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
     );
   };
 
+  const signIn = (p: ProviderStatus) => onSignIn?.(`${p.name}: sign in${p.signIn ? ` with ${p.signIn}` : ''}`, () => api.providerLogin(p.id));
+
   const providerRow = (p: ProviderStatus) => {
     const kindLabel = KIND_INFO.find((k) => k.kind === p.kind)?.label;
     const editing = edit?.id === p.id;
@@ -295,6 +299,8 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
     const st = providerState(p, limit);
     // The providers are shared by everyone of a server: only an admin edits or removes one; each person's key is their own.
     const items: Item[] = [
+      // A provider with a sign-in of its own (Codex, Antigravity): sign in with the person's own subscription, no key.
+      ...(onSignIn && p.loginCommand && signsIn(p) ? [{ label: p.ready ? 'Sign in again' : `Sign in${p.signIn ? ` with ${p.signIn}` : ''}`, run: () => signIn(p) }] : []),
       ...(admin ? [{ label: 'Edit', run: () => setEdit({ id: p.id, name: p.name, baseUrl: p.baseUrl ?? '', models: p.models.join(' ') }) }] : []),
       ...(p.key ? [{ label: p.ready ? 'Replace key' : 'Enter key', run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
       ...(admin ? [{ label: 'Remove', danger: true, confirm: 'Click again to remove', run: () => removeProvider(p) }] : []),
@@ -483,8 +489,9 @@ export function ModelsPage({ onClose, onSaved }: { onClose: () => void; onSaved:
           onAdded={(p) => {
             setAddKind(null);
             providersChanged();
-            // The next step at once: the person's own key.
-            if (!p.ready && p.key) (setKeyFor(p.id), setKeyValue(''));
+            // The next step at once: the sign-in with the person's own subscription, else their own key.
+            if (!p.ready && onSignIn && p.loginCommand && signsIn(p)) signIn(p);
+            else if (!p.ready && p.key) (setKeyFor(p.id), setKeyValue(''));
           }}
         />
       )}

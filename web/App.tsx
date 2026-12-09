@@ -4532,6 +4532,12 @@ export function App() {
   const settingsWant = settings ? (MOVED[settings] ?? settings) : settings;
   const settingsId = settingsWant && settingsSections.some((s) => s.id === settingsWant) ? settingsWant : "general";
   const closeSettings = () => setSettings(null);
+  // A provider's sign-in from the Models page: the terminal takes the window, and when it ends the page comes back.
+  const modelsSignIn = (label: string, call: () => Promise<{ terminalId: string }>) => {
+    reopenAccounts.current = true;
+    setSettings(null);
+    void startTerm(label, call, true);
+  };
   const settingsPane = (() => {
     switch (settingsId) {
       case "general":
@@ -4847,6 +4853,7 @@ export function App() {
               flash(m);
               loadAccount();
             }}
+            onSignIn={modelsSignIn}
           />
         ) : (
           accountSwitch
@@ -4860,6 +4867,7 @@ export function App() {
               flash(m);
               loadAccount();
             }}
+            onSignIn={modelsSignIn}
           />
         ) : (
           cloneElement(accountSwitch, { providersOnly: true })
