@@ -4,6 +4,7 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- The desktop app (Mac, Windows, Linux) has the same update channels as the rest of Taskdesk: on stable (the default) it updates only to the build of a stable release, on beta also to the beta's, on edge to every build. It follows the channel in Settings › Care. The download links and the apt/dnf repositories now give the stable build.
 - Welcome tour on a server: the GitHub step no longer hangs on a new account; it signs in without gh's interactive questions and shows the device code at once.
 - Codex: no extra chat message that only repeats the card's question or the Done summary, and Codex no longer says that Claude Code's step tools were missing.
 - Codex signed out: the task says to sign in with ChatGPT again instead of showing raw connection errors and offering a bug report. A retry after a failed turn names the task's own engine (not always Claude Code).
