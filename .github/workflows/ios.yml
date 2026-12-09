@@ -27,7 +27,8 @@ jobs:
     # Depot's macOS 26 runner (Xcode 26.6) in the maintainers' repository, GitHub's macos-26 for fork PRs.
     # The TestFlight upload stays on GitHub's Xcode 27 image (testflight.yml), so it still builds with the iOS 27 SDK.
     runs-on: ${{ vars.RUNNERS != 'github' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && 'depot-macos-26' || 'macos-26' }}
-    timeout-minutes: 25
+    # GitHub's macos-26 (vars.RUNNERS = github) takes about 24 min for the build alone; 25 cut every run off in the tests.
+    timeout-minutes: 50
     env:
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
