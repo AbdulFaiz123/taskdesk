@@ -1,5 +1,5 @@
 // Runs Claude Code sessions for tasks and lets the orchestrator drive them on.
-import { compactCodexThread, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
+import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
 import { BRIEF_TITLE_SYSTEM, briefTitlePrompt, mayRetitle, parseBriefTitle } from './firsttitle.ts';
 import { notABug, offerReport, reportRepo } from './bugreport.ts';
 import { REPAIR_WAIT_MS, addFailure, careForJob, jobRanFine, loadCare, queueRepair, queuedRepairs, saveCare, setRepair, wantsRepair, withCare, type FailureInput } from './care.ts';
@@ -1968,7 +1968,7 @@ async function refreshCodexContext(task: Task, provider: Provider) {
   }
 }
 
-async function compactCodex(task: Task, run: Run, provider: Provider) {
+async function compactCodex(task: Task, run: Run, provider: Provider, instructions: string) {
   run.inbox.close();
   const current = getTask(task.id);
   if (!current?.sessionId || current.provider !== provider.id) {
@@ -1987,12 +1987,15 @@ async function compactCodex(task: Task, run: Run, provider: Provider) {
   updateTask(task.id, { reportedContext: result.usage ? { provider: provider.id, ...result.usage } : undefined });
   const row = addEvent(task.id, { kind: 'compact', before, after, trigger: 'manual' });
   run.compact = { before, after, manual: true, row: row.id };
+  // Codex's app server compacts with its own summary prompt: it takes no instructions. Say so, so they are not lost silently.
+  if (instructions) addEvent(task.id, { kind: 'status', text: 'Codex compacted the conversation in its own way: it takes no instructions for what to keep, so the text after /compact was not used. Send it as a message if it still matters.' });
 }
 
 async function runCodex(task: Task, run: Run, provider: Provider, message: string, evIds: string[]) {
   try {
-    if (message.trim() === '/compact') {
-      await compactCodex(task, run, provider);
+    const compact = compactRequest(message);
+    if (compact) {
+      await compactCodex(task, run, provider, compact.instructions);
       return;
     }
     // Several queued messages can be sent together as one Codex turn. They don't have individual boundaries.
@@ -2281,7 +2284,8 @@ async function agyTurnEnd(task: Task, run: Run, provider: Provider, t: { child: 
  */
 async function agyTurn(task: Task, run: Run, provider: Provider, message: string) {
   run.inbox.close();
-  const compact = message.trim() === '/compact';
+  // `/compact <instructions>` goes as typed: the ACP command takes the text after its name as its input.
+  const compact = !!compactRequest(message);
   if (compact && !task.sessionId) {
     run.outcome.error = 'Send a message to Antigravity before compacting this conversation.';
     return;
@@ -3589,7 +3593,7 @@ export async function rewindPreview(taskId: string, eventId: string): Promise<Re
   if (engineOf(getProvider(task.provider)) === 'codex') {
     return {
       files: { canRewind: false, error: 'Codex can rewind conversation history only.' },
-      conversation: { ok: !!ev.codexPosition?.turnId, later },
+      conversation: codexRewindPoint(ev.codexPosition, task.sessionId) ? { ok: true, later } : { ok: false, error: ev.codexPosition?.turnId ? 'This message is from an earlier Codex session of this task.' : 'Taskdesk has no Codex conversation checkpoint for this message.', later },
     };
   }
   let files: FilesPreview;
@@ -3630,10 +3634,11 @@ async function doRewind(taskId: string, eventId: string, opts: { code: boolean; 
   if (engineOf(provider) === 'codex') {
     if (opts.code) throw new Error('Codex can rewind conversation history only.');
     if (running.has(taskId)) throw new Error('Stop Codex before rewinding its conversation.');
-    const position = ev.codexPosition;
-    if (!position?.turnId) throw new Error('Taskdesk has no Codex conversation checkpoint for this message.');
+    if (!ev.codexPosition?.turnId) throw new Error('Taskdesk has no Codex conversation checkpoint for this message.');
+    const point = codexRewindPoint(ev.codexPosition, task.sessionId);
+    if (!point) throw new Error('This message is from an earlier Codex session of this task, so Taskdesk cannot rewind to it.');
     const child = codexAppServer(task, provider, 'rewind');
-    if (!child || !await revertCodexThread(child, position.threadId, position.turnId)) {
+    if (!child || !await revertCodexThread(child, point.threadId, point.beforeTurnId)) {
       throw new Error('Codex could not rewind its conversation.');
     }
     const list = getEvents(taskId);

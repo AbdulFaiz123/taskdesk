@@ -12,6 +12,21 @@ export function codexUsage(params: Record<string, unknown> | undefined, threadId
     && typeof capacity === 'number' && Number.isSafeInteger(capacity) && capacity > 0) return { used, capacity };
 }
 
+/** A manual compaction the person asked for: `/compact`, alone or with instructions after it (what to keep). null: a
+ *  plain message ("/compacting is slow" is not a command). */
+export function compactRequest(message: string): { instructions: string } | null {
+  const m = message.trim().match(/^\/compact(?:\s+([\s\S]*))?$/);
+  return m ? { instructions: (m[1] ?? '').trim() } : null;
+}
+
+/** Where a Codex rewind to a message cuts the thread: before that message's own turn, on the thread the task runs now.
+ *  The first message's turn too (the thread is then empty), the last one's too (only that turn goes). A position on
+ *  another thread (an older session of the task) would cut a thread the task no longer runs, so it is no rewind point. */
+export function codexRewindPoint(position: { threadId: string; parentId?: string; turnId?: string } | undefined, current: string | null | undefined): { threadId: string; beforeTurnId: string } | null {
+  if (!position?.turnId || !current || position.threadId !== current) return null;
+  return { threadId: position.threadId, beforeTurnId: position.turnId };
+}
+
 type Operation =
   | { kind: 'context' }
   | { kind: 'compact'; signal: AbortSignal }

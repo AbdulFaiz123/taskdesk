@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compactCodexThread, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
+import { codexRewindPoint, compactCodexThread, compactRequest, forkCodexThread, lastCodexTurn, readCodexContext, revertCodexThread } from './codexcontext.ts';
 
 function appServer() {
   const script = `
@@ -68,4 +68,69 @@ test('uses the completed Codex turn as the inclusive native fork boundary', asyn
 test('rewinds only when Codex confirms the native history replacement', async () => {
   assert.equal(await revertCodexThread(appServer(), 'thread', 'previous'), true);
   assert.equal(await revertCodexThread(appServer(), 'thread', 'unknown'), false);
+});
+
+test('/compact with or without instructions is a compaction; other text stays a message', () => {
+  assert.deepEqual(compactRequest('/compact'), { instructions: '' });
+  assert.deepEqual(compactRequest('  /compact  '), { instructions: '' });
+  assert.deepEqual(compactRequest('/compact keep the API decisions'), { instructions: 'keep the API decisions' });
+  assert.deepEqual(compactRequest('/compact\nkeep the plan\nand the open PRs'), { instructions: 'keep the plan\nand the open PRs' });
+  assert.equal(compactRequest('/compacting is slow'), null);
+  assert.equal(compactRequest('please /compact'), null);
+  assert.equal(compactRequest('/clear'), null);
+});
+
+/** An app server that keeps a thread of real turns and replaces its history on thread/revert, as Codex 0.174 does. */
+function threadServer(turns: string[]) {
+  const script = `
+    const lines = require('node:readline').createInterface({ input: process.stdin });
+    const reply = (value) => console.log(JSON.stringify(value));
+    let turns = ${JSON.stringify(turns)};
+    lines.on('line', (line) => {
+      const { id, method, params } = JSON.parse(line);
+      if (method === 'thread/revert') {
+        const at = turns.indexOf(params.beforeTurnId);
+        if (at < 0) return reply({ id, error: { code: -32602 } });
+        turns = turns.slice(0, at);
+        return reply({ id, result: { thread: { id: params.threadId, turns } } });
+      }
+      if (id) reply({ id, result: {} });
+    });
+  `;
+  const child = spawn(process.execPath, ['-e', script], { stdio: 'pipe' });
+  return child;
+}
+
+async function revertAndCount(turns: string[], beforeTurnId: string) {
+  const child = threadServer(turns);
+  let left: string[] | undefined;
+  child.stdout.on('data', (d: Buffer) => {
+    for (const line of d.toString().split('\n')) {
+      try {
+        const m = JSON.parse(line);
+        if (m.id === 3 && m.result) left = m.result.thread.turns;
+      } catch { /* partial line */ }
+    }
+  });
+  const ok = await revertCodexThread(child, 'thread', beforeTurnId);
+  return { ok, left };
+}
+
+test('a rewind to the first message empties the thread; to the last message removes only its turn', async () => {
+  const turns = ['t1', 't2', 't3'];
+  // Each message's position is its own turn (runCodex records the turn after the message as turnId).
+  const first = codexRewindPoint({ threadId: 'thread', turnId: 't1' }, 'thread');
+  const last = codexRewindPoint({ threadId: 'thread', parentId: 't2', turnId: 't3' }, 'thread');
+  assert.deepEqual(first, { threadId: 'thread', beforeTurnId: 't1' });
+  assert.deepEqual(last, { threadId: 'thread', beforeTurnId: 't3' });
+  assert.deepEqual(await revertAndCount(turns, first!.beforeTurnId), { ok: true, left: [] });
+  assert.deepEqual(await revertAndCount(turns, last!.beforeTurnId), { ok: true, left: ['t1', 't2'] });
+  assert.deepEqual(await revertAndCount(turns, 't2'), { ok: true, left: ['t1'] });
+});
+
+test('no rewind point without a recorded turn or on an older thread of the task', () => {
+  assert.equal(codexRewindPoint(undefined, 'thread'), null);
+  assert.equal(codexRewindPoint({ threadId: 'thread' }, 'thread'), null);
+  assert.equal(codexRewindPoint({ threadId: 'old-thread', turnId: 't1' }, 'thread'), null);
+  assert.equal(codexRewindPoint({ threadId: 'thread', turnId: 't1' }, null), null);
 });

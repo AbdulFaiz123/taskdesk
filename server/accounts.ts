@@ -16,7 +16,7 @@ import { caps, hubName, isServer } from './mode.ts';
 import { type Person, getPerson, isMultiplayer, listPeople } from './people.ts';
 import type { Ctx } from './ctx.ts';
 import { listTasks } from './store.ts';
-import { type SetupView, cancelSetupFlow, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
+import { type SetupView, cancelSetupFlow, claudeForSetup, deleteToken, getSetupFlow, isClaudeToken, readToken, startSetupToken, submitSetupCode, writeToken } from './tokenstore.ts';
 import { keychainDelete, keychainRead, keychainWrite } from '../kit/lib/secrets.mjs';
 import {
   activeOf,
@@ -551,9 +551,12 @@ export function accountLoginCommand(email: string, method: unknown = 'subscripti
   if (e && !/^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]{2,}$/.test(e)) throw new Error('Enter the email address of the Claude account.');
   const hint = e ? ` --email ${shellQuote(e)}` : '';
   if (method === 'subscription') return `${shellQuote(KIT)} account add${hint}`;
-  if (method === 'console') return `claude auth login --console${hint}`;
-  if (method === 'sso') return `claude auth login --sso${hint}`;
-  throw new Error('Choose a Claude sign-in method.');
+  // Console (API billing) and SSO: Claude Code's own sign-in with that flag (`claude auth login --help`), by the
+  // installed binary's full path, so it runs also when the terminal's PATH lacks it (just installed by the tour).
+  const flag = method === 'console' ? '--console' : method === 'sso' ? '--sso' : null;
+  if (!flag) throw new Error('Choose a Claude sign-in method.');
+  const bin = claudeForSetup();
+  return `${bin ? shellQuote(bin) : 'claude'} auth login ${flag}${hint}`;
 }
 
 /** Switches the CLI login (never the desktop app) and, if asked, Claude in Chrome. The person picked the account in the app. */
