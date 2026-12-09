@@ -329,6 +329,28 @@ test('a bare Claude Code crash is tried again twice, an error with a cause is no
   assert.equal(d(undefined, 1), null);
 });
 
+test('keyRefused: another provider refusing its key, not ordinary text or other errors (#875)', async () => {
+  const { keyRefused, crashRetryDelay } = await import('./runner.ts');
+  const { notABug } = await import('./bugreport.ts');
+  const issue = 'Failed to authenticate. API Error: 401 API key is invalid, expired, or revoked.';
+  assert.equal(keyRefused([issue, 'Claude Code process exited with code 1']), issue);
+  assert.equal(keyRefused([null, 'Claude Code process exited with code 1']), null, 'a bare crash stays a crash');
+  assert.ok(keyRefused(['API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}']));
+  assert.ok(keyRefused(['API Error: 403 {"error":{"message":"Key not allowed","code":403}}']));
+  assert.ok(keyRefused(['Invalid API key · Fix external API key']));
+  assert.ok(keyRefused(['some text', 'API Error: 401 Unauthorized']), 'the error is read too');
+  assert.equal(keyRefused(['Fixed the 401 handling in the login page.']), null, 'the agent writing about a 401');
+  assert.equal(keyRefused(['I checked: the API key is invalid in the old config, so I replaced it.']), null);
+  assert.equal(keyRefused(['API Error: 500 Internal server error']), null);
+  assert.equal(keyRefused(['API Error: 400 invalid_request_error']), null);
+  assert.equal(keyRefused([undefined, '']), null);
+  assert.equal(keyRefused(['API Error: 401 ' + 'x'.repeat(400) + ' invalid api key'])!.length, 200);
+  // The error the turn ends with: not retried as a crash, no bug-report offer.
+  const error = `My endpoint refused the key (${issue.replace(/\.$/, '')}). Check the key in Settings › Models.`;
+  assert.equal(crashRetryDelay(error, 1, 3), null);
+  assert.ok(notABug(error));
+});
+
 test('a lost session and short API or network errors are tried again too', async () => {
   const { crashRetryDelay, SESSION_LOST } = await import('./runner.ts');
   const d = (e: string | undefined, n: number) => crashRetryDelay(e, n, 3);

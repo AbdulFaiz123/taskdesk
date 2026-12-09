@@ -234,6 +234,22 @@ export function crashRetryDelay(error: string | undefined, tries: number, max = 
 }
 const crashTries = new Map<string, number>();
 
+/** A provider other than Claude's own login (a custom Anthropic-compatible endpoint, OpenRouter, …) refused the key.
+ *  Claude Code prints it as its last text ("Failed to authenticate. API Error: 401 API key is invalid, expired, or
+ *  revoked.") and then exits with a bare code 1, which would look like a crash. Gives the API's words (one line,
+ *  at most 200 characters) when one of the texts is such an error, else null. Only text that starts like an error
+ *  counts, so an agent that writes about a 401 is not taken for one. */
+const KEY_ERROR_START = /^(API Error|Failed to authenticate|Invalid API key|Invalid bearer token|Authentication|Unauthori[sz]ed|Forbidden|Error)\b/i;
+const KEY_REFUSED =
+  /\b(401|403)\b.*\b(api[ _-]?key|x-api-key|key|token|unauthori[sz]ed|forbidden|authenticat\w*|credentials?)\b|\bAPI key is (invalid|expired|revoked)|invalid (api key|x-api-key|bearer token|authentication)|authentication_error|permission_error|Failed to authenticate/i;
+export function keyRefused(texts: (string | null | undefined)[]): string | null {
+  for (const t of texts) {
+    const line = t?.trim().split('\n')[0]?.trim();
+    if (line && KEY_ERROR_START.test(line) && KEY_REFUSED.test(line)) return line.slice(0, 200);
+  }
+  return null;
+}
+
 /**
  * A task on the person's Mac whose session ended because the Mac was not connected (a restart of the server or of
  * the Mac's Taskdesk, sleep, a network drop) waits a short grace (MAC_GRACE_MS) for the Mac: back in time, it goes
@@ -3138,6 +3154,15 @@ async function settleTurn(taskId: string, run: Run) {
   if (!outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && signedOutError(outcome.error)) {
     outcome.limit = { text: outcome.error!, resetsAt: null, signedOut: true };
     outcome.error = null;
+  }
+  // Another provider refused its key (a custom endpoint, OpenRouter, …): no crash to retry and no Taskdesk bug.
+  // Say so at once and where to fix it, like Taskdesk's own agent loop does for a 401/403 (runLoopTurn).
+  if (outcome.error && !outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude') {
+    const refused = keyRefused([outcome.lastText, outcome.error]);
+    if (refused) {
+      crashTries.delete(taskId);
+      outcome.error = `${getProvider(task.provider).name} refused the key (${refused.replace(/\.$/, '')}). Check the key in Settings › Models.`;
+    }
   }
   if (outcome.limit && !outcome.aborted && getProvider(task.provider).kind !== 'claude' && TRANSIENT_LIMIT.test(outcome.limit.text)) {
     const tries = (transientTries.get(taskId) ?? 0) + 1;
