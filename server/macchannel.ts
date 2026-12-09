@@ -142,6 +142,31 @@ function pendingMap(d: Saved, key: string): Record<string, PendingMac> {
   if (legacy && !map[legacy.id]) map[legacy.id] = legacy;
   return map;
 }
+/** How long a pairing request stays without its computer connected: a computer that waits for the OK reconnects within
+ *  a minute (its pause grows to 60 s at most), also after a restart of this service; one that went offline is gone after it. */
+export const PENDING_GRACE_MS = 2 * 60_000;
+/** When this service started, for pairing requests: one saved before it gets its grace from here (pendingConns starts empty). */
+let pendingStart = Date.now();
+/** When a waiting computer's socket closed (jobKey → ms), in memory: the grace counts from the drop, not from its hello. */
+const pendingAway = new Map<string, number>();
+/** A pairing request that no longer waits: its computer is not connected now and the grace has passed since the later of
+ *  its hello (`p.at`) and when it went away (`awaySince`: its socket's close, else the service's start). Pure. */
+export const pendingStale = (p: PendingMac, connected: boolean, now: number, awaySince: number) => !connected && now - Math.max(p.at, awaySince) > PENDING_GRACE_MS;
+/** Drops the stale pairing requests of `key` from `d` (another computer that went offline stayed listed until a new pairing).
+ *  True when it dropped one. */
+function prunePending(d: Saved, key: string, now = Date.now()): boolean {
+  const pmap = pendingMap(d, key);
+  const live = pendingConns.get(key);
+  const stale = Object.values(pmap).filter((p) => pendingStale(p, !!live?.has(p.id), now, pendingAway.get(jobKey(key, p.id)) ?? pendingStart));
+  if (!stale.length) return false;
+  for (const p of stale) {
+    delete pmap[p.id];
+    pendingAway.delete(jobKey(key, p.id));
+  }
+  (d.pendingAll ??= {})[key] = pmap;
+  syncLegacy(d, key);
+  return true;
+}
 /** Keeps legacy single-Mac fields (`macs[key]`, `pending[key]`) synced with the multi-Mac maps. */
 function syncLegacy(d: Saved, key: string) {
   const list = pairedList(d, key);
@@ -716,6 +741,7 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
           syncLegacy(d2, key);
           save(d2);
           pendingConnsOf(key).set(node.id, conn);
+          pendingAway.delete(jobKey(key, node.id));
           send({ t: 'pending' });
           console.log(`[mac] ${node.name} asks to be paired${person ? ` (${person})` : ''}`);
           changed(person);
@@ -821,6 +847,9 @@ function attach(ws: WebSocket, person: string | null, node: MacNode) {
     if (pm?.get(node.id) === conn) {
       pm.delete(node.id);
       if (!pm.size) pendingConns.delete(key);
+      pendingAway.set(jk, Date.now());
+      // Its request goes once the grace is over without it coming back (prunePending): the apps read the list again then.
+      setTimeout(() => changed(person), PENDING_GRACE_MS + 1000).unref();
     }
   });
   ws.on('error', () => {});
@@ -1001,6 +1030,7 @@ export function macStatusOf(person: string | null, macId?: string | null) {
 export function macStatus(person: string | null) {
   const d = load();
   const key = keyOf(person);
+  if (prunePending(d, key)) save(d);
   const list = pairedList(d, key);
   const pid = primaryIdOf(d, key);
   const map = conns.get(key);
@@ -1042,6 +1072,8 @@ export function macStatus(person: string | null) {
 export function answerPairing(person: string | null, allow: boolean, macId?: string) {
   const d = load();
   const key = keyOf(person);
+  // Never an offline computer's old request by default (Allow without an id answers the newest live one).
+  prunePending(d, key);
   const pmap = pendingMap(d, key);
   const entries = Object.values(pmap).sort((a, b) => b.at - a.at);
   const quiet = (d.quiet ??= {})[key] ?? {};
@@ -1055,6 +1087,7 @@ export function answerPairing(person: string | null, allow: boolean, macId?: str
     throw new Error('No Mac waits for an OK.');
   }
   delete pmap[p.id];
+  pendingAway.delete(jobKey(key, p.id));
   (d.pendingAll ??= {})[key] = pmap;
   if (allow) addPaired(d, key, p);
   else d.quiet[key] = { ...quiet, [p.id]: { name: p.name, at: Date.now(), ...(p.hostName ? { hostName: p.hostName } : {}), ...(p.platform ? { platform: p.platform } : {}) } };
@@ -1693,4 +1726,11 @@ export function execOnMac(person: string | null, o: Omit<MacSpawn, 'argv'> & { s
   });
 }
 
-export const _test = { conns, pendingConns, load };
+export const _test = {
+  conns,
+  pendingConns,
+  load,
+  pendingAway,
+  /** Moves the service's start time (a request saved before it gets its grace from here). */
+  setStartedAt: (ms: number) => void (pendingStart = ms),
+};

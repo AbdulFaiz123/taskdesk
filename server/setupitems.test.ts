@@ -1,9 +1,43 @@
 // The setup checklist's rules: which items show where, how a state is decided, and what the setup agent gets.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, openItems, resolve, resolveOne, type Stored } from './setupitems.ts';
+import { SETUP_ITEMS, applyAction, isDesktopAgent, isMailConnector, itemsFor, loginsState, openItems, phoneItemFor, phoneState, resolve, resolveOne, type Stored } from './setupitems.ts';
 
 const empty: Stored = { skipped: {}, done: {} };
+
+test('the phone item: not applicable only with neither the phone listener nor the Taskdesk network', () => {
+  assert.deepEqual(phoneState({ listener: false, mesh: false, phones: [], seen: false }), { ok: false, na: 'The phone listener is not set up here' });
+  // A server on the Taskdesk network: phones join and pair through its node, no Tailscale listener needed.
+  assert.deepEqual(phoneState({ listener: false, mesh: true, phones: [], seen: false }), { ok: false });
+  assert.deepEqual(phoneState({ listener: false, mesh: true, phones: ['Pixel'], seen: false }), { ok: true, detail: 'Pixel' });
+  assert.deepEqual(phoneState({ listener: false, mesh: true, phones: [], seen: true }), { ok: true, detail: 'Phone paired' });
+  assert.deepEqual(phoneState({ listener: true, mesh: false, phones: ['', ''], seen: false }), { ok: true, detail: '2 phones' });
+  assert.equal(resolveOne('iphone', phoneState({ listener: false, mesh: true, phones: [], seen: false }), empty).state, 'todo');
+});
+
+test('the phone item on a server only on the Taskdesk network opens Settings › Places (its phone join code), not the QR code', () => {
+  const server = itemsFor('server');
+  const phone = (l: typeof server) => l.find((i) => i.id === 'iphone')!;
+  const mesh = phone(phoneItemFor(server, { listener: false, mesh: true }));
+  assert.equal(mesh.manual.open, 'places');
+  assert.equal(mesh.manual.label, 'Show phone join code');
+  assert.ok(mesh.manual.steps.some((s) => s.includes('Taskdesk network')));
+  assert.ok(!mesh.manual.steps.some((s) => s.includes('QR code')), 'no QR code step: it needs a Tailscale address');
+  // With the Tailscale listener (also next to the network) or without the network: unchanged.
+  assert.equal(phone(phoneItemFor(server, { listener: true, mesh: true })).manual.open, 'phone');
+  assert.equal(phone(phoneItemFor(server, { listener: true, mesh: false })).manual.open, 'phone');
+  assert.equal(phoneItemFor(server, { listener: false, mesh: false }), server);
+});
+
+test('the passwords item names the password manager really connected', () => {
+  assert.deepEqual(loginsState([]), { ok: false });
+  assert.equal(loginsState([{ manager: 'taskdesk' }]).detail, 'Taskdesk vault set up');
+  assert.equal(loginsState([{ manager: 'taskdesk' }, { manager: 'taskdesk' }]).detail, 'Taskdesk vaults set up');
+  assert.equal(loginsState([{}]).detail, '1Password connected');
+  assert.equal(loginsState([{ manager: 'bitwarden' }]).detail, 'Bitwarden connected');
+  assert.equal(loginsState([{ manager: 'keepassxc' }]).detail, 'KeePassXC connected');
+  assert.equal(loginsState([{ manager: 'taskdesk' }, {}]).detail, 'Several password managers connected');
+});
 
 test('items only show where they can exist', () => {
   const mac = itemsFor('mac').map((i) => i.id);

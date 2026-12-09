@@ -7,6 +7,7 @@ import { CATALOG } from '../web/connectorCatalog.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
+import { type ManagerId, labelOf } from './pwmanagers.ts';
 
 export type ItemId = 'model' | 'security' | 'import' | 'github' | 'place' | 'desktop' | 'folders' | 'connectors' | 'chrome' | 'logins' | 'mail' | 'cua' | 'dictation' | 'mac' | 'iphone' | 'whatsapp' | 'awake' | 'notify';
 export type ItemState = 'done' | 'todo' | 'skipped' | 'declined' | 'na';
@@ -400,6 +401,36 @@ export function resolveOne(id: ItemId, det: Detected | undefined, stored: Stored
 }
 
 export const resolve = (items: SetupItem[], detected: Partial<Record<ItemId, Detected>>, stored: Stored): ItemStatus[] => items.map((i) => resolveOne(i.id, detected[i.id], stored));
+
+/** The phone app item. A phone reaches this server through the phone listener (Tailscale address) or, on a server on
+ *  the Taskdesk network (docs/mesh.md), through the server's own node, which forwards port 5272 to the listener: phones
+ *  join and pair there too. Only with neither is the item not applicable. */
+export function phoneState(p: { listener: boolean; mesh: boolean; phones: string[]; seen: boolean }): Detected {
+  if (!p.listener && !p.mesh) return { ok: false, na: 'The phone listener is not set up here' };
+  if (p.phones.length) return { ok: true, detail: p.phones.filter(Boolean).join(', ') || `${p.phones.length} phone${p.phones.length === 1 ? '' : 's'}` };
+  return p.seen ? { ok: true, detail: 'Phone paired' } : { ok: false };
+}
+
+/** The phone item on a server that phones reach only through the Taskdesk network (no Tailscale address, so no phone
+ *  listener and no QR code, which needs one): its manual path opens Settings › Places, where the Taskdesk network's
+ *  phone join code joins and pairs in one scan. Otherwise the items stay as they are. */
+export function phoneItemFor(items: SetupItem[], p: { listener: boolean; mesh: boolean }): SetupItem[] {
+  if (p.listener || !p.mesh) return items;
+  return items.map((i) =>
+    i.id !== 'iphone' ? i : { ...i, manual: { open: 'places', label: 'Show phone join code', steps: i.manual.steps.filter((s) => !s.startsWith('Settings › Phone app')) } },
+  );
+}
+
+/** The passwords item's done text: the password managers the person's website-login vaults really come from
+ *  (Taskdesk's own vaults, pwstore.ts, or 1Password, Bitwarden, KeePassXC), never "1Password" for all of them. */
+export function loginsState(vaults: { manager?: ManagerId }[]): Detected {
+  if (!vaults.length) return { ok: false };
+  // Fixed texts only: the web translates the detail as a whole (web/setupItems.ts, web/i18n/de/onboarding.ts).
+  const kinds = [...new Set(vaults.map((v) => v.manager ?? 'onepassword'))];
+  if (kinds.length > 1) return { ok: true, detail: 'Several password managers connected' };
+  if (kinds[0] === 'taskdesk') return { ok: true, detail: vaults.length > 1 ? 'Taskdesk vaults set up' : 'Taskdesk vault set up' };
+  return { ok: true, detail: `${labelOf(kinds[0])} connected` };
+}
 
 /** The items the setup agent still has to do: open, not skipped, not marked. */
 export const openItems = (items: SetupItem[], statuses: ItemStatus[]) => items.filter((i) => statuses.find((s) => s.id === i.id)?.state === 'todo');

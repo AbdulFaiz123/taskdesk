@@ -89,7 +89,7 @@ import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
 import type { BugReportRow, ServerUpdate, UpdateChannel, VersionInfo } from "./api.ts";
 import { CHANNEL_CHOICES, channelName, failureState, kindLabel, nightlyLine, REPORT_CHOICES, trackWarning, updateLine, type CareReports, type CareStatus } from "./care.ts";
 import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
-import { autoHideMs, ended, serverFeed, type UpdateFeed } from "./updateprogress.ts";
+import { autoHideMs, ended, serverBefore, serverFeed, type ServerBefore, type UpdateFeed } from "./updateprogress.ts";
 import { Toast, type ToastState } from "./Toast.tsx";
 import { UpdatePanel } from "./UpdateProgress.tsx";
 import { AppsBox, appsToShow } from "./AppsBox.tsx";
@@ -155,6 +155,17 @@ const desktopUpdater = () => (window as Window & { taskdeskApp?: DesktopUpdater 
 const macUpdater = () => desktopUpdater()?.updateNow;
 // When this browser asked the server for an update (ms), kept across a reload: the panel follows it to the end.
 const SRV_ASKED_KEY = "srv-update-asked";
+// The server's own state when it was asked (its clock, its running commit), kept with it: the panel compares against
+// that, never this device's clock against the server's (serverFeed).
+const SRV_BEFORE_KEY = "srv-update-before";
+const srvBeforeOf = (): ServerBefore | undefined => {
+  try {
+    const raw = sessionStorage.getItem(SRV_BEFORE_KEY);
+    return raw ? (JSON.parse(raw) as ServerBefore) : undefined;
+  } catch {
+    return undefined;
+  }
+};
 import { dockOf, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 import { behindLabel, updateLabel } from "./serverinfo.ts";
@@ -1125,7 +1136,11 @@ export function App() {
   }, []);
   const [srvAsked, setSrvAsked] = useState<number>(() => {
     const at = Number(sessionStorage.getItem(SRV_ASKED_KEY) || 0);
-    return at && Date.now() - at < 30 * 60_000 ? at : 0;
+    if (at && Date.now() - at < 30 * 60_000) return at;
+    // An ask older than the panel follows (or none): its saved state goes too, so a later ask never compares against it.
+    sessionStorage.removeItem(SRV_ASKED_KEY);
+    sessionStorage.removeItem(SRV_BEFORE_KEY);
+    return 0;
   });
   useEffect(() => {
     if (!srvAsked) return;
@@ -1137,15 +1152,18 @@ export function App() {
         .then((s) => {
           if (stop) return;
           setSrvUpdate(s);
-          return serverFeed(s, srvAsked);
+          return serverFeed(s, srvAsked, false, srvBeforeOf());
         })
         // The service restarts during the install: unreachable for a moment.
         .catch(() => (stop ? undefined : serverFeed(null, srvAsked, ["installing", "restarting"].includes(updFeedRef.current?.phase || ""))))
         .then((f) => {
           if (stop || !f) return;
-          setUpdFeed(f);
-          if (ended(f) || Date.now() - srvAsked > 30 * 60_000) {
+          const over = Date.now() - srvAsked > 30 * 60_000;
+          // Given up without an end: close the panel rather than leave a step that never moves (Settings shows the state).
+          setUpdFeed(over && !ended(f) ? null : f);
+          if (ended(f) || over) {
             sessionStorage.removeItem(SRV_ASKED_KEY);
+            sessionStorage.removeItem(SRV_BEFORE_KEY);
             setSrvAsked(0);
           }
         });
@@ -1172,15 +1190,21 @@ export function App() {
   const startServerUpdate = useCallback(() => {
     const at = Date.now();
     sessionStorage.setItem(SRV_ASKED_KEY, String(at));
+    // An earlier ask's server state must not stand in for this one's (a reload before the answer would read it).
+    sessionStorage.removeItem(SRV_BEFORE_KEY);
     showFeed({ where: "server", phase: "starting", at }, true);
     api
       .setServerUpdate({ now: true })
       .then((s) => {
         setSrvUpdate(s);
+        // No times or commit in the answer (an older server): nothing is kept, and the panel uses the ask's time as before.
+        const before = serverBefore(s);
+        if (before) sessionStorage.setItem(SRV_BEFORE_KEY, JSON.stringify(before));
         setSrvAsked(at);
       })
       .catch((e) => {
         sessionStorage.removeItem(SRV_ASKED_KEY);
+        sessionStorage.removeItem(SRV_BEFORE_KEY);
         showFeed({ where: "server", phase: "failed", message: (e as Error).message });
       });
   }, [showFeed]);
