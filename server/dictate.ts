@@ -1,6 +1,6 @@
 // Dictation: speech to text on this Mac with whisper.cpp (large-v3-turbo, Metal). Nothing leaves the machine.
 // The service keeps one whisper-server running with the model loaded, so each request takes well under a second.
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -410,6 +410,29 @@ async function llmUp(): Promise<boolean> {
   }
 }
 
+/** Whether dictated text has something the clean-up fixes: filler words, a self-correction, a spoken list or a
+ *  repeated word. whisper.cpp already writes punctuation, capitals and digits and leaves most fillers out, so most
+ *  dictations have nothing to clean: those skip the model (1-2 s on an M3 Pro) and keep the speaker's exact words. */
+export function needsCleanup(text: string): boolean {
+  return (
+    /\b(äh+m?|öhm|ähem|hm+|uh+|uhm|erm|ehm)\b|\bum,|^\s*(also|so|okay|ok)\b,?\s+(äh|ähm|ich|wir|du|i|we|you|so)\b/i.test(text) ||
+    /\b(ich meine|nein,? (ich meine|eher|lieber|doch|warte)|besser gesagt|oder besser|korrektur|sorry|i mean|actually|scratch that|no wait)\b/i.test(text) ||
+    /\b(erstens|zweitens|drittens|firstly|secondly|thirdly|first of all)\b/i.test(text) ||
+    /\b(\p{L}+)\s+\1\b/iu.test(text)
+  );
+}
+
+// llama-server's n-gram drafting: a clean-up copies most of its input, so drafts from the prompt's own word sequences
+// are mostly accepted. Same output, about twice as fast on longer dictations (M3 Pro: 1.89 s -> 0.94 s for 74
+// tokens). Only when the installed llama-server knows the option; an older one would not start with it.
+let specArgs: string[] | null = null;
+function llmSpecArgs(): string[] {
+  if (specArgs) return specArgs;
+  const help = spawnSync(LLM_BIN!, ['--help'], { encoding: 'utf8', timeout: 5000 });
+  specArgs = `${help.stdout}${help.stderr}`.includes('ngram-simple') ? ['--spec-type', 'ngram-simple', '--spec-draft-n-max', '16'] : [];
+  return specArgs;
+}
+
 export function cleanupInstalled() {
   return caps.dictation && !!LLM_BIN && fs.existsSync(LLM);
 }
@@ -419,7 +442,7 @@ function ensureLlm(): Promise<void> {
   if (!cleanupInstalled()) return Promise.reject(new Error('cleanup-not-installed'));
   llmReady = (async () => {
     if (await llmUp()) return;
-    const args = ['-m', LLM, '--host', '127.0.0.1', '--port', String(LLM_PORT), '-ngl', '99', '-c', '4096', '-np', '1', '--no-webui'];
+    const args = ['-m', LLM, '--host', '127.0.0.1', '--port', String(LLM_PORT), '-ngl', '99', '-c', '4096', '-np', '1', '--no-webui', ...llmSpecArgs()];
     llmProc = spawn(LLM_BIN!, args, { stdio: 'ignore' });
     llmProc.on('error', () => {
       llmProc = null;
@@ -446,6 +469,7 @@ export async function cleanup(raw: string): Promise<string> {
   const text = raw.trim();
   touchIdle();
   if (text.split(/\s+/).length < 4) return text; // a few words: nothing to clean, no wait
+  if (!needsCleanup(text)) return text; // nothing a clean-up would fix: no wait
   const messages = [
     { role: 'system', content: `${CLEANUP_PROMPT}\nNames and terms the speaker uses: ${VOCAB}` },
     ...EXAMPLES.flatMap(([q, a]) => [
