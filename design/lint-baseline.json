@@ -120,7 +120,7 @@
   },
   "web/Issues.tsx": {
     "btn-class": 10,
-    "button-raw": 16,
+    "button-raw": 6,
     "color-raw": 2,
     "svg-inline": 4
   },
@@ -383,7 +383,7 @@
     "font-size-raw": 24,
     "radius-raw": 136,
     "selector-dup": 11,
-    "styles-rule": 2781,
+    "styles-rule": 2759,
     "z-index-raw": 36
   }
 }

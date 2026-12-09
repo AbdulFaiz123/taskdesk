@@ -2674,10 +2674,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-add > svg { width: 15px; height: 15px; flex: none; }
 .is-add-key { margin-right: 6px; }
 .is-add-acts { display: flex; gap: 4px; }
-.is-add-acts button { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 9px; border: 0; border-radius: var(--radius-sm); background: var(--surface-hover); color: var(--ink); font: inherit; font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; }
-.is-add-acts button.primary { background: var(--action); color: var(--on-action); }
-.is-add-acts button.primary kbd { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--on-action) 30%, transparent); }
-.is-add-acts svg { width: 12px; height: 12px; }
 .is-body { flex: 1; min-height: 0; min-width: 0; display: flex; overflow: hidden; }
 .is-main { flex: 1; min-width: 0; min-height: 0; overflow: auto; padding: 0 18px 24px; }
 .is-board { --lane-w: minmax(210px, 1fr); display: grid; grid-template-columns: repeat(4, minmax(210px, 1fr)); gap: 12px; min-height: 100%; align-items: stretch; }
@@ -2691,9 +2687,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-lane-head .n { color: var(--ink-faint); font-weight: 500; flex: none; }
 .is-lane-head .hint { font-weight: 400; font-size: var(--fs-2xs); color: var(--ink-faint); white-space: nowrap; flex: none; margin-right: 2px; }
 .is-lane-acts { display: inline-flex; align-items: center; gap: 2px; flex: none; }
-.is-lane-add, .is-sec-add { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--ink-muted); cursor: pointer; flex: none; transition: background 0.12s, color 0.12s; }
-.is-lane-add svg, .is-sec-add svg { width: 14px; height: 14px; color: currentColor; }
-.is-lane-add:hover, .is-lane-add.on, .is-sec-add:hover, .is-sec-add.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-card); }
 .is-lane-body { display: flex; flex-direction: column; gap: 6px; flex: 1; }
 .is-card { position: relative; padding: 9px 10px 10px; border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-card); cursor: pointer; user-select: none; }
 .is-card:hover { box-shadow: 0 0 0 1px var(--line-soft), 0 2px 8px -2px rgb(var(--ink-rgb) / 0.12); }
@@ -2730,8 +2723,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-tick:hover { border-color: var(--live); background: color-mix(in srgb, var(--live) 15%, transparent); }
 .is-drophint { display: none; padding: 14px 10px; border: 1.5px dashed var(--info); border-radius: var(--radius-sm); text-align: center; color: var(--info); font-size: var(--fs-xs); }
 .is-drophint.on { display: block; }
-.is-more { border: 0; background: none; padding: 6px; color: var(--ink-muted); font: inherit; font-size: var(--fs-xs); border-radius: var(--radius-xs); }
-.is-more:hover { background: var(--surface); color: var(--ink); }
 .is-list { max-width: 1100px; }
 .is-sec { margin-bottom: 8px; }
 .is-sec-head { display: flex; align-items: center; gap: 4px; width: 100%; height: 34px; padding: 0 6px 0 8px; border-radius: var(--radius-sm); background: var(--surface-hover); color: var(--ink); position: sticky; top: 0; z-index: 2; }
@@ -2768,8 +2759,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-inline-input.key { width: 70px; font-family: var(--font-mono); text-transform: uppercase; }
 .is-mini { border: 0; background: none; color: var(--ink-faint); font-size: var(--fs-md); padding: 0 4px; }
 .is-quickdue { display: inline-flex; gap: 4px; }
-.is-quickdue button, .is-rchip { height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink-muted); font: inherit; font-size: var(--fs-2xs); }
-.is-rchip.on { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.is-quickdue button { height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink-muted); font: inherit; font-size: var(--fs-2xs); }
 .is-session { padding: 12px; border-radius: var(--radius-sm); background: var(--info-soft); display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .is-session-head svg { width: 12px; height: 12px; }
 .is-session p { margin: 0; font-size: var(--fs-xs); color: var(--ink-muted); line-height: 1.45; }
@@ -2855,8 +2845,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .hire-next { margin: 0; font-size: var(--fs-xs); color: var(--ink-muted); }
 
 /* To-dos: the New to-do button, easy to find like a chat app's New chat. */
-.is-new:hover { opacity: 0.88; }
-.is-new svg { width: 15px; height: 15px; }
 .is-card-group { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-xs, 12px); color: var(--ink-faint); }
 
 /* To-dos and Workflows beside a task (web/side.ts, web/Side.tsx): the whole page right of the chat; the divider
@@ -3244,7 +3232,6 @@ a.ib-at:hover { text-decoration: underline; }
 .issues-pg { position: relative; min-width: 0; width: 100%; overflow: hidden; container: todos / inline-size; }
 .is-top { display: flex; align-items: center; gap: 10px; padding: 12px 18px 6px; min-width: 0; flex-wrap: wrap; row-gap: 8px; }
 .is-count, .is-new { white-space: nowrap; flex: none; }
-.is-new { display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border: 0; border-radius: var(--radius-sm); background: var(--ink); color: var(--bg); font: inherit; font-weight: 600; cursor: pointer; height: var(--control-h-sm); font-size: var(--fs-sm); }
 .is-add input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: var(--ink); font-size: var(--fs-sm); }
 .is-row-title { min-width: 0; font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 120px; }
 .is-search { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink-faint); width: 220px; height: var(--control-h-sm); }
@@ -3307,14 +3294,6 @@ a.ib-at:hover { text-decoration: underline; }
 .is-inline-add.row .is-inline-add-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .is-inline-add.row input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; font-size: var(--fs-sm); color: var(--ink); height: 28px; }
 .is-inline-add-acts { display: inline-flex; align-items: center; gap: 4px; flex: none; }
-.is-inline-add-acts button.save, .is-inline-add-acts button.primary { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-xs); font: inherit; font-size: var(--fs-xs); font-weight: 500; cursor: pointer; white-space: nowrap; }
-.is-inline-add-acts button.save { background: var(--ink); color: var(--surface); }
-.is-inline-add-acts button.primary { background: var(--action); color: var(--on-action); }
-.is-inline-add-acts button.save:disabled, .is-inline-add-acts button.primary:disabled { opacity: 0.4; cursor: default; }
-.is-inline-add-acts button.primary svg { width: 11px; height: 11px; }
-.is-inline-add-acts button.cancel { display: inline-grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--ink-faint); cursor: pointer; }
-.is-inline-add-acts button.cancel:hover { background: var(--surface-hover); color: var(--ink); }
-.is-inline-add-acts button.cancel svg { width: 13px; height: 13px; }
 
 /* The details pane's fields: one column of labels, one of controls; every dropdown starts at the same line and has
    the same width, its icon inside on the left. The dropdowns are the app's own Select (ui.tsx). */
@@ -3345,10 +3324,9 @@ a.ib-at:hover { text-decoration: underline; }
 .is-activity { list-style: none; margin: 16px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; color: var(--ink-muted); font-size: var(--fs-xs); }
 
 /* Folded board column: a thin strip with the count and the name running down; a click opens it again. */
-.is-lane-fold { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--ink-faint); cursor: pointer; opacity: 0; transition: opacity 0.12s, background 0.12s, color 0.12s; }
+.is-lane-fold { opacity: 0; transition: opacity 0.12s; }
 .is-lane-fold svg { transform: rotate(180deg); }
 .is-lane:hover .is-lane-fold, .is-lane-fold:focus-visible { opacity: 1; }
-.is-lane-fold:hover { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-card); }
 @media (hover: none) { .is-lane-fold { opacity: 1; } }
 .is-lane.folded { min-height: 240px; padding: 4px 0; }
 .is-lane-strip { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; padding: 8px 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }

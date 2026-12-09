@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select, Empty, Segmented, Badge, Dot, Chip, Menu } from "./ui.tsx";
+import { Select, Empty, Segmented, Badge, Button, Dot, Chip, IconButton, Menu } from "./ui.tsx";
 import { needsYou } from "./view.ts";
 import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, WHO, addFieldsFor, byDone, byPriority, cleanWho, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
@@ -655,18 +655,12 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
               <span className="sp" />
               <span className="hint">{laneHint[l.id]}</span>
               <span className="is-lane-acts">
-                <button
-                  type="button"
-                  className={`is-lane-add ${addingAt === `lane:${l.id}` ? "on" : ""}`}
-                  onClick={() => openInlineAdd(`lane:${l.id}`)}
-                  aria-label={tr("Add to {name}", { name: addName })}
-                  data-tip={tr("Add to {name}", { name: addName })}
-                >
+                <IconButton size="sm" className="is-lane-add" on={addingAt === `lane:${l.id}`} onClick={() => openInlineAdd(`lane:${l.id}`)} label={tr("Add to {name}", { name: addName })} tip={tr("Add to {name}", { name: addName })}>
                   <I.plus />
-                </button>
-                <button type="button" className="is-lane-fold" onClick={() => toggleFold(l.id)} aria-label={tr("Fold the column {name}", { name })} data-tip={tr("Fold this column")}>
+                </IconButton>
+                <IconButton size="sm" className="is-lane-fold" onClick={() => toggleFold(l.id)} label={tr("Fold the column {name}", { name })} tip={tr("Fold this column")}>
                   <I.chevron />
-                </button>
+                </IconButton>
               </span>
             </header>
             )}
@@ -685,14 +679,14 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
               {items.map(card)}
               {l.id === "agents" && <div className={`is-drophint ${drag && byId(drag) && laneOf(byId(drag)!) !== "agents" ? "on" : ""}`}>{tr("Drop here: an agent starts on it")}</div>}
               {l.id === "done" && lanes.done.length > doneShown.length && (
-                <button type="button" className="is-more" onClick={() => setShowOldDone(true)}>
+                <Button variant="ghost" size="sm" className="is-more" onClick={() => setShowOldDone(true)}>
                   {tr("Show {n} older", { n: lanes.done.length - doneShown.length })}
-                </button>
+                </Button>
               )}
               {l.id === "done" && showOldDone && lanes.done.some((i) => !recentDone(i)) && (
-                <button type="button" className="is-more" onClick={() => setShowOldDone(false)}>
+                <Button variant="ghost" size="sm" className="is-more" onClick={() => setShowOldDone(false)}>
                   {tr("Only the last 14 days")}
-                </button>
+                </Button>
               )}
               {!n && l.id !== "agents" && !(l.id === "done" && lanes.done.length) && <Empty size="sm" center boxed>{l.id === "backlog" ? tr("Nothing waiting. Add one above.") : l.id === "people" ? tr("Nothing for you to do.") : tr("Nothing done lately.")}</Empty>}
             </div>}
@@ -781,15 +775,9 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
                 <span className="is-sec-title">{s.title}</span>
                 <span className="n">{s.items.length}</span>
               </button>
-              <button
-                type="button"
-                className={`is-sec-add ${openAdd ? "on" : ""}`}
-                onClick={() => openInlineAdd(key, s.id)}
-                aria-label={tr("Add to {name}", { name: s.title })}
-                data-tip={tr("Add to {name}", { name: s.title })}
-              >
+              <IconButton size="sm" className="is-sec-add" on={openAdd} onClick={() => openInlineAdd(key, s.id)} label={tr("Add to {name}", { name: s.title })} tip={tr("Add to {name}", { name: s.title })}>
                 <I.plus />
-              </button>
+              </IconButton>
             </div>
             {!folded[s.id] && (
               <>
@@ -830,9 +818,9 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
             <I.panel /> <span className="is-beside-lbl">{tr("Beside the task")}</span>
           </button>
         )}
-        <button type="button" className="is-new" onClick={() => addRef.current?.focus()} data-tip={tr("New to-do · C")}>
-          <I.plus /> {tr("New to-do")}
-        </button>
+        <Button variant="primary" className="is-new" icon={<I.plus />} onClick={() => addRef.current?.focus()} tip={tr("New to-do · C")}>
+          {tr("New to-do")}
+        </Button>
         <label className="is-search">
           <I.search />
           <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr("Search")} aria-label={tr("Search to-dos")} />
@@ -1023,15 +1011,15 @@ function QuickAdd({ inputRef, onAdd, groupName }: { inputRef: React.RefObject<HT
       />
       {v.trim() ? (
         <span className="is-add-acts">
-          <button type="button" onClick={() => go("backlog")} data-tip={tr("To Todo · ↵")}>
-            {tr("Todo")} <kbd>↵</kbd>
-          </button>
-          <button type="button" onClick={() => go("me")} data-tip={tr("I do it · ⇧↵")}>
-            {tr("I do it")} <kbd>⇧↵</kbd>
-          </button>
-          <button type="button" className="primary" onClick={() => go("agent")} data-tip={tr("An agent starts now · ⌘↵")}>
-            <I.play /> {tr("Agent now")} <kbd>⌘↵</kbd>
-          </button>
+          <Button size="sm" kbd="↵" onClick={() => go("backlog")} tip={tr("To Todo · ↵")}>
+            {tr("Todo")}
+          </Button>
+          <Button size="sm" kbd="⇧↵" onClick={() => go("me")} tip={tr("I do it · ⇧↵")}>
+            {tr("I do it")}
+          </Button>
+          <Button variant="primary" size="sm" icon={<I.play />} kbd="⌘↵" onClick={() => go("agent")} tip={tr("An agent starts now · ⌘↵")}>
+            {tr("Agent now")}
+          </Button>
         </span>
       ) : (
         <kbd className="is-add-key">C</kbd>
@@ -1101,26 +1089,12 @@ function InlineAdd({
           }}
         />
         <span className="is-inline-add-acts">
-          <button
-            type="button"
-            className={agent ? "primary" : "save"}
-            disabled={!v.trim()}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={submit}
-          >
-            {agent && <I.play />}
+          <Button variant="primary" size="sm" icon={agent ? <I.play /> : undefined} disabled={!v.trim()} onMouseDown={(e) => e.preventDefault()} onClick={submit}>
             {submitLabel}
-          </button>
-          <button
-            type="button"
-            className="cancel"
-            aria-label={tr("Cancel")}
-            data-tip={tr("Cancel · esc")}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={onClose}
-          >
+          </Button>
+          <IconButton size="sm" label={tr("Cancel")} tip={tr("Cancel · esc")} onMouseDown={(e) => e.preventDefault()} onClick={onClose}>
             <I.close />
-          </button>
+          </IconButton>
         </span>
       </div>
     </div>
@@ -1305,9 +1279,9 @@ function Detail({
               {REMIND_STEPS.map((s) => {
                 const on = (i.remind ?? []).includes(s.min);
                 return (
-                  <button key={s.min} type="button" className={`is-rchip ${on ? "on" : ""}`} aria-pressed={on} onClick={() => void onEdit({ remind: on ? (i.remind ?? []).filter((x) => x !== s.min) : [...(i.remind ?? []), s.min] })}>
+                  <Chip key={s.min} size="sm" on={on} onClick={() => void onEdit({ remind: on ? (i.remind ?? []).filter((x) => x !== s.min) : [...(i.remind ?? []), s.min] })}>
                     {remindLabel(s.min, tr)}
-                  </button>
+                  </Chip>
                 );
               })}
             </Prop>
