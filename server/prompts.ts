@@ -38,14 +38,14 @@ export function previewCommand(env: NodeJS.ProcessEnv = process.env): string {
 export type AgentDevices = { computer?: ComputerPlatform | null; /** The Cua Driver connector its tasks get (computercua.ts). */ cua?: 'cua_mac' | 'cua_pc' | null };
 
 /** The prompt's line about the person's paired computer; without one, that there is none (say "your computer"). Mac-only tools (`cua_mac`, the Mac's
- *  Chrome) and macOS builds only for a Mac; Cua Driver on a Windows PC or a Linux desktop is `cua_pc`. */
+ *  Chrome) and the macOS-builds-in-CI note only for a Mac; Cua Driver on a Windows PC or a Linux desktop is `cua_pc`. */
 export function computerLine(n: string, devices: AgentDevices): string {
   const p = devices.computer;
   if (!p) return `\n- ${n}'s own computer: none is paired with this server, so you have no tools on it (${n} may use any kind of computer, or only the phone). Call it "your computer" in cards and texts. A step that must run there goes on an \`ask_user\` card with the command for ${n} to run.`;
   const mac = p === 'mac';
   // Windows PC, Linux desktop: Cua Driver through `cua_pc` while the desktop app has it there.
   const pc = !mac && devices.cua === 'cua_pc' ? `, \`cua_pc\` for the apps on that ${computerName(p)} (Cua Driver; background only, never ${n}'s pointer, keyboard focus or window order; you have it only while ${n} lets the computer run without asking)` : '';
-  return `\n- ${n}'s computer (${p === 'windows' ? 'a Windows PC' : p === 'linux' ? 'a Linux computer' : 'a Mac'}): \`run_on_mac\` for steps on that ${computerName(p)}${pc}${mac ? `, \`cua_mac\` for Mac apps (background only; you have it only while ${n} lets the Mac run without asking; open a web page there with cua_mac \`launch_app\` and \`urls\`, never \`open <url>\` in run_on_mac: that brings Chrome to the front), \`browser_mac\` only for sites that refuse the server browser. macOS builds run there while it is connected (a worktree under ~/Source); when build and tests pass, mark the PR's head: \`gh api repos/<owner>/<repo>/statuses/<sha> -f state=success -f context="mac-build/<CI check name>" -f description="Built and tested on the Mac"\`` : ''}.`;
+  return `\n- ${n}'s computer (${p === 'windows' ? 'a Windows PC' : p === 'linux' ? 'a Linux computer' : 'a Mac'}): \`run_on_mac\` for steps on that ${computerName(p)}${pc}${mac ? `, \`cua_mac\` for Mac apps (background only; you have it only while ${n} lets the Mac run without asking; open a web page there with cua_mac \`launch_app\` and \`urls\`, never \`open <url>\` in run_on_mac: that brings Chrome to the front), \`browser_mac\` only for sites that refuse the server browser. macOS and iOS builds never need this Mac: build and test them in the repository's CI on cloud runners (push the branch, watch the checks); never queue a build for the Mac and never wait for it` : ''}.`;
 }
 
 /** The default order of tools: server first, then the person's computer, there the browser connection, then Cua Driver. */

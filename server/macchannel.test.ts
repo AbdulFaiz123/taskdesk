@@ -128,7 +128,7 @@ test('computer words in the prompt by platform: Mac tools only for a Mac', async
   const { computerLine } = await import('./prompts.ts');
   assert.match(computerLine('Ann', {}), /none is paired.*"your computer"/);
   assert.doesNotMatch(computerLine('Ann', { computer: null }), /\bMac\b|run_on_mac/);
-  assert.match(computerLine('Ann', { computer: 'mac' }), /Ann's computer \(a Mac\): `run_on_mac` for steps on that Mac, `cua_mac`.*macOS builds/);
+  assert.match(computerLine('Ann', { computer: 'mac' }), /Ann's computer \(a Mac\): `run_on_mac` for steps on that Mac, `cua_mac`.*macOS and iOS builds never need this Mac/);
   const pc = computerLine('Ann', { computer: 'windows' });
   assert.match(pc, /Ann's computer \(a Windows PC\): `run_on_mac` for steps on that PC\./);
   assert.doesNotMatch(pc, /cua_mac|browser_mac|macOS/);
