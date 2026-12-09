@@ -57,7 +57,7 @@ import { SLASH_RUN, type SlashRunDetail } from "./SlashMenu.tsx";
 import type { BotStats, ChatSummary, Link, MacPage, Place, RemindFrom, Sidebar, SystemStatus, WhatsAppSummary } from "./api.ts";
 import { nowLine, setViewOnly } from "./api.ts";
 import { remindAtOf } from "./when.ts";
-import { archiveLabel, botAway, needsYou, viewOf, type View } from "./view.ts";
+import { archiveLabel, botAway, needsYou, quietAway, viewOf, type View } from "./view.ts";
 import { LinkPicker, taskLinks } from "./LinkPicker.tsx";
 import { TerminalPane, type TermSpec } from "./Terminal.tsx";
 import { SidePane as FilesPane } from "./SidePane.tsx";
@@ -2021,6 +2021,8 @@ export function App() {
       // A Bot lives in the Bots section; between its wake-ups it leaves Workflows. Whenever it needs the person (a card,
       // a result, a problem) it shows in Needs you like every task (web/Bots.tsx).
       if (!q && botAway(t, v, !!getCaps().bots)) continue;
+      // The nightly care task has no row in Needs you or Working while it has nothing for the person (Scheduled keeps it).
+      if (!q && quietAway(t, v)) continue;
       out[v].push(t);
     }
     for (const v of Object.keys(out) as View[]) out[v].sort(sort);
@@ -2254,8 +2256,8 @@ export function App() {
   const leftAt = useRef(-1);
   // The Workflows page (wide screen): every task with a workflow, also while it runs or needs the person (no Bots).
   const flowTasks = useMemo(
-    () => [...byTab.workflows, ...byTab.input, ...byTab.working].filter((t, i, all) => !!t.workflow?.jobs.length && !t.bot && all.indexOf(t) === i),
-    [byTab],
+    () => [...byTab.workflows, ...byTab.input, ...byTab.working, ...filterTasks(tasks, who).filter((t) => t.quiet && t.status !== "archived")].filter((t, i, all) => !!t.workflow?.jobs.length && !t.bot && all.indexOf(t) === i),
+    [byTab, tasks, who], // eslint-disable-line react-hooks/exhaustive-deps
   );
   // The sidebar groups its rows by the person's groups (Personal and the companies): a Bot by its company, any other
   // task by the group of its issue; a task without either ("" here) gets its own "No group" section at the end.

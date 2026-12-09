@@ -130,6 +130,8 @@ export type Task = {
   parentTaskId?: string | null;
   /** A side chat (web/sidechats.ts): the main task it belongs to; it shows as a tab of that task, not in the lists. */
   sideOf?: string | null;
+  /** The nightly care task: its idle row stays out of Needs you and Working (web/view.ts quietAway). */
+  quiet?: boolean;
   /** How many agent mails led to this task. */
   mailHop?: number;
 };
