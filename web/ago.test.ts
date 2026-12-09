@@ -59,3 +59,16 @@ test("agoText date: just now, minutes, hours and locale-date fallback at >= 24h"
   const tenDaysAgo = NOW - 10 * DAY;
   assert.equal(agoText(tenDaysAgo, NOW, { date: true }), new Date(tenDaysAgo).toLocaleDateString(undefined, { day: "numeric", month: "short" }));
 });
+
+test("agoText follows the UI language", async () => {
+  const { setLang } = await import("./i18n.ts");
+  setLang("de");
+  try {
+    assert.equal(agoText(NOW, NOW), "gerade eben");
+    assert.equal(agoText(NOW - 5 * MIN, NOW), "vor 5 Min.");
+    assert.equal(agoText(NOW - 3 * DAY, NOW), "vor 3 T.");
+    assert.equal(agoText(NOW - 12 * SEC, NOW, { seconds: true }), "vor 12 s");
+  } finally {
+    setLang("en");
+  }
+});

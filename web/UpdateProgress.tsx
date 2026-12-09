@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { updateView, type UpdateFeed } from "./updateprogress.ts";
 import { CloseX, Dot, Progress } from "./ui.tsx";
+import { useT } from "./i18n.ts";
 
 function clock(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -11,6 +12,7 @@ function clock(ms: number) {
 }
 
 export function UpdatePanel({ feed, startedAt, onClose, onRetry }: { feed: UpdateFeed; startedAt: number; onClose: () => void; onRetry?: () => void }) {
+  const tr = useT();
   const v = updateView(feed);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -24,7 +26,7 @@ export function UpdatePanel({ feed, startedAt, onClose, onRetry }: { feed: Updat
         <Dot tone={v.tone === "done" ? "ok" : v.tone === "failed" ? "bad" : "info"} pulse={v.tone === "busy"} />
         <strong>{v.title}</strong>
         {v.tone === "busy" && <span className="up-clock">{clock(now - startedAt)}</span>}
-        <CloseX label="Close" tip={v.tone === "busy" ? "Hide · it goes on, ⇧U shows it again" : "Close"} onClick={onClose} />
+        <CloseX label={tr("Close")} tip={v.tone === "busy" ? tr("Hide · it goes on, ⇧U shows it again") : tr("Close")} onClick={onClose} />
       </div>
       <ol className="up-steps">
         {v.steps.map((s) => (
@@ -33,14 +35,14 @@ export function UpdatePanel({ feed, startedAt, onClose, onRetry }: { feed: Updat
           </li>
         ))}
       </ol>
-      <Progress value={v.percent} tone={v.tone === "done" ? "ok" : v.tone === "failed" ? "bad" : "info"} moving={v.moving} label="Update progress" />
+      <Progress value={v.percent} tone={v.tone === "done" ? "ok" : v.tone === "failed" ? "bad" : "info"} moving={v.moving} label={tr("Update progress")} />
       <div className="up-line">
         <span>{v.line}</span>
         {v.detail && <span className="up-detail">{v.detail}</span>}
       </div>
       {v.tone === "failed" && onRetry && (
-        <button type="button" className="btn sm" onClick={onRetry} data-tip="Try again · ⇧U">
-          Try again <kbd>⇧U</kbd>
+        <button type="button" className="btn sm" onClick={onRetry} data-tip={tr("Try again · ⇧U")}>
+          {tr("Try again")} <kbd>⇧U</kbd>
         </button>
       )}
     </div>
