@@ -77,7 +77,7 @@
     "test": "node --test --test-concurrency=4 --test-timeout=120000 --test-force-exit server/*.test.ts web/*.test.ts web/ui/*.test.ts electron/*.test.cjs kit/test/*.test.mjs scripts/*.test.mjs push-relay/*.test.mjs setup-relay/*.test.mjs",
     "test:kit": "node --test kit/test/*.test.mjs",
     "licenses:check": "node scripts/licenses-check.mjs",
-    "design:check": "node scripts/design-lint.mjs",
+    "design:check": "node scripts/tokens.mjs --check && node scripts/design-lint.mjs",
     "chrome-extension:build": "node scripts/build-chrome-extension.mjs"
   }
 }

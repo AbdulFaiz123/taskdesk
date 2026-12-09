@@ -19,7 +19,7 @@ Android (`android/…/Theme.kt`) apps use the same colors, radii and button kind
 4. **Rows.** The name first, its meta under it; a state is a badge (`.badge`, `.badge.outline`, `.badge.ok`,
    `.badge.bad`), not a long "a · b · c" text on the right. The row's main action is an outline button; the rest goes
    into its ⋯ menu.
-5. **Colors.** Only the tokens in `:root` of `web/styles.css`. Green means live or connected, red means failed or
+5. **Colors.** Only the tokens of `design/tokens.json` (generated into `web/tokens.css`, `node scripts/tokens.mjs`). Green means live or connected, red means failed or
    destructive; nothing else is colored.
 6. **Type.** Only the sizes of the type scale (`--fs-*`). Page titles `--fs-2xl`, group titles `--fs-lg`, body
    `--fs-md`, meta `--fs-sm`.

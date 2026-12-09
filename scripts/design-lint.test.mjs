@@ -17,7 +17,7 @@ test('CSS: raw values outside :root are findings, tokens are not', () => {
     '.c { font-size: 12px; }',
     '.d { border-radius: 10px; }',
     '.e { z-index: 40; }',
-    '.f { border-radius: 999px; z-index: 1; font-size: 0; }',
+    '.f { border-radius: 999px; z-index: 5; font-size: 0; }',
     '.g { background: rgb(var(--ink-rgb) / .1); }',
     '.h { background: rgba(0,0,0,.5); }',
     '.j { font: 600 12px/1 var(--font-mono); }',

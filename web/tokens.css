@@ -1,0 +1,57 @@
+/* Generated from design/tokens.json by scripts/tokens.mjs: do not edit here (CI checks it). */
+:root {
+  --bg: #ffffff;
+  --surface: #ffffff; --surface-hover: #f4f4f5; --surface-strong: #e4e4e7;
+  --sidebar: #fafafa; --sidebar-hover: #f4f4f5; --sidebar-sel: #e4e4e7;
+  --line: #e4e4e7; --line-soft: #d4d4d8;
+  --ink: #09090b; --ink-muted: #52525b; --ink-faint: #71717a; --ink-disabled: #a1a1aa;
+  --action: #18181b;
+  --on-action: #fafafa;
+  --bubble-out: #f4f4f5;
+  --info: #4a5f7a; --info-soft: #edf0f4;
+  --danger: #b42318; --danger-soft: #fdecea;
+  --add: #15803d;
+  --del: #b42318;
+  --live: #16a34a;
+  --prio: #d97706; --prio-soft: #fdf3e3; --prio-line: #f2c57c;
+  --skeleton: #f4f4f5;
+  --shadow-card: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 0.04); --shadow-dialog: 0 16px 40px -8px rgb(var(--ink-rgb) / 0.22), 0 2px 6px rgb(var(--ink-rgb) / 0.06);
+  --scrim: rgb(28 25 23 / 0.2);
+  --ring: #a1a1aa;
+  --ink-rgb: 9 9 11;
+  --code-bg: #18181b; --code-ink: #f4f4f5;
+  --control-h-sm: 32px; --control-h: 36px;
+  --radius-xs: 6px; --radius-sm: 8px; --radius-md: 8px; --radius-lg: 10px; --radius-bubble: 12px;
+  --fs-2xs: 11px; --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-base: 15px; --fs-lg: 16px; --fs-xl: 18px; --fs-2xl: 22px; --fs-3xl: 26px; --fs-4xl: 34px;
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif; --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
+  --radius-full: 999px;
+  --z-sticky: 10; --z-dropdown: 20; --z-popover: 40; --z-overlay: 50; --z-dialog: 60; --z-menu: 80; --z-toast: 90; --z-top: 120; --z-tooltip: 1000;
+  --dur-fast: 120ms; --dur: 150ms; --dur-slow: 240ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--ink-faint) 25%, transparent);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #09090b;
+    --surface: #09090b; --surface-hover: #18181b; --surface-strong: #27272a;
+    --sidebar: #0c0c0e; --sidebar-hover: #18181b; --sidebar-sel: #27272a;
+    --line: #27272a; --line-soft: #3f3f46;
+    --ink: #fafafa; --ink-muted: #a1a1aa; --ink-faint: #8b8b94; --ink-disabled: #52525b;
+    --action: #fafafa;
+    --on-action: #18181b;
+    --bubble-out: #27272a;
+    --info: #9fb2cc; --info-soft: #1f2630;
+    --danger: #f07a6e; --danger-soft: #2d1a17;
+    --add: #4ade80;
+    --del: #f87171;
+    --live: #4ade80;
+    --prio: #f59e0b; --prio-soft: #2e2416; --prio-line: #7a5520;
+    --skeleton: #18181b;
+    --shadow-card: 0 0 0 1px var(--line); --shadow-dialog: 0 0 0 1px rgb(255 255 255 / 0.08), 0 16px 40px -8px rgb(0 0 0 / 0.6);
+    --scrim: rgb(0 0 0 / 0.5);
+    --ring: #52525b;
+    color-scheme: dark;
+  }
+}

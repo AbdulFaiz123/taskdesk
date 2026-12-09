@@ -6,7 +6,7 @@
 //   color-raw       a hex, rgb() or hsl() color outside the token files (CSS :root blocks, Theme.swift, Theme.kt)
 //   font-size-raw   a CSS font-size that is not a var(--fs-*) token
 //   radius-raw      a CSS border-radius in px that is not a var(--radius-*) token (0, 50 %, 999px pills are fine)
-//   z-index-raw     a CSS z-index number instead of a var(--z-*) layer
+//   z-index-raw     a CSS z-index of 10 or more instead of a var(--z-*) layer (0-9 order things inside one part)
 //   inline-style    a React style={{…}} with a fixed color, size, radius or layer (dynamic values are fine)
 //   svg-inline      an <svg> outside web/icons.tsx and the brand logo files
 //   dialog-raw      role="dialog" outside the shared parts (web/ui.tsx, web/ui/)
@@ -99,7 +99,7 @@ export function lintText(file, text, defined = null) {
       const rad = /(?:^|[;{\s])border(?:-(?:top|bottom)-(?:left|right))?-radius\s*:\s*([^;}]+)/.exec(l)
       if (rad && /(?<![\w-])(?!0px)[1-9]\d*(?:\.\d+)?px/.test(rad[1]) && !/^\s*(?:999|9999)px\s*$/.test(rad[1])) hit('radius-raw', i)
       const z = /(?:^|[;{\s])z-index\s*:\s*(-?\d+)/.exec(l)
-      if (z && !['0', '1', '-1', 'auto'].includes(z[1])) hit('z-index-raw', i)
+      if (z && Math.abs(Number(z[1])) >= 10) hit('z-index-raw', i)
     } else if (kind === 'tsx') {
       if (HEX.test(l.replace(/href=["'][^"']*["']|#\/[\w/-]+|url\(#[^)]*\)/g, '')) || CSS_FN_COLOR.test(l)) hit('color-raw', i)
       if (/style=\{\{/.test(l) && INLINE_STYLE.test(l.slice(l.indexOf('style={{')))) hit('inline-style', i)
