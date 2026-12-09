@@ -5110,7 +5110,7 @@ export function App() {
       onRemindCustom={() => !denied(task, "remind") && setRemind(true)}
       onNextMany={(idx, note) => void pickNextMany(idx, note)}
       onExplain={(cardId, index) => {
-        flash(tr("Asked the agent to explain it. The card stays open."));
+        flash(tr("Asked the agent to explain it. The card waits folded below the answer."));
         void api.explain(task.id, cardId, index).catch((e: Error) => flash(tr("Not sent: {error}", { error: e.message })));
       }}
       onTodo={(i, done) => {

@@ -400,7 +400,7 @@ export const DE_APP: Record<string, string> = {
   'The server\'s Chrome, where agents sign in and work: watch it, sign in yourself, paste keys': 'Das Chrome des Servers, in dem Agenten sich anmelden und arbeiten: zusehen, selbst anmelden, Schlüssel einfügen',
   'Open the live view · ⇧B': 'Live-Ansicht öffnen · ⇧B',
   'That task is gone.': 'Diese Aufgabe ist weg.',
-  'Asked the agent to explain it. The card stays open.': 'Der Agent soll es erklären. Die Karte bleibt offen.',
+  'Asked the agent to explain it. The card waits folded below the answer.': 'Der Agent soll es erklären. Die Karte wartet eingeklappt unter der Antwort.',
   'Back in Needs you: {title}': 'Zurück in „Braucht dich“: {title}',
   'This task has no conversation yet.': 'Diese Aufgabe hat noch keine Unterhaltung.',
   'Conversation cleared: the next message starts a new session.': 'Unterhaltung geleert: die nächste Nachricht startet eine neue Sitzung.',

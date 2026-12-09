@@ -39,9 +39,14 @@ happened. There is no pinned dock and no Questions column: the open card is the 
   answer it.
 - **Questions and answers** show in the chat like every message: the person's question (tagged "question only"), what
   the agent looked at, then its answer as plain text. An Explain click shows as a short message ("Explain “EU”").
-- **Explain goes below the open card.** An Explain click on the open card, what the agent looked at and its answer
-  show under that card, not above it (`belowCardFrom` in `web/dock.ts`): the card stays where it is and the newest
-  thing is at the bottom. Once the card is answered, everything is in the stream in its order again.
+- **The open card folds once the person sends something while it stays open** (an Explain click, a question with Q,
+  a question the agent only answered on a done card): it becomes one line at the end of the stream ("Done · <first
+  line>", the question, "Taskdesk suggests · …"), and the person's message and the agent's answer show right above it,
+  so the person sees at once that it went out and then the answer. A click on the line (or a number key) shows the card
+  whole again, until the next such message folds it again; a new card comes in open. An Explain folds it at once, before
+  the service has the click. `sentAfterCard`/`cardFolded` in `web/dock.ts`, `FoldedOpenCard` in `web/Dock.tsx`; the
+  iPhone (`CardFold` in `Dock.swift`, the folded `DockLine`) and Android (`Cards.sentAfterCard`, `FoldedOpenCard`) do
+  the same and run the cases of `web/cardfold.cases.json`.
 - **Q** (or "Ask" next to the closed reply box) opens the reply box as a question field: it sends `wait` (the agent
   only answers, the task stays where it was). ↵ opens it as the normal reply box, which sends `continue`.
 - **Web: the closed reply box** is one quiet field ("Reply", or the draft's first line) with ↵, and "Ask" with Q next
@@ -148,7 +153,8 @@ cannot sign itself; the page opens in a window of its own on the device the pers
   `orchestratorSystem`).
 - Archive with open to-dos: archives; the to-dos stay in Your to-dos (`Task.openTodos`). Archive's tooltip says so.
 - A normal reply folds the done card into the chat (one line) and the dock goes away while the agent works. A side
-  question (Questions panel) or an Explain does **not** fold it.
+  question or an Explain does **not** close it: it stays open, folded to its line below the answer (see "The open card
+  folds" above).
 
 ### Taskdesk suggests (proposals)
 

@@ -180,6 +180,34 @@ object Cards {
         return if (pending == "reply" && asksSomething(last.text ?: "")) null else last.id
     }
 
+    /**
+     * The person's messages after the open card while it stays open (an Explain, a question): the card then folds to one
+     * line at the end of the chat, so the message and the agent's answer show right above it (web/dock.ts
+     * `sentAfterCard`, the cases of web/cardfold.cases.json).
+     */
+    fun sentAfterCard(events: List<ChatEvent>, cardId: String): Int {
+        val at = events.indexOfFirst { it.id == cardId }
+        if (at < 0) return 0
+        return events.drop(at + 1).count { it.kind == "user" && it.hidden == null && (it.by == "person" || it.by == "coordinator") && it.voice?.state != "empty" }
+    }
+
+    /** Whether the open card shows as its folded line. `fold`: a card folded at once by a tap on this phone (an
+     *  Explain); `opened`/`openedAt`: the card the person opened again and how many messages were after it then. */
+    fun cardFolded(cardId: String, sent: Int, fold: String?, opened: String?, openedAt: Int): Boolean {
+        if (opened == cardId && openedAt == sent && fold != cardId) return false
+        return sent > 0 || fold == cardId
+    }
+
+    /** What the folded line of the open card says (web/dock.ts `foldLineText`). */
+    fun foldLineText(card: ChatEvent): String {
+        fun first(t: String?) = t.orEmpty().replace(Regex("[*`_#>]"), "").lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }.orEmpty()
+        return when {
+            card.kind == "done" -> "Done · " + first(card.summary)
+            card.proposal != null -> "Taskdesk suggests · " + first(card.question)
+            else -> first(card.question)
+        }
+    }
+
     /** The first sentence of a done card's summary: what an older done card folds to. */
     fun firstSentence(text: String): String {
         val t = text.trim().replace(Regex("[*_`#]"), "").lineSequence().firstOrNull { it.isNotBlank() }.orEmpty().trim()

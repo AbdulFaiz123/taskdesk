@@ -44,6 +44,11 @@ struct TaskDetailView: View {
     @FocusState private var focused: Bool
     /// Files dragged over the chat (iPad): the drop target shows.
     @State private var dropTarget = false
+    /// The open card folded to one line (CardFold): a card folded at once by a tap here (an Explain), and the card the
+    /// person opened again with how many of their messages were after it then.
+    @State private var cardFold: String?
+    @State private var cardOpened: String?
+    @State private var cardOpenedAt = 0
     /// Cards unfolded in the chat. The open card is the chat's last item (one scrolling pane, docs/cards.md §1): its
     /// height and where its top is in the visible chat; once it is out of sight, a line above the reply box leads back.
     @State private var unfolded: Set<String> = []
@@ -359,8 +364,18 @@ struct TaskDetailView: View {
                     if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true) }
                     if let t = task, !t.busy, t.status == "input", t.pending == "error" || t.pending == "stopped" { resumeLine(error: t.pending == "error") }
                     if dockIds.isEmpty, replyArchive { replyArchiveRow }
-                    // The open card, at the end of the chat: it scrolls with the messages like any of them.
-                    if !dockIds.isEmpty {
+                    // The open card, at the end of the chat: it scrolls with the messages like any of them. Folded to one
+                    // line once the person sent something while it stays open, so their message and the answer show.
+                    if !dockIds.isEmpty, dockFolded, let id = openCardId {
+                        DockLine(text: dockLineText, icon: "chevron.up") {
+                            cardFold = nil; cardOpened = id; cardOpenedAt = sentAfterCard
+                            cardJump += 1
+                        }
+                        .accessibilityHint("Shows the whole card")
+                        .id("card")
+                        .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { dockHeight = $0 }
+                        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { cardTop = $0 }
+                    } else if !dockIds.isEmpty {
                         dockContent
                             .disabled(store.offline)
                             .opacity(store.offline ? 0.55 : 1)
@@ -809,6 +824,15 @@ struct TaskDetailView: View {
         }
     }
 
+    /// The open card (the one dockContent draws).
+    private var openCardId: String? { focusedAsk?.id ?? dockProposal?.id ?? dockDone?.id }
+    private var sentAfterCard: Int { openCardId.map { CardFold.sentAfter(events, card: $0) } ?? 0 }
+    /// The open card shows as its folded line (CardFold, web/dock.ts cardFolded).
+    private var dockFolded: Bool {
+        guard let id = openCardId else { return false }
+        return CardFold.folded(card: id, sent: sentAfterCard, fold: cardFold, opened: cardOpened.map { (id: $0, n: cardOpenedAt) })
+    }
+
     /// What the line back to the card says.
     private var dockLineText: String {
         if let a = focusedAsk { return a.question ?? "Needs you" }
@@ -1216,9 +1240,11 @@ struct TaskDetailView: View {
         Task { await store.run(taskId, "place", body: ["place": p.id]); await load() }
     }
 
-    /// "Explain" next to an option or a next step: the agent explains it in an answer card. Nothing is picked; the card
-    /// stays open with its buttons (server/routes/tasks.ts, action "explain").
+    /// "Explain" next to an option or a next step: the agent explains it in the chat. Nothing is picked; the card stays
+    /// open, folded to one line below the answer until the person taps it (server/routes/tasks.ts, action "explain").
     private func explain(_ cardId: String, _ index: Int) {
+        // The card folds at once: the click and then the agent's answer show right above its line.
+        cardFold = cardId
         let id = taskId
         let st = store
         Task {

@@ -38,9 +38,9 @@ import { Md, ago, duration, kTok, tildify } from "./md.tsx";
 import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { Avatar } from "./Team.tsx";
-import { askIsOpen, belowCardFrom, cardAnswers, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
+import { askIsOpen, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
 import { archiveKey } from "./view.ts";
-import { OpenCards } from "./Dock.tsx";
+import { DOCK_KEY, FoldedOpenCard, OpenCards } from "./Dock.tsx";
 import { closeAnswered } from "./approval.ts";
 import { ChatFind } from "./ChatFind.tsx";
 import { planOf, showPlan } from "./plan.ts";
@@ -2131,12 +2131,33 @@ export function Chat(props: {
   // ends there (also when the task waits for a card that is not on the screen: never a dead end; dock.ts).
   const replyArchiveId = live && canDo(task, "archive") ? replyArchiveOf(events ?? [], dock, task, openAsks.length) : null;
   const focused = dock.asks[0] ?? null;
-  // An Explain click and its answer show below the open card, not above it (dock.ts belowCardFrom).
-  const belowId = useMemo(() => belowCardFrom(events ?? [], dock), [events, dock]);
-  const belowAt = belowId ? items.findIndex((it) => it.type === "event" && it.ev.id === belowId) : -1;
-  const cut = belowAt < 0 ? shown.length : Math.max(0, belowAt - (items.length - shown.length));
-  const above = shown.slice(0, cut);
-  const below = shown.slice(cut);
+  // The open card folds to one line once the person sends something while it stays open (an Explain click, a question
+  // with Q): their message and the agent's answer show right above it (dock.ts sentAfterCard, docs/cards.md).
+  const openCard = openCardOf(dock);
+  const sentAfter = useMemo(() => (openCard ? sentAfterCard(events ?? [], openCard.id) : 0), [events, openCard]);
+  const [fold, setFold] = useState<CardFold>(NO_FOLD);
+  const folded = !!openCard && cardFolded(openCard.id, sentAfter, fold);
+  const unfold = useCallback(() => {
+    if (!openCard) return;
+    setFold({ fold: null, opened: { id: openCard.id, n: sentAfter } });
+    stick.current = true;
+  }, [openCard, sentAfter]);
+  // A number key on the folded line opens the card first (no pick of an option the person cannot see).
+  useEffect(() => {
+    if (!folded) return;
+    const h = () => unfold();
+    window.addEventListener(DOCK_KEY, h);
+    return () => window.removeEventListener(DOCK_KEY, h);
+  }, [folded, unfold]);
+  const onExplain = useCallback(
+    (cardId: string, index: number) => {
+      // Folds at once, before the service has the click: the chat shows it and then the answer.
+      setFold({ fold: cardId, opened: null });
+      stick.current = true;
+      props.onExplain(cardId, index);
+    },
+    [props.onExplain],
+  );
   const writeOpen = useRef<string | null>(null);
   const onWrite = useCallback(() => {
     // Once per card (it opens the reply box when it shows), and again on a click.
@@ -2601,13 +2622,16 @@ export function Chat(props: {
               <div />
             </div>
           ) : (
-            above.map(withMark)
+            shown.map(withMark)
           )}
-          {below.length === 0 && liveRows}
+          {liveRows}
           {/* An approval this task waits for (1Password, a card, a protected account, an SMS code): Touch ID / iPhone. */}
           {task.id && <SiteLoginRequests taskId={task.id} />}
-          {/* What needs the person: the open card, the last thing in the stream. Only an Explain click and its
-              answer show below it. */}
+          {/* What needs the person: the open card, the last thing in the stream; folded to one line once the person
+              sent something while it stays open. */}
+          {folded && openCard ? (
+            <FoldedOpenCard card={openCard} onOpen={unfold} />
+          ) : (
             <OpenCards
               task={task}
               events={events ?? []}
@@ -2628,7 +2652,7 @@ export function Chat(props: {
                 void props.onReply(reply, "continue", askId);
               }}
               onCommand={props.onCommand}
-              onExplain={props.onExplain}
+              onExplain={onExplain}
               onRemind={props.onRemind}
               onArchive={props.onArchive}
               onNext={(i, note) => {
@@ -2649,8 +2673,7 @@ export function Chat(props: {
               onTodo={props.onTodo}
               onWrite={onWriteOnce}
             />
-          {below.map(withMark)}
-          {below.length > 0 && liveRows}
+          )}
           {task.pending === "limit" && task.status === "input" && (
             <div className="limit-banner">
               <span>

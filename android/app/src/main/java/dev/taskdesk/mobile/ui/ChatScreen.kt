@@ -234,11 +234,22 @@ fun ChatScreen(
         if (seen == null || at <= seen || openPreview == null) return@LaunchedEffect
         if (previewBeside) { fresh = null; openPreview(newest) } else fresh = newest
     }
+    // The open card folds to one line once the person sent something while it stays open (an Explain, a question):
+    // their message and the agent's answer show right above it (web/dock.ts sentAfterCard). A tap opens it again.
+    var cardFold by remember(task?.id) { mutableStateOf<String?>(null) }
+    var cardOpened by remember(task?.id) { mutableStateOf<String?>(null) }
+    var cardOpenedAt by remember(task?.id) { mutableStateOf(0) }
+    val sentAfter = dock.card?.let { Cards.sentAfterCard(events, it.id) } ?: 0
+    val folded = dock.card?.let { Cards.cardFolded(it.id, sent = sentAfter, fold = cardFold, opened = cardOpened, openedAt = cardOpenedAt) } ?: false
+    val openCards = remember(cards) {
+        // An Explain folds the card at once, before the service has the click.
+        CardActions(cards.pick, { id, i -> cardFold = id; cards.explain(id, i) }, cards.remindOption, cards.remindStep, cards.run, cards.next, cards.todo, cards.archive, cards.openUrl, cards.openBrowser)
+    }
     val total = rows.size + (if (dock.card != null) 1 else 0)
     // New rows scroll to the end; a fold, an unfold or a turn of the screen (the same rows) keeps where the chat was.
     var scrolledFor by rememberSaveable(task?.id) { mutableStateOf("") }
-    LaunchedEffect(total, dock.card?.id) {
-        val at = "$total/${dock.card?.id}"
+    LaunchedEffect(total, dock.card?.id, folded) {
+        val at = "$total/${dock.card?.id}/$folded"
         if (total > 0 && at != scrolledFor) list.animateScrollToItem(total - 1)
         scrolledFor = at
     }
@@ -452,9 +463,10 @@ fun ChatScreen(
             approvals?.let { a -> item(key = "approvals") { a() } }
             dock.card?.let { c ->
                 item(key = "open-" + c.id) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (folded) FoldedOpenCard(Cards.foldLineText(c)) { cardFold = null; cardOpened = c.id; cardOpenedAt = sentAfter }
+                    else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         MediaList(Media.of(c))
-                        if (c.kind == "done") OpenDoneCard(c, cards) else OpenAskCard(c, cards)
+                        if (c.kind == "done") OpenDoneCard(c, openCards) else OpenAskCard(c, openCards)
                     }
                 }
             }

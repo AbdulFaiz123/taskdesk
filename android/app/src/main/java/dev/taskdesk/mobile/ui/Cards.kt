@@ -1,6 +1,10 @@
 package dev.taskdesk.mobile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +56,23 @@ class CardActions(
     /** The server browser's live view, on the card's sign-in page (null: what is open). */
     val openBrowser: (String?) -> Unit = {},
 )
+
+/** The open card folded to one line (Cards.cardFolded): the person sent something while it stays open, so their
+ *  message and the agent's answer show right above it. A tap shows the whole card (iPhone DockLine, web FoldedOpenCard). */
+@Composable
+fun FoldedOpenCard(text: String, onOpen: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).background(p.surface, RoundedCornerShape(14.dp)).border(1.dp, p.line, RoundedCornerShape(14.dp))
+            .clickable(onClickLabel = "Show the whole card", onClick = onOpen).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(Modifier.size(7.dp).background(p.ink, CircleShape))
+        Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Icon(Icons.Filled.KeyboardArrowUp, null, tint = p.inkMuted, modifier = Modifier.size(18.dp))
+    }
+}
 
 /** The raised card of the Mac app (Theme.swift raisedCard) with its head. */
 @Composable
