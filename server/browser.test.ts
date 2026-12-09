@@ -619,6 +619,25 @@ test('isolated context: the task\'s tab there shows by its address, as pictures 
   assert.ok(await until(() => view.viewerCount === 0));
 });
 
+test('live video after a service restart: a new connection to the kept Chrome starts the video at the first try', { skip }, async () => {
+  const m = await start();
+  const { LiveVideo } = await import('./livevideo.ts');
+  const c0 = await m.caller();
+  const { targetId } = await c0.cdp.call<{ targetId: string }>('Target.createTarget', { url: pageUrl, background: true });
+  try {
+    // Each round is a service start: a fresh connection and a fresh LiveVideo; Chrome (and its extension) stays.
+    for (let round = 0; round < 2; round++) {
+      const c = await m.caller();
+      const lv = new LiveVideo(() => c.cdp);
+      await lv.show(targetId, pageUrl, 800, 600); // threw "No target with given id found" in the second round
+      c.client.close();
+    }
+  } finally {
+    await c0.cdp.call('Target.closeTarget', { targetId }).catch(() => {});
+    c0.client.close();
+  }
+});
+
 test('live view on a phone: the mobile site (phone user agent), a switch to the desktop site, plain again after', { skip }, async () => {
   const m = await start();
   const page = http.createServer((q, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<body>${q.headers['sec-ch-ua-mobile'] ?? ''}|${q.headers['user-agent']}</body>`));

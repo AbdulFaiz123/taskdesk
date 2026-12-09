@@ -105,12 +105,21 @@ export class LiveVideo {
     if (cdp !== this.cdp) this.reset();
     this.cdp = cdp;
     this.ready ??= (async () => {
+      type T = { targetId: string; type: string; url: string };
+      const ours = async () =>
+        (await cdp.call<{ targetInfos: T[] }>('Target.getTargets')).targetInfos.filter((x) => x.url.startsWith(`chrome-extension://${LIVE_VIDEO_ID}/`));
+      // A Chrome the browser host kept across a service restart has the extension already: loading it again reloads
+      // it, and its old service worker and offscreen page go away a moment later. Their targets are not ours to use
+      // (attaching to one failed with "No target with given id found", so the first video after every deploy failed
+      // and the phones stayed on the slower pictures).
+      const old = new Set((await ours().catch(() => [])).map((t) => t.targetId));
       const { id } = await cdp.call<{ id: string }>('Extensions.loadUnpacked', { path: LIVE_VIDEO_DIR }, undefined, CALL_MS);
       if (id !== LIVE_VIDEO_ID) throw new Error('The live video extension has an unexpected id.');
-      const find = async (pred: (t: { type: string; url: string }) => boolean) => {
+      const find = async (pred: (t: T) => boolean) => {
         for (let i = 0; i < 50; i++) {
-          const { targetInfos } = await cdp.call<{ targetInfos: { targetId: string; type: string; url: string }[] }>('Target.getTargets');
-          const t = targetInfos.find((x) => x.url.startsWith(`chrome-extension://${id}/`) && pred(x));
+          const list = (await ours()).filter(pred);
+          // A new target first; an old one only when none came for 3 s (Chrome kept it: no reload happened).
+          const t = list.find((x) => !old.has(x.targetId)) ?? (i >= 30 ? list[0] : undefined);
           if (t) return t.targetId;
           await new Promise((r) => setTimeout(r, 100));
         }
