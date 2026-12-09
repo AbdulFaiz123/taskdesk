@@ -126,10 +126,11 @@ export function Segmented<T extends string>({ value, onChange, options, label, t
 }
 
 /** A round toggle or small action in a row of choices (filters, groups, owners). `on` marks it picked and sets
- *  aria-pressed (leave it out for a plain action); `tab` makes it a tab (aria-selected) in a tablist; `square` for an
+ *  aria-pressed (leave it out for a plain action); `tab` makes it a tab (aria-selected) in a tablist, `radio` one
+ *  choice of a radiogroup (aria-checked); `square` for an
  *  icon alone (give it an aria-label). */
-export function Chip({ on, tab = false, size = "md", square = false, className, type = "button", children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { on?: boolean; tab?: boolean; size?: "sm" | "md"; square?: boolean }) {
-  const state = tab ? { role: "tab", "aria-selected": !!on } : on === undefined ? {} : { "aria-pressed": on };
+export function Chip({ on, tab = false, radio = false, size = "md", square = false, className, type = "button", children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { on?: boolean; tab?: boolean; radio?: boolean; size?: "sm" | "md"; square?: boolean }) {
+  const state = tab ? { role: "tab", "aria-selected": !!on } : radio ? { role: "radio", "aria-checked": !!on } : on === undefined ? {} : { "aria-pressed": on };
   return (
     <button type={type} className={chipClass(!!on, size, square, className)} {...state} {...rest}>
       {children}

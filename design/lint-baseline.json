@@ -59,7 +59,7 @@
   },
   "web/Bots.tsx": {
     "btn-class": 7,
-    "button-raw": 16
+    "button-raw": 9
   },
   "web/Browser.tsx": {
     "btn-class": 27,
@@ -386,7 +386,7 @@
     "font-size-raw": 24,
     "radius-raw": 136,
     "selector-dup": 11,
-    "styles-rule": 2785,
+    "styles-rule": 2781,
     "z-index-raw": 36
   }
 }

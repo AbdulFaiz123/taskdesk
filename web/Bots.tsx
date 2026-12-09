@@ -10,7 +10,7 @@ import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
 import { Avatar } from "./Team.tsx";
-import { InfoTip, Select, Dot, Progress, Badge, Card } from "./ui.tsx";
+import { InfoTip, Select, Dot, Progress, Badge, Card, Button, Chip, Segmented } from "./ui.tsx";
 import { Page } from "./Page.tsx";
 import { BotFace, BotFaceEdit, FacePicker, faceText } from "./BotFace.tsx";
 import { agoText } from "./ago.ts";
@@ -531,11 +531,11 @@ function Owner({ was, owner, setOwner, team }: { was: string; owner: string; set
   return (
     <div className="bot-team">
       <span className="bot-team-label">{tr("Owner")}</span>
-      <div className="bot-levels" role="radiogroup" aria-label={tr("Owner")}>
+      <div className="bot-chips" role="radiogroup" aria-label={tr("Owner")}>
         {people.map((p) => (
-          <button type="button" key={p.id} role="radio" aria-checked={owner === p.id} className={owner === p.id ? "on" : ""} onClick={() => setOwner(p.id)}>
+          <Chip key={p.id} radio on={owner === p.id} onClick={() => setOwner(p.id)}>
             {p.name}
-          </button>
+          </Chip>
         ))}
       </div>
       <span className="bot-hint">
@@ -568,13 +568,13 @@ function TakeOver({ task, flash, onClose }: { task: Task; flash: (m: string) => 
     <div className="bot-team">
       <span className="bot-team-label">{tr("{name} hands this Bot over to you", { name: personName(task.owner) })}</span>
       <span className="bot-hint">{tr("It then runs as you, with your accounts and logins; its cards, approvals and to-dos come to you, and {name} leaves it. The open tasks it started for {name} come along. Its routines pause: resume them after a look.", { name: personName(task.owner) })}</span>
-      <div className="bot-levels">
-        <button type="button" className="on" disabled={busy} onClick={() => void act(false)}>
+      <div className="bot-chips">
+        <Button variant="primary" size="sm" disabled={busy} onClick={() => void act(false)}>
           {tr("Take it over")}
-        </button>
-        <button type="button" disabled={busy} onClick={() => void act(true)}>
+        </Button>
+        <Button size="sm" disabled={busy} onClick={() => void act(true)}>
           {tr("No")}
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -594,27 +594,27 @@ function Team({ owner, team, setTeam, manager, setManager, notify, setNotify }: 
   return (
     <div className="bot-team">
       <span className="bot-team-label">{tr("People")}</span>
-      <div className="bot-levels" role="group" aria-label={tr("People")}>
-        <button type="button" className="on" disabled title={tr("The owner is always on the team")}>
+      <div className="bot-chips" role="group" aria-label={tr("People")}>
+        <Chip on disabled title={tr("The owner is always on the team")}>
           {tr("{name} · owner", { name: personName(owner) })}
-        </button>
+        </Chip>
         {others.map((p) => (
-          <button type="button" key={p.id} role="checkbox" aria-checked={team.includes(p.id)} className={team.includes(p.id) ? "on" : ""} onClick={() => flip(p.id)}>
+          <Chip key={p.id} on={team.includes(p.id)} onClick={() => flip(p.id)}>
             {p.name}
-          </button>
+          </Chip>
         ))}
       </div>
       {team.length > 0 && (
         <>
           <span className="bot-team-label">{tr("When it needs someone")}</span>
-          <div className="bot-levels" role="radiogroup" aria-label={tr("Who it asks")}>
-            <button type="button" role="radio" aria-checked={notify === "manager"} className={notify === "manager" ? "on" : ""} onClick={() => setNotify("manager")}>
+          <div className="bot-chips" role="radiogroup" aria-label={tr("Who it asks")}>
+            <Chip radio on={notify === "manager"} onClick={() => setNotify("manager")}>
               {tr("Ask the manager")}
-            </button>
+            </Chip>
             <Select value={manager} onChange={setManager} disabled={notify !== "manager"} ariaLabel={tr("Manager")} options={crew.map((id) => ({ value: id, label: personName(id), icon: <Avatar person={id} size={18} /> }))} />
-            <button type="button" role="radio" aria-checked={notify === "team"} className={notify === "team" ? "on" : ""} onClick={() => setNotify("team")}>
+            <Chip radio on={notify === "team"} onClick={() => setNotify("team")}>
               {tr("Ask everyone")}
-            </button>
+            </Chip>
           </div>
           <span className="bot-hint">
             {tr("Everyone on the team sees the Bot and writes in its thread like in a group chat; it knows who wrote what.")}{" "}
@@ -629,12 +629,13 @@ function Team({ owner, team, setTeam, manager, setManager, notify, setNotify }: 
 function Levels({ level, setLevel }: { level: number; setLevel: (l: 0 | 1 | 2 | 3) => void }) {
   const tr = useT();
   return (
-    <div className="bot-levels" role="radiogroup" aria-label={tr("Level")}>
-      {LEVELS.map((l, i) => (
-        <button type="button" key={l} role="radio" aria-checked={i === level} className={i === level ? "on" : ""} onClick={() => setLevel(i as 0 | 1 | 2 | 3)} title={tr(LEVEL_HINT[i])}>
-          <b>{i}</b> {tr(l)}
-        </button>
-      ))}
+    <div className="bot-levels">
+      <Segmented
+        value={String(level)}
+        onChange={(v) => setLevel(Number(v) as 0 | 1 | 2 | 3)}
+        label={tr("Level")}
+        options={LEVELS.map((l, i) => ({ value: String(i), label: <><b>{i}</b> {tr(l)}</>, tip: tr(LEVEL_HINT[i]) }))}
+      />
       <span className="bot-hint">{tr(LEVEL_HINT[level])}</span>
     </div>
   );

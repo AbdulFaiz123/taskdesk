@@ -2265,11 +2265,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bot-faces button { width: 34px; height: 34px; font-size: var(--fs-xl); border: 0; border-radius: 9px; background: none; transition: transform 0.1s; }
 .bot-faces button:hover { background: var(--surface-hover); transform: scale(1.12); }
 .bot-faces button.on { background: var(--surface-strong); box-shadow: 0 0 0 1.5px var(--action); }
-.bot-levels { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.bot-levels button { height: 30px; padding: 0 11px; border: 0; border-radius: var(--radius-sm); background: var(--surface); box-shadow: 0 0 0 1px var(--line); color: var(--ink); font-size: var(--fs-xs); }
-.bot-levels button b { color: var(--ink-faint); margin-right: 3px; }
-.bot-levels button.on { background: var(--action); color: var(--on-action); box-shadow: none; }
-.bot-levels button.on b { color: inherit; opacity: 0.6; }
+.bot-levels, .bot-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bot-levels .seg b { margin-right: 3px; color: var(--ink-faint); }
 .bot-hint { flex-basis: 100%; font-size: var(--fs-xs); color: var(--ink-muted); }
 .bot-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .bot-end { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--danger); }
@@ -2283,7 +2280,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bot-team-label { font-size: var(--fs-xs); color: var(--ink-muted); }
 .bot-team select { height: 30px; border: 0; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-xs); padding: 0 8px; }
 .bot-team select:disabled { opacity: 0.5; }
-.bot-team button:disabled { opacity: 1; cursor: default; }
 .bot-team .bot-hint { font-size: var(--fs-xs); color: var(--ink-faint); }
 
 /* ── Version C: inbox focus with shadcn tokens ──────────────────────────────────────────────────────────────
