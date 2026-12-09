@@ -94,6 +94,9 @@ apt_get() {
     return "$rc"
   done
 }
+# apt-get update that retries a package mirror in the middle of a sync and then goes on with the lists from before
+# (scripts/server/apt-update.sh): one mirror out of sync must not stop every server update.
+apt_update() { wait_apt; "$ROOT/scripts/server/apt-update.sh" -o DPkg::Lock::Timeout="$APT_LOCK_WAIT"; }
 
 step "Checking this server"
 [ "$(id -u)" = 0 ] || fail "Run it as root: sudo $0"
@@ -156,7 +159,7 @@ if [ "${WITH_HARDEN:-0}" = 1 ]; then
 fi
 
 step "System packages"
-apt_get update -qq
+apt_update
 apt_get install -y -qq ca-certificates curl gnupg git jq rsync sudo unzip build-essential python3 ffmpeg procps qrencode xvfb xdotool >/dev/null
 ok "git, curl, jq, rsync, build tools, ffmpeg, qrencode"
 
@@ -166,7 +169,7 @@ if ! node_ok; then
   install -d -m 0755 /etc/apt/keyrings
   curl -fsSL https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key | gpg --dearmor --yes -o /etc/apt/keyrings/nodesource.gpg
   echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] https://deb.nodesource.com/node_$NODE_MAJOR.x nodistro main" >/etc/apt/sources.list.d/nodesource.list
-  apt_get update -qq
+  apt_update
   apt_get install -y -qq nodejs >/dev/null
 fi
 node_ok || fail "Node $(node -v 2>/dev/null) is too old: Taskdesk needs 22.18 or newer."
@@ -182,7 +185,7 @@ if ! have gh; then
   curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /etc/apt/keyrings/githubcli-archive-keyring.gpg
   chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
   echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" >/etc/apt/sources.list.d/github-cli.list
-  apt_get update -qq
+  apt_update
   apt_get install -y -qq gh >/dev/null
 fi
 ok "$(gh --version | head -1)"
@@ -205,7 +208,7 @@ elif ! have docker; then
   curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
   chmod a+r /etc/apt/keyrings/docker.asc
   echo "deb [arch=$ARCH signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${VERSION_CODENAME:-noble} stable" >/etc/apt/sources.list.d/docker.list
-  apt_get update -qq
+  apt_update
   apt_get install -y -qq docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin >/dev/null
   systemd_up && systemctl enable --now docker >/dev/null 2>&1 || true
   ok "$(docker --version)"
@@ -383,8 +386,18 @@ else
   chown -h "$USER_NAME:$USER_NAME" "$SKILL"
   (cd "$APP/skills/ui-walkthrough" && as_user npm install --silent --no-audit --no-fund)
 fi
-wait_apt
-(cd "$APP/skills/ui-walkthrough" && npx --yes playwright install-deps chromium >/dev/null)
+# Playwright runs its own `apt-get update`, so a package mirror in the middle of a sync fails it too: try again, and
+# keep the system libraries of an earlier install when it still fails.
+deps_ok=0
+for try in 1 2 3 4; do
+  wait_apt
+  if (cd "$APP/skills/ui-walkthrough" && npx --yes playwright install-deps chromium >/dev/null); then deps_ok=1; break; fi
+  [ "$try" -lt 4 ] && { warn "Playwright's system libraries: apt failed (a package mirror out of sync?), try $((try + 1)) of 4 in 30s"; sleep 30; }
+done
+if [ "$deps_ok" != 1 ]; then
+  compgen -G "$HOME_DIR/.cache/ms-playwright/chromium-*" >/dev/null || fail "Playwright's system libraries could not be installed (see above)"
+  warn "Playwright's system libraries not updated this time: the ones from the last install stay"
+fi
 (cd "$APP/skills/ui-walkthrough" && as_user npx --yes playwright install chromium >/dev/null)
 ok "Playwright Chromium and its system libraries"
 
