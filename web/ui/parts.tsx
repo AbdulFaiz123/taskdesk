@@ -3,7 +3,7 @@
 // `className="btn …"`, its own `role="dialog"` or its own <svg> (scripts/design-lint.mjs counts those).
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { I } from "../icons.tsx";
-import { badgeClass, buttonClass, iconButtonClass, noticeClass, type BadgeTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
+import { badgeClass, buttonClass, dotClass, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
 
 type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { className?: string; ref?: Ref<HTMLButtonElement> };
 
@@ -65,6 +65,12 @@ export function Notice({ tone = "neutral", inline = false, action, onClose, clos
       )}
     </Tag>
   );
+}
+
+/** A status dot: `tone` says the state (ok, wait, bad, info, warn, prio, muted, accent), `pulse` that it runs right
+ *  now. With `label` screen readers read it (and `tip` shows on hover); without, it is decoration next to words. */
+export function Dot({ tone = "muted", size = "md", pulse = false, label, tip, className }: { tone?: DotTone; size?: "sm" | "md"; pulse?: boolean; label?: string; tip?: string; className?: string }) {
+  return <span className={dotClass(tone, size, pulse, className)} {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })} data-tip={tip} />;
 }
 
 /** A key as it shows in buttons, tooltips and the ? help. */

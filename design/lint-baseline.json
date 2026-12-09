@@ -385,12 +385,12 @@
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 161,
+    "color-raw": 157,
     "css-unset": 13,
     "font-size-raw": 24,
     "radius-raw": 164,
     "selector-dup": 15,
-    "styles-rule": 2924,
+    "styles-rule": 2907,
     "z-index-raw": 40
   }
 }

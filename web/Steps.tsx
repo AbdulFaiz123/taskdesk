@@ -5,13 +5,14 @@
 import { useState } from 'react';
 import { I } from './icons.tsx';
 import { planHead, stepText, type PlanItem } from './plan.ts';
+import { Dot } from "./ui.tsx";
 
 const OPEN_KEY = 'stepsOpen';
 
 function Mark({ p, live }: { p: PlanItem; live: boolean }) {
   return (
     <span className={`step-mark ${p.status}${live ? '' : ' still'}`}>
-      {p.status === 'completed' ? <I.check /> : p.status === 'in_progress' ? live ? <span className="spin sm" /> : <span className="step-dot" /> : null}
+      {p.status === 'completed' ? <I.check /> : p.status === 'in_progress' ? live ? <span className="spin sm" /> : <Dot tone="ok" size="sm" /> : null}
     </span>
   );
 }

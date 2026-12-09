@@ -6,6 +6,7 @@ export type ButtonVariant = "outline" | "primary" | "ghost" | "danger" | "danger
 export type ButtonSize = "sm" | "md" | "lg";
 export type BadgeTone = "neutral" | "outline" | "ok" | "bad" | "warn" | "now";
 export type IconButtonSize = "xs" | "sm" | "md";
+export type DotTone = "ok" | "wait" | "bad" | "info" | "warn" | "prio" | "muted" | "accent";
 export type NoticeTone = "neutral" | "info" | "warn" | "danger";
 
 const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
@@ -33,9 +34,16 @@ export function noticeClass(tone: NoticeTone = "neutral", inline = false, extra?
   return join("notice", tone, inline && "inline", extra);
 }
 
+/** `.dot` with a tone: ok (green: live, connected, done), wait (an empty ring: not yet), bad (red), info, warn, prio
+ *  (needs you), muted, accent. sm is 6 px, md 8 px; `pulse` for something running right now. */
+export function dotClass(tone: DotTone = "muted", size: "sm" | "md" = "md", pulse = false, extra?: string) {
+  return join("dot", tone, size === "sm" && "sm", pulse && "pulse", extra);
+}
+
 /** Every variant a part has, for the gallery (#/design) and the tests. */
 export const BUTTON_VARIANTS: ButtonVariant[] = ["primary", "outline", "ghost", "danger", "danger-solid"];
 export const BUTTON_SIZES: ButtonSize[] = ["sm", "md", "lg"];
 export const BADGE_TONES: BadgeTone[] = ["neutral", "outline", "ok", "bad", "warn", "now"];
 export const NOTICE_TONES: NoticeTone[] = ["neutral", "info", "warn", "danger"];
 export const ICON_BUTTON_SIZES: IconButtonSize[] = ["xs", "sm", "md"];
+export const DOT_TONES: DotTone[] = ["ok", "wait", "bad", "info", "warn", "prio", "muted", "accent"];

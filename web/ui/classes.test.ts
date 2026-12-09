@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { buttonClass, iconButtonClass, badgeClass, noticeClass, BUTTON_VARIANTS, BUTTON_SIZES, BADGE_TONES, NOTICE_TONES, ICON_BUTTON_SIZES } from "./classes.ts";
+import { buttonClass, iconButtonClass, badgeClass, noticeClass, BUTTON_VARIANTS, BUTTON_SIZES, BADGE_TONES, NOTICE_TONES, ICON_BUTTON_SIZES, DOT_TONES, dotClass } from "./classes.ts";
 
 test("buttonClass: the classes web/styles.css styles", () => {
   assert.equal(buttonClass(), "btn");
@@ -26,6 +26,7 @@ test("every variant, size and tone has its CSS rule", () => {
   for (const s of BUTTON_SIZES) if (s !== "md") assert.ok(has(`.btn.${s}`), `.btn.${s}`);
   for (const t of BADGE_TONES) if (t !== "neutral") assert.ok(has(`.badge.${t}`), `.badge.${t}`);
   for (const t of NOTICE_TONES) assert.ok(has(`.notice.${t}`), `.notice.${t}`);
+  for (const t of DOT_TONES) assert.ok(has(`.dot.${t}`), `.dot.${t}`);
   for (const z of ICON_BUTTON_SIZES) if (z !== "md") assert.ok(has(`.icon-btn.${z}`), `.icon-btn.${z}`);
 });
 
@@ -34,4 +35,9 @@ test("noticeClass: a tone always, inline for text alone", () => {
   assert.equal(noticeClass("danger", true), "notice danger inline");
   assert.equal(noticeClass("info", false, "mrow"), "notice info mrow");
   assert.deepEqual(NOTICE_TONES, ["neutral", "info", "warn", "danger"]);
+});
+
+test("dotClass: a tone, small and pulsing when asked", () => {
+  assert.equal(dotClass(), "dot muted");
+  assert.equal(dotClass("ok", "sm", true, "x"), "dot ok sm pulse x");
 });

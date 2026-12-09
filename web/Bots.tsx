@@ -10,7 +10,7 @@ import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
 import { Avatar } from "./Team.tsx";
-import { InfoTip, Select } from "./ui.tsx";
+import { InfoTip, Select, Dot } from "./ui.tsx";
 import { Page } from "./Page.tsx";
 import { BotFace, BotFaceEdit, FacePicker, faceText } from "./BotFace.tsx";
 import { agoText } from "./ago.ts";
@@ -211,7 +211,7 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
                 <button type="button" key={b!.id} className={`bot-row slim ${b!.id === selected && !board ? "sel" : ""}`} onClick={() => onOpen(b!.id)}>
                   <span className="bot-face"><BotFace face={b!.bot.face} /></span>
                   <span className="bot-row-name">{b!.bot.name}</span>
-                  {(b!.stuck || needMe(b!)) && <span className={`bot-dot${b!.stuck ? " bad" : ""}`} title={b!.stuck ? `Stuck: ${b!.stuck.why}` : "Needs you"} />}
+                  {(b!.stuck || needMe(b!)) && <Dot tone={b!.stuck ? "bad" : "accent"} label={b!.stuck ? `Stuck: ${b!.stuck.why}` : "Needs you"} tip={b!.stuck ? `Stuck: ${b!.stuck.why}` : "Needs you"} />}
                 </button>
               ),
             )}

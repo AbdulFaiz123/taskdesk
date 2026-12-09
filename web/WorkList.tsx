@@ -10,6 +10,7 @@ import { cronText, nextRunText, schedTitle } from './Panel.tsx';
 import { pausedTip, runJobNow, toggleJob } from './jobs.tsx';
 import { isMine } from './team.ts';
 import { STATUS_LABEL, sortWork, type WorkItem, type WorkStatus } from './worklist.ts';
+import { Dot } from "./ui.tsx";
 
 export type WorkTab = 'doing' | 'backlog' | 'jobs' | 'done';
 /** Opens the work list on a tab (`add`: and puts the cursor into "Add work"). App opens the panel first. */
@@ -57,6 +58,8 @@ function ItemRow({ task, w, onRemove }: { task: Task; w: WorkItem; onRemove: (w:
   );
 }
 
+/** How the last run ended, as a dot's tone: quiet (nothing to say) green, a report blue, failed red, none grey. */
+const endTone = (end: string | undefined) => (end === "quiet" ? "ok" : end === "report" ? "info" : end === "failed" ? "bad" : "muted");
 const lastText = (j: WorkflowJob) =>
   !j.last ? (j.lastRunAt ? `Last run ${since(j.lastRunAt)}` : 'Not run yet') : `${since(j.last.at)}: ${j.last.text || (j.last.end === 'quiet' ? 'nothing new' : j.last.end === 'failed' ? 'failed' : 'reported')}`;
 
@@ -84,7 +87,7 @@ function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
           }}
         >
           <I.chevron />
-          <span className={`work-last-dot ${j.last?.end ?? 'none'}`} data-tip={`Last run: ${lastText(j)}`} />
+          <Dot tone={endTone(j.last?.end)} size="sm" className="work-last-dot" label={`Last run: ${lastText(j)}`} tip={`Last run: ${lastText(j)}`} />
           <span className="work-rtitle">{title}</span>
           {j.paused ? <span className="work-rtag">paused</span> : j.failures ? <span className="work-rtag warn" data-tip="Runs in a row that ended with Failed:; at 3 the job pauses">{j.failures} failed</span> : null}
         </button>
@@ -104,7 +107,7 @@ function RoutineRow({ task, j }: { task: Task; j: WorkflowJob }) {
             <span data-tip={`Cron: ${j.cron}`}>{cronText(j.cron)}</span> · <span data-tip={j.paused ? pausedTip(j) : 'Next run'}>{j.paused ? 'paused' : `next ${nextRunText(j.nextRunAt)}`}</span>
           </div>
           <div className={`work-last ${j.last?.end ?? 'none'}`} data-tip="How the last run ended">
-            <span className="work-last-dot" />
+            <Dot tone={endTone(j.last?.end)} size="sm" className="work-last-dot" />
             {lastText(j)}
           </div>
           <div className="work-rmore" title={[j.prompt, j.gate ? `Gate: ${j.gate}${j.skips ? ` (${j.skips} skipped)` : ''}` : '', j.tally ? `Since ${new Date(j.tally.since).toLocaleDateString()}: ${j.tally.checks} checks, ${j.tally.runs} runs, ${j.tally.quiet} quiet` : ''].filter(Boolean).join('\n')}>

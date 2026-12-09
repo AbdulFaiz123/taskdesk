@@ -17,6 +17,7 @@ import { WorkPanel } from './WorkList.tsx';
 import { planOf, showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
 import { contextPct, loadFolded, loadOrder, moveBy, moveTo, saveFolded, saveOrder, type SectionId, toggleFold } from './panelorder.ts';
+import { Dot } from "./ui.tsx";
 
 const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
 const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
@@ -371,7 +372,7 @@ function RunningCard({ list }: { list: Subagent[] }) {
       <h3>
         {live.length ? (
           <>
-            <span className="live-dot" /> {live.length} subagent{live.length === 1 ? '' : 's'} running
+            <Dot tone="ok" pulse /> {live.length} subagent{live.length === 1 ? '' : 's'} running
           </>
         ) : (
           'No subagent running'

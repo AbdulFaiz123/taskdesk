@@ -8,7 +8,7 @@ import { CloseButton, Surface } from './surface.tsx';
 import { tabForUrl } from './tabpick.ts';
 import { isTyping } from './typing.ts';
 import { recordCant } from './undo.ts';
-import { Notice, CloseX } from "./ui.tsx";
+import { Notice, CloseX, Dot } from "./ui.tsx";
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
@@ -924,7 +924,7 @@ export function ServerBrowser({
           {(state?.agent || state?.paused) && !state?.manualPause && (
             // A slim line, not a banner: what the agent does now (its last browser tool), and Take over.
             <div className={`bp-activity ${state.paused ? 'paused' : ''}`}>
-              <span className={`bp-dot ${state.paused ? '' : 'live'}`} />
+              <Dot tone={state.paused ? 'muted' : 'ok'} pulse={!state.paused} />
               <span className="bp-activity-text">
                 {state.paused
                   ? 'Agents are paused'
@@ -1090,7 +1090,7 @@ export function ServerBrowser({
           )}
           {state?.manualPause && (
             <div className="bp-takeover">
-              <span className="bp-dot" />
+              <Dot tone="info" />
               <strong>You have the browser.</strong>
               <span className="bp-takeover-sub">Agents wait.</span>
               <input
