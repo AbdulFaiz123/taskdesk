@@ -320,23 +320,23 @@ repositories (`createrepo-c` for dnf).
 ## 6b4. macOS app from the download (optional)
 
 Instead of a checkout and `./scripts/install.sh` (sections 1–2), the Mac can take the signed app:
-[Taskdesk.dmg](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk.dmg) (Apple silicon and
-Intel). Open it and drag Taskdesk into Applications (the app offers to move itself there when started from elsewhere).
+[Apple silicon](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-arm64.dmg) or
+[Intel](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x64.dmg). Open it and drag Taskdesk into Applications (the app offers to move itself there when started from elsewhere).
 It carries the service and its own Node.js: on the first start it sets up the launchd job `dev.taskdesk.service`
 (macOS only: launchd keeps the service running when the app is closed; data in `~/.taskdesk`, log
 `~/.taskdesk/service.log`) and opens the welcome tour, which installs Claude Code when it is missing. It never touches
 a service `install.sh` set up: that one stays and the app shows it. The app updates itself from the releases
-(Squirrel.Mac, `RELEASES.json`), and the service with it: `scripts/update-mac.sh` is not used there. Codex is not in
+(Squirrel.Mac, `RELEASES-darwin-<arch>.json`), and the service with it: `scripts/update-mac.sh` is not used there. Codex is not in
 this app (its CLI alone is about 400 MB); a checkout install has it.
 
 **Build it yourself** on a Mac with Node 22, pnpm, Go and Xcode's command line tools (`swiftc`, `lipo`):
 
 ```bash
 pnpm install --frozen-lockfile --ignore-scripts
-node scripts/build-desktop.mjs --mac --installer --smoke   # dist-desktop/Taskdesk-darwin-universal/Taskdesk.app, dist-desktop/Taskdesk.dmg
+node scripts/build-desktop.mjs --mac --installer --smoke   # this Mac's architecture: dist-desktop/Taskdesk-darwin-<arch>/Taskdesk.app, dist-desktop/Taskdesk-<arch>.dmg (--mac-arch arm64|x64 picks the other)
 ```
 
-The app is universal and only ad hoc signed, so it runs on the Mac that built it; the release signs and notarizes it
+The app is for one architecture and only ad hoc signed, so it runs on the Mac that built it; the release signs and notarizes it
 (docs/RELEASING.md, "The desktop app").
 
 ## 6c. Keep awake (on by default)

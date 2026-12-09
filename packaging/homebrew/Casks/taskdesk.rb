@@ -1,10 +1,14 @@
 # DRAFT, not submittable yet (repository age and notability, see packaging/README.md). Each desktop-v* release
-# ships Taskdesk-darwin-universal.zip (signed with a Developer ID, notarized, stapled) and lists it in SHA256SUMS.
+# ships Taskdesk-darwin-arm64.zip and Taskdesk-darwin-x64.zip (signed with a Developer ID, notarized, stapled) and lists
+# them in SHA256SUMS. The version and both sums are set when the first release with one zip per architecture is out.
 cask "taskdesk" do
-  version "0.3.62"
-  sha256 "4a4b63a6efb273593e48e740a9500136d4d081b938c4d09d062329bedfcf0585"
+  arch arm: "arm64", intel: "x64"
 
-  url "https://github.com/taskdeskdev/taskdesk/releases/download/desktop-v#{version}/Taskdesk-darwin-universal.zip",
+  version "0.3.62"
+  sha256 arm:   "TBD-sha256-of-Taskdesk-darwin-arm64.zip",
+         intel: "TBD-sha256-of-Taskdesk-darwin-x64.zip"
+
+  url "https://github.com/taskdeskdev/taskdesk/releases/download/desktop-v#{version}/Taskdesk-darwin-#{arch}.zip",
       verified: "github.com/taskdeskdev/taskdesk/"
   name "Taskdesk"
   desc "Background Claude Code agents that work until they are done or need you"

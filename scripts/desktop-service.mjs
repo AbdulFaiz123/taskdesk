@@ -144,7 +144,8 @@ export function nodePtyDrop(entries, platform) {
   }
   return drop;
 }
-export const keepPrebuild = (dir, platform) => dir.startsWith(`${platform}-`);
+/** A prebuilt folder (`darwin-arm64`) is kept for this platform and, when `cpus` is given, only for those CPUs (a Mac app of one architecture has no code of the other). */
+export const keepPrebuild = (dir, platform, cpus) => dir.startsWith(`${platform}-`) && (!cpus || cpus.some((c) => dir === `${platform}-${c}`));
 
 /**
  * The pnpm-workspace.yaml of the staging install: the repository's (supply-chain rules and overrides) plus the
@@ -329,7 +330,7 @@ export async function stageService({ dest, platform, cpus, version, node, root =
   const pty = path.join(nm, 'node-pty');
   for (const e of nodePtyDrop(fs.readdirSync(pty), platform)) fs.rmSync(path.join(pty, e), { recursive: true, force: true });
   for (const d of fs.existsSync(path.join(pty, 'prebuilds')) ? fs.readdirSync(path.join(pty, 'prebuilds')) : []) {
-    if (!keepPrebuild(d, platform)) fs.rmSync(path.join(pty, 'prebuilds', d), { recursive: true, force: true });
+    if (!keepPrebuild(d, platform, platform === 'darwin' ? cpus : undefined)) fs.rmSync(path.join(pty, 'prebuilds', d), { recursive: true, force: true });
   }
   if (!fs.existsSync(path.join(pty, 'build', 'Release', 'pty.node')) && !(fs.existsSync(path.join(pty, 'prebuilds')) && fs.readdirSync(path.join(pty, 'prebuilds')).length)) {
     throw new Error(`node-pty has no native module for ${platform} (no build/Release/pty.node, no prebuild).`);

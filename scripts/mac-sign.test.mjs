@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { signConfig, parseIdentities, isMachO, signOrder, codesignArgs, isLibrary, signatureProblems, parseNotary, notaryArgs, macFeed, spctlAccepted, codeIn, ZIP_NAME } from './mac-sign.mjs';
+import { signConfig, parseIdentities, isMachO, signOrder, codesignArgs, isLibrary, signatureProblems, parseNotary, notaryArgs, macFeed, spctlAccepted, codeIn, macNames, LEGACY_UNIVERSAL_UNTIL } from './mac-sign.mjs';
 
 const full = { MAC_CSC_P12_B64: 'cDEy', MAC_CSC_PASSWORD: 'pw', ASC_KEY_P8_B64: 'cDg=', ASC_KEY_ID: 'KEYID', ASC_ISSUER_ID: 'issuer' };
 
@@ -93,7 +93,7 @@ test('parseNotary: Accepted only', () => {
 });
 
 test('macFeed: Squirrel.Mac JSON feed with this release and its zip', () => {
-  const url = `https://github.com/example/taskdesk/releases/download/desktop-v1.4.57/${ZIP_NAME}`;
+  const url = `https://github.com/example/taskdesk/releases/download/desktop-v1.4.57/${macNames('arm64').zip}`;
   const feed = macFeed({ version: '1.4.57', url, date: new Date('2026-12-08T18:00:00Z') });
   assert.deepEqual(feed, { currentRelease: '1.4.57', releases: [{ version: '1.4.57', updateTo: { version: '1.4.57', pub_date: '2026-12-08T18:00:00.000Z', notes: '', name: '1.4.57', url } }] });
 });
@@ -122,4 +122,19 @@ test('codeIn: finds Mach-O files and bundles, skips symlinks and other files', (
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('macNames: one zip, feed and dmg per architecture; the universal bridge keeps the names of the earlier releases', () => {
+  assert.deepEqual(macNames('arm64'), { zip: 'Taskdesk-darwin-arm64.zip', feed: 'RELEASES-darwin-arm64.json', dmg: 'Taskdesk-arm64.dmg' });
+  assert.deepEqual(macNames('x64'), { zip: 'Taskdesk-darwin-x64.zip', feed: 'RELEASES-darwin-x64.json', dmg: 'Taskdesk-x64.dmg' });
+  // Installed apps of the earlier universal releases look for exactly these two names (electron/updater.cjs); no dmg.
+  assert.deepEqual(macNames('universal'), { zip: 'Taskdesk-darwin-universal.zip', feed: 'RELEASES.json', dmg: null });
+  assert.throws(() => macNames('ppc'), /Unknown Mac architecture/);
+  assert.throws(() => macNames(undefined), /Unknown Mac architecture/);
+});
+
+test('the universal bridge has a removal date three months out and the release workflow names it', () => {
+  assert.match(LEGACY_UNIVERSAL_UNTIL, /^\d{4}-\d{2}-\d{2}$/);
+  const wf = fs.readFileSync(new URL('../.github/workflows/desktop-release.yml', import.meta.url), 'utf8');
+  assert.ok(wf.includes(LEGACY_UNIVERSAL_UNTIL), 'desktop-release.yml must say when the universal bridge goes');
 });

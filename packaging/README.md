@@ -42,10 +42,11 @@ the release. An `aur` install kind that stays quiet (pacman updates it) would be
 
 ## Homebrew
 
-The cask is a draft. Since `desktop-v0.3.60` each `desktop-v*` release ships the Mac app: `Taskdesk.dmg` and
-`Taskdesk-darwin-universal.zip` (one universal build for Apple silicon and Intel, signed with a Developer ID, notarized and
-stapled, listed in SHA256SUMS; the moving `desktop` release keeps only the dmg, at a fixed link for the website). The
-cask points at the universal zip. Still needed before it can go to Homebrew/homebrew-cask:
+The cask is a draft. Since `desktop-v0.3.60` each `desktop-v*` release ships the Mac app: `Taskdesk-arm64.dmg` and
+`Taskdesk-x64.dmg` with `Taskdesk-darwin-arm64.zip` and `Taskdesk-darwin-x64.zip` (one build per architecture, signed with a
+Developer ID, notarized and stapled, listed in SHA256SUMS; the moving `desktop` release keeps only the dmgs, at fixed
+links for the website). Releases before the split (up to desktop-v0.3.70) had one universal zip. The cask points at the
+zip of each architecture (`arch arm: "arm64", intel: "x64"`). Still needed before it can go to Homebrew/homebrew-cask:
 
 - the repository 30 days old (from 2027-01-02);
 - notability for a self-submission: 225 stars, 90 forks or 90 watchers. Until then a tap (`taskdeskdev/homebrew-tap`)

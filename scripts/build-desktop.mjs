@@ -25,9 +25,11 @@
 // --require-net fails without Go (the release and CI do), else a build without Go only has no join codes.
 // --linux (Linux): Taskdesk-<arch>.AppImage, taskdesk_<arch>.deb, taskdesk-<arch>.rpm (when rpmbuild is installed)
 // and SHA256SUMS-linux in <out>; --smoke then also starts the AppImage once.
-// --mac (macOS, scripts/desktop-mac.mjs): <out>/Taskdesk-darwin-universal/Taskdesk.app, universal (arm64 + x64) and
-// ad hoc signed; --installer adds an unsigned <out>/Taskdesk.dmg to try it. The release signs and notarizes the app
-// with scripts/mac-sign.mjs (electron/entitlements.mac.plist) and makes its own dmg, zip and RELEASES.json from it.
+// --mac (macOS, scripts/desktop-mac.mjs): <out>/Taskdesk-darwin-<arch>/Taskdesk.app, ad hoc signed, for one
+// architecture: --mac-arch arm64 | x64 (default: this Mac's own) or universal (both in one app, twice the size: only
+// the bridge for installed apps of the earlier universal releases); --installer adds an unsigned
+// <out>/Taskdesk-<arch>.dmg to try it. The release builds arm64 and x64 and signs and notarizes each app with
+// scripts/mac-sign.mjs (electron/entitlements.mac.plist), which makes its own dmg, zip and feed from it.
 // (./scripts/install.sh still builds the Mac app of a checkout, without the service: that Mac runs its own copy.)
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -175,19 +177,24 @@ async function smoke(exe, extra, withService, label) {
   }
 }
 
-// macOS: the universal app with the service (scripts/desktop-mac.mjs), then the smoke test, the zip and the dmg.
+// macOS: the app of one architecture with the service (scripts/desktop-mac.mjs), then the smoke test, the zip and the dmg.
 if (MAC_BUILD) {
   const M = await import('./desktop-mac.mjs');
+  const macArch = opt('--mac-arch') || M.hostArch();
+  if (!M.ARCHS.includes(macArch)) {
+    console.error(`--mac-arch ${macArch}: arm64, x64 or universal.`);
+    process.exit(1);
+  }
   let built;
   try {
-    built = await M.buildMac({ root, electronDir, outRoot, version, copyApp, buildNet, requireNet: args.includes('--require-net') });
+    built = await M.buildMac({ root, electronDir, outRoot, version, arch: macArch, copyApp, buildNet, requireNet: args.includes('--require-net') });
   } catch (err) {
     console.error(err.message);
     process.exit(1);
   }
   if (args.includes('--smoke')) await smoke(path.join(built.app, 'Contents', 'MacOS', 'Taskdesk'), [], true, 'Mac app');
   if (args.includes('--zip')) {
-    const zip = path.join(outRoot, `${M.OUT_NAME}.zip`);
+    const zip = path.join(outRoot, `${M.outName(macArch)}.zip`);
     fs.rmSync(zip, { force: true });
     const r = spawnSync('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', built.app, zip], { stdio: 'inherit' });
     if (r.status !== 0) {
@@ -196,7 +203,7 @@ if (MAC_BUILD) {
     }
     console.log(`Packed ${path.relative(root, zip)}`);
   }
-  if (args.includes('--installer')) console.log(`Disk image (unsigned): ${path.relative(root, M.dmg(built.app, path.join(outRoot, 'Taskdesk.dmg')))}`);
+  if (args.includes('--installer')) console.log(`Disk image (unsigned): ${path.relative(root, M.dmg(built.app, path.join(outRoot, `Taskdesk-${macArch}.dmg`)))}`);
   process.exit(0);
 }
 

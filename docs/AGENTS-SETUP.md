@@ -33,7 +33,9 @@ uname -s; uname -m
 
 ```bash
 dir=$(mktemp -d)
-curl -fL --retry 3 -o "$dir/Taskdesk.dmg" https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk.dmg
+# Apple silicon: arm64, Intel Macs: x64 (`uname -m` says arm64 or x86_64; under Rosetta use `sysctl -n hw.optional.arm64`)
+[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && arch=arm64 || arch=x64
+curl -fL --retry 3 -o "$dir/Taskdesk.dmg" "https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-$arch.dmg"
 mnt=$(hdiutil attach -nobrowse -readonly "$dir/Taskdesk.dmg" | awk -F'\t' '/\/Volumes\//{print $NF; exit}')
 ditto "$mnt/Taskdesk.app" /Applications/Taskdesk.app   # when this is refused: ~/Applications instead
 hdiutil detach "$mnt" -quiet; rm -rf "$dir"

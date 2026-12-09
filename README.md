@@ -50,11 +50,11 @@ of your own when you want agents that keep working while your computer sleeps.
 
 | System | Download |
 | --- | --- |
-| macOS | [Taskdesk.dmg](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk.dmg): open it and drag Taskdesk to Applications |
+| macOS | [Apple silicon](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-arm64.dmg) (M1 and newer) or [Intel](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x64.dmg): open it and drag Taskdesk to Applications |
 | Linux | `sudo apt install taskdesk` or `sudo dnf install taskdesk` from our signed repositories ([taskdesk.dev/linux/](https://taskdesk.dev/linux/), set up as in [SETUP.md](SETUP.md)), or the [AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage) ([arm64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-aarch64.AppImage)) |
 | Windows | [TaskdeskSetup.exe](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe): connects to a Taskdesk server for now ([3](#3-on-a-server)) |
 
-These are the **stable** builds. The **beta** gets each release a few days earlier: [Taskdesk.dmg](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/Taskdesk.dmg),
+These are the **stable** builds. The **beta** gets each release a few days earlier: [Apple silicon](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/Taskdesk-arm64.dmg) / [Intel](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/Taskdesk-x64.dmg),
 [TaskdeskSetup.exe](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/TaskdeskSetup.exe),
 [AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/Taskdesk-x86_64.AppImage)
 ([arm64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/Taskdesk-aarch64.AppImage)); an app
@@ -99,7 +99,7 @@ From source on a Mac: `git clone https://github.com/taskdeskdev/taskdesk.git && 
 | | |
 | --- | --- |
 | Web | Every Taskdesk service (a Linux server or a Mac) serves the full app in the browser, so any device can use it, Windows included. Only the service itself needs Linux or macOS. |
-| macOS | [Taskdesk.dmg](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk.dmg) (Apple silicon and Intel), updates itself. Carries Taskdesk itself: it runs on this computer with nothing else to install, or connects to your server. `./scripts/install.sh` builds the app of a checkout instead. |
+| macOS | [Apple silicon](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-arm64.dmg) or [Intel](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x64.dmg) (one download each, about 220 MB), updates itself. Carries Taskdesk itself: it runs on this computer with nothing else to install, or connects to your server. `./scripts/install.sh` builds the app of a checkout instead. |
 | Windows | [TaskdeskSetup.exe](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe), updates itself. Connects to your server. |
 | Linux desktop | [Taskdesk-x86_64.AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage) (also [arm64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-aarch64.AppImage)), updates itself; or [.deb](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk_amd64.deb) / [.rpm](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/taskdesk-x86_64.rpm). Carries Taskdesk itself (it runs while the app is open), or connects to your server. |
 | iPhone and iPad | Public beta on [TestFlight](https://testflight.apple.com/join/5MjGPRa6), with a demo to try it without a Taskdesk. Push notifications from your own Taskdesk come end-to-end encrypted through our [push relay](push-relay/README.md); or build it yourself with Xcode ([docs/iphone.md](docs/iphone.md)). |

@@ -3,7 +3,7 @@
 // Takes the unsigned Taskdesk.app of `scripts/build-desktop.mjs --mac` and makes what the release publishes:
 //
 //   node scripts/mac-sign.mjs --app <Taskdesk.app> --entitlements electron/entitlements.mac.plist --out <dir> \
-//     --version X.Y.Z [--feed-base https://github.com/<repo>/releases/download/desktop-vX.Y.Z]
+//     --version X.Y.Z --arch arm64|x64|universal [--feed-base https://github.com/<repo>/releases/download/desktop-vX.Y.Z]
 //
 // 1. A temporary keychain with the Developer ID Application certificate (MAC_CSC_P12_B64: base64 of a .p12 with the
 //    key, the certificate and Apple's Developer ID G2 intermediate; MAC_CSC_PASSWORD: its password, or MAC_CSC_P12: a
@@ -12,10 +12,12 @@
 //    the app last): hardened runtime, the entitlements on executables and bundles, a secure timestamp.
 // 3. Notarization of the app (zip, `xcrun notarytool submit --wait` with the App Store Connect API key: ASC_KEY_P8_B64,
 //    ASC_KEY_ID, ASC_ISSUER_ID), then `xcrun stapler staple` on it.
-// 4. Taskdesk.dmg (hdiutil, the stapled app and a link to /Applications), signed, notarized and stapled too.
-// 5. Taskdesk-darwin-universal.zip (the stapled app, `ditto`) and RELEASES.json: the update of the installed app
-//    (Electron's autoUpdater on macOS, Squirrel.Mac, `serverType: 'json'`) reads RELEASES.json of the release and
-//    downloads the zip it names; Squirrel.Mac only installs a zip signed by the same Developer ID.
+// 4. Taskdesk-<arch>.dmg (hdiutil, the stapled app and a link to /Applications), signed, notarized and stapled too.
+//    Not for `universal`: that app only exists as the bridge for installed apps of the earlier universal releases.
+// 5. Taskdesk-darwin-<arch>.zip (the stapled app, `ditto`) and its feed RELEASES-darwin-<arch>.json: the update of the
+//    installed app (Electron's autoUpdater on macOS, Squirrel.Mac, `serverType: 'json'`) reads the feed of the release
+//    and downloads the zip it names; Squirrel.Mac only installs a zip signed by the same Developer ID. `universal`
+//    keeps the old names, Taskdesk-darwin-universal.zip and RELEASES.json (see macNames).
 // 6. Checks: `codesign --verify --deep --strict`, every Mach-O file signed with the hardened runtime and a timestamp
 //    by a Developer ID Application certificate, `spctl -a -t exec` (the app) and `-t open` (the dmg),
 //    `xcrun stapler validate` (both). Any failure exits non-zero: nothing goes out unsigned or unnotarized.
@@ -28,9 +30,19 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export const ZIP_NAME = 'Taskdesk-darwin-universal.zip';
-export const DMG_NAME = 'Taskdesk.dmg';
-export const FEED_NAME = 'RELEASES.json';
+/**
+ * The files of one architecture's release. The earlier universal releases published Taskdesk-darwin-universal.zip and
+ * RELEASES.json, and apps installed from them look for exactly these names: `universal` keeps publishing them (the
+ * bridge, until LEGACY_UNIVERSAL_UNTIL; the app of that zip already updates by its own arch, electron/updater.cjs).
+ * Pure.
+ */
+export function macNames(arch) {
+  if (arch === 'universal') return { zip: 'Taskdesk-darwin-universal.zip', feed: 'RELEASES.json', dmg: null };
+  if (arch !== 'arm64' && arch !== 'x64') throw new Error(`Unknown Mac architecture "${arch}" (arm64, x64 or universal).`);
+  return { zip: `Taskdesk-darwin-${arch}.zip`, feed: `RELEASES-darwin-${arch}.json`, dmg: `Taskdesk-${arch}.dmg` };
+}
+/** The day the bridge for the earlier universal releases goes (three months after the split, 2026-12-09). */
+export const LEGACY_UNIVERSAL_UNTIL = '2027-03-09';
 
 /** Where to read the signing certificate and the notarization key from; throws on anything missing. */
 export function signConfig(env = process.env) {
@@ -241,10 +253,13 @@ function main() {
   const entitlements = path.resolve(opt('--entitlements') || 'electron/entitlements.mac.plist');
   const out = path.resolve(opt('--out') || 'dist-desktop/mac');
   const version = opt('--version');
+  const arch = opt('--arch');
+  const names = macNames(arch);
   const feedBase = opt('--feed-base');
   if (!fs.existsSync(path.join(app, 'Contents', 'Info.plist'))) throw new Error(`--app ${app} is not an app bundle.`);
   if (!fs.existsSync(entitlements)) throw new Error(`--entitlements ${entitlements} is not there.`);
   if (!version) throw new Error('--version is required (the feed names it).');
+  if (!arch) throw new Error('--arch arm64|x64|universal is required.');
   const cfg = signConfig();
   fs.mkdirSync(out, { recursive: true });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'taskdesk-macsign-'));
@@ -265,32 +280,37 @@ function main() {
     notarize(appZip, cfg.asc, tmp);
     run('xcrun', ['stapler', 'staple', app]);
 
-    // 4. The dmg around the stapled app.
-    const stage = path.join(tmp, 'dmg');
-    fs.mkdirSync(stage);
-    run('ditto', [app, path.join(stage, path.basename(app))]);
-    fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
-    const dmg = path.join(out, DMG_NAME);
-    fs.rmSync(dmg, { force: true });
-    run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-fs', 'HFS+', '-format', 'UDZO', '-ov', dmg]);
-    run('codesign', ['--force', '--sign', kc.identity, '--keychain', kc.keychain, '--timestamp', dmg]);
-    notarize(dmg, cfg.asc, tmp);
-    run('xcrun', ['stapler', 'staple', dmg]);
+    // 4. The dmg around the stapled app (not for the universal bridge).
+    let dmg = null;
+    if (names.dmg) {
+      const stage = path.join(tmp, 'dmg');
+      fs.mkdirSync(stage);
+      run('ditto', [app, path.join(stage, path.basename(app))]);
+      fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
+      dmg = path.join(out, names.dmg);
+      fs.rmSync(dmg, { force: true });
+      run('hdiutil', ['create', '-volname', 'Taskdesk', '-srcfolder', stage, '-fs', 'HFS+', '-format', 'UDZO', '-ov', dmg]);
+      run('codesign', ['--force', '--sign', kc.identity, '--keychain', kc.keychain, '--timestamp', dmg]);
+      notarize(dmg, cfg.asc, tmp);
+      run('xcrun', ['stapler', 'staple', dmg]);
+    }
 
     // 5. The update zip and its feed.
-    const zip = path.join(out, ZIP_NAME);
+    const zip = path.join(out, names.zip);
     fs.rmSync(zip, { force: true });
     run('ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', app, zip]);
-    if (feedBase) fs.writeFileSync(path.join(out, FEED_NAME), `${JSON.stringify(macFeed({ version, url: `${feedBase.replace(/\/$/, '')}/${ZIP_NAME}` }), null, 2)}\n`);
+    if (feedBase) fs.writeFileSync(path.join(out, names.feed), `${JSON.stringify(macFeed({ version, url: `${feedBase.replace(/\/$/, '')}/${names.zip}` }), null, 2)}\n`);
 
     // 6. What a person's Mac checks.
     const exec = run('spctl', ['-a', '-t', 'exec', '-vv', app]);
     if (!spctlAccepted(exec)) throw new Error('Gatekeeper does not accept the app as notarized Developer ID code.');
-    const open = run('spctl', ['-a', '-t', 'open', '--context', 'context:primary-signature', '-vv', dmg]);
-    if (!spctlAccepted(open)) throw new Error('Gatekeeper does not accept the dmg as notarized Developer ID code.');
+    if (dmg) {
+      const open = run('spctl', ['-a', '-t', 'open', '--context', 'context:primary-signature', '-vv', dmg]);
+      if (!spctlAccepted(open)) throw new Error('Gatekeeper does not accept the dmg as notarized Developer ID code.');
+    }
     run('xcrun', ['stapler', 'validate', app]);
-    run('xcrun', ['stapler', 'validate', dmg]);
-    console.log(`Signed, notarized and stapled: ${path.relative(process.cwd(), dmg)}, ${path.relative(process.cwd(), zip)}${feedBase ? `, ${FEED_NAME}` : ''}`);
+    if (dmg) run('xcrun', ['stapler', 'validate', dmg]);
+    console.log(`Signed, notarized and stapled: ${[dmg, zip].filter(Boolean).map((f) => path.relative(process.cwd(), f)).join(', ')}${feedBase ? `, ${names.feed}` : ''}`);
   } finally {
     kc.done();
     fs.rmSync(tmp, { recursive: true, force: true });

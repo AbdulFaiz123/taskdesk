@@ -1,7 +1,7 @@
 // The pure parts of the macOS app build (scripts/desktop-mac.mjs). The build itself needs a Mac (lipo, ditto, plutil).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { APP_ID, helperId, helperName, helperPlistEdits, infoPlistEdits, isMachO, mergePlan, OUT_NAME } from './desktop-mac.mjs';
+import { APP_ID, helperId, helperName, helperPlistEdits, infoPlistEdits, isMachO, mergePlan, outName, cpusOf, hostArch, ARCHS } from './desktop-mac.mjs';
 
 const buf = (n) => {
   const b = Buffer.alloc(4);
@@ -82,7 +82,19 @@ test('helperPlistEdits: each helper is named after its bundle', () => {
   assert.equal(e.CFBundleShortVersionString, '1.2.3');
 });
 
-test('OUT_NAME: the app sits at depth 2 of the output, not under a folder named mac (scripts/mac-sign.mjs finds it)', () => {
-  assert.equal(OUT_NAME, 'Taskdesk-darwin-universal');
-  assert.notEqual(OUT_NAME, 'mac');
+test('outName: the app sits at depth 2 of the output, not under a folder named mac (scripts/mac-sign.mjs finds it)', () => {
+  assert.deepEqual(ARCHS.map(outName), ['Taskdesk-darwin-arm64', 'Taskdesk-darwin-x64', 'Taskdesk-darwin-universal']);
+  for (const a of ARCHS) assert.notEqual(outName(a), 'mac');
+  assert.throws(() => outName('ppc'), /Unknown Mac architecture/);
+});
+
+test('cpusOf: one arch builds only that arch, universal both (arm64 first: it is the lipo base)', () => {
+  assert.deepEqual(cpusOf('arm64'), ['arm64']);
+  assert.deepEqual(cpusOf('x64'), ['x64']);
+  assert.deepEqual(cpusOf('universal'), ['arm64', 'x64']);
+});
+
+test('hostArch: this Mac\'s own CPU', () => {
+  assert.equal(hostArch('arm64'), 'arm64');
+  assert.equal(hostArch('x64'), 'x64');
 });

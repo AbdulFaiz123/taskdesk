@@ -182,25 +182,36 @@ function pickRelease(releases, current, repo = REPO) {
   return best;
 }
 
-// macOS (Squirrel.Mac, Electron's autoUpdater): each release desktop-v<version> carries the signed and notarized app as
-// a zip and its JSON feed (scripts/mac-sign.mjs makes both). The app picks the newest release like on Windows and
-// points autoUpdater at that release's RELEASES.json (serverType 'json'); Squirrel.Mac downloads the zip, checks that
-// it is signed by the same Developer ID and swaps the app at the next start (or at once with Update Now). The service
-// the app carries (electron/localservice.cjs) updates with it. An unsigned app (a local build) cannot update: 'error'.
+// macOS (Squirrel.Mac, Electron's autoUpdater): each release desktop-v<version> carries the signed and notarized app of
+// each architecture as a zip and its JSON feed (scripts/mac-sign.mjs makes them: Taskdesk-darwin-arm64.zip with
+// RELEASES-darwin-arm64.json, and the same for x64). The app picks the newest release like on Windows and points
+// autoUpdater at the feed of its own architecture (serverType 'json'); Squirrel.Mac downloads the zip, checks that it is
+// signed by the same Developer ID and swaps the app at the next start (or at once with Update Now). The service the app
+// carries (electron/localservice.cjs) updates with it. An unsigned app (a local build) cannot update: 'error'.
+// The earlier releases were one universal app (Taskdesk-darwin-universal.zip, RELEASES.json) and the apps installed from
+// them look for exactly these two names: the release keeps publishing them until 2027-03-09 (LEGACY_UNIVERSAL_UNTIL in
+// scripts/mac-sign.mjs); the app inside already updates into its own architecture's zip.
 const MAC_ZIP = 'Taskdesk-darwin-universal.zip';
 const MAC_FEED = 'RELEASES.json';
 
-/** The newest desktop release newer than `current` that carries the Mac app's zip and feed: {version, feed, size}. */
-function pickMacRelease(releases, current, repo = REPO) {
+/** The zip and feed names of this Mac app's architecture (`arch`: process.arch; Intel apps on Apple silicon say x64). */
+function macAssets(arch = process.arch) {
+  const a = arch === 'arm64' ? 'arm64' : 'x64';
+  return { zip: `Taskdesk-darwin-${a}.zip`, feed: `RELEASES-darwin-${a}.json` };
+}
+
+/** The newest desktop release newer than `current` that carries this architecture's Mac zip and feed: {version, feed, size}. */
+function pickMacRelease(releases, current, repo = REPO, arch = process.arch) {
   let best = null;
+  const names = macAssets(arch);
   for (const r of Array.isArray(releases) ? releases : []) {
     const m = TAG.exec(String(r?.tag_name || ''));
     if (!m || r.draft || r.prerelease) continue;
-    const zip = (r.assets || []).find((a) => a?.name === MAC_ZIP);
-    if (!zip || !(r.assets || []).some((a) => a?.name === MAC_FEED)) continue;
+    const zip = (r.assets || []).find((a) => a?.name === names.zip);
+    if (!zip || !(r.assets || []).some((a) => a?.name === names.feed)) continue;
     const version = `${m[1]}.${m[2]}.${m[3]}`;
     if (!newer(version, current)) continue;
-    if (!best || newer(version, best.version)) best = { version, feed: `https://github.com/${repo}/releases/download/${r.tag_name}/${MAC_FEED}`, size: Number(zip.size) || 0 };
+    if (!best || newer(version, best.version)) best = { version, feed: `https://github.com/${repo}/releases/download/${r.tag_name}/${names.feed}`, size: Number(zip.size) || 0 };
   }
   return best;
 }
@@ -597,4 +608,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   };
 }
 
-module.exports = { channelOf, channelFile, updateChannel, startChannel, firstChannel, pointerTag, releaseSource, squirrelEvent, pickRelease, pickMacRelease, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { channelOf, channelFile, updateChannel, startChannel, firstChannel, pointerTag, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

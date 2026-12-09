@@ -1,19 +1,22 @@
-// The macOS desktop app, made by scripts/build-desktop.mjs --mac on a Mac: a universal (arm64 + x64) Taskdesk.app that
-// carries the Taskdesk service (scripts/desktop-service.mjs), unsigned (ad hoc, so it starts on the Mac that built it).
+// The macOS desktop app, made by scripts/build-desktop.mjs --mac on a Mac: a Taskdesk.app for one architecture (arm64
+// or x64: about half the size of a universal one) that carries the Taskdesk service (scripts/desktop-service.mjs),
+// unsigned (ad hoc, so it starts on the Mac that built it). `universal` (both in one app) is only the bridge for
+// installed apps of the earlier universal releases (docs/RELEASING.md, "One build per architecture").
 // scripts/mac-sign.mjs signs it with Developer ID (hardened runtime, electron/entitlements.mac.plist), notarizes it and
 // makes the release's Taskdesk.dmg, zip and RELEASES.json from the signed app; --installer here only makes an unsigned
 // Taskdesk.dmg to try the build.
 //
-//   <out>/Taskdesk-darwin-universal/Taskdesk.app
+//   <out>/Taskdesk-darwin-<arch>/Taskdesk.app     (arch: arm64, x64 or universal)
 //     Contents/MacOS/Taskdesk                      Electron, renamed (and its helpers: Taskdesk Helper*.app)
 //     Contents/Resources/app/                      our electron/ files, the icons, taskdesk-net and taskdesk-fn
 //     Contents/Resources/service/                  the service: server, web UI, kit, node_modules, Node
 //                                                    (bin/taskdesk-guard, bin/taskdesk-logins: the Touch ID helpers)
 //
-// Universal: both Electron builds (GitHub releases, checked against Electron's own checksums.json) are merged file by
-// file: the same file stays, two Mach-O files become one with lipo, a file only one of them has goes in as it is
-// (`mergePlan`). Our own binaries (Node, taskdesk-net, the Swift helpers) are built or fetched for both arches and
-// joined with lipo. Nothing is written into the app at runtime. No packaging framework, like the Linux packages.
+// Electron's build for the arch comes from GitHub releases, checked against Electron's own checksums.json. Universal:
+// both are merged file by file: the same file stays, two Mach-O files become one with lipo, a file only one of them has
+// goes in as it is (`mergePlan`); our own binaries (Node, taskdesk-net, the Swift helpers) are built or fetched for both
+// arches and joined with lipo. One arch: only that arch's files, nothing joined. Nothing is written into the app at
+// runtime. No packaging framework, like the Linux packages.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
@@ -22,7 +25,20 @@ import path from 'node:path';
 import { fetchNode, fetchVerified, stageService } from './desktop-service.mjs';
 
 export const APP_ID = 'dev.taskdesk.app';
-export const OUT_NAME = 'Taskdesk-darwin-universal';
+export const ARCHS = ['arm64', 'x64', 'universal'];
+/** The folder (and zip) name of the app for `arch`: Taskdesk-darwin-arm64, -x64 or -universal. Pure. */
+export function outName(arch) {
+  if (!ARCHS.includes(arch)) throw new Error(`Unknown Mac architecture "${arch}" (arm64, x64 or universal).`);
+  return `Taskdesk-darwin-${arch}`;
+}
+/** The Mach-O architectures an app of `arch` holds. Pure. */
+export function cpusOf(arch) {
+  return arch === 'universal' ? ['arm64', 'x64'] : [arch];
+}
+/** The architecture of this Mac's own CPU, as ARCHS names it. */
+export function hostArch(procArch = process.arch) {
+  return procArch === 'arm64' ? 'arm64' : 'x64';
+}
 /** The oldest macOS the app runs on (Electron's own minimum). */
 export const MIN_MACOS = '12.0';
 
@@ -169,25 +185,31 @@ async function electronFor(electronDir, arch, dest) {
   return path.join(dest, 'Electron.app');
 }
 
-/** Two thin binaries into one universal one at `out`. */
-function lipoJoin(arm, x64, out) {
+/** Thin binaries into one at `out`: one stays as it is, two (arm64 first) become a universal one. */
+function lipoJoin(parts, out) {
+  if (parts.length === 1) {
+    if (path.resolve(parts[0]) !== path.resolve(out)) fs.copyFileSync(parts[0], out);
+    fs.chmodSync(out, 0o755);
+    return;
+  }
   const tmp = `${out}.universal`;
-  run('lipo', ['-create', arm, x64, '-output', tmp]);
+  run('lipo', ['-create', ...parts, '-output', tmp]);
   fs.chmodSync(tmp, 0o755);
   fs.renameSync(tmp, out);
 }
 
-/** A Swift helper of native/ as a universal binary; false when swiftc is missing (Xcode's command line tools). */
-function swiftUniversal(src, out, log) {
+/** A Swift helper of native/ for the arches of `cpus`; false when swiftc is missing (Xcode's command line tools). */
+function swiftBuild(src, out, cpus, log) {
   if (spawnSync('swiftc', ['--version'], { stdio: 'ignore' }).status !== 0) {
     log(`No swiftc: ${path.basename(out)} is not in this build.`);
     return false;
   }
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'td-swift-'));
   try {
-    for (const [t, f] of [['arm64-apple-macos12', 'a'], ['x86_64-apple-macos12', 'x']]) run('swiftc', ['-O', '-target', t, src, '-o', path.join(tmp, f)]);
+    const target = { arm64: 'arm64-apple-macos12', x64: 'x86_64-apple-macos12' };
+    for (const c of cpus) run('swiftc', ['-O', '-target', target[c], src, '-o', path.join(tmp, c)]);
     fs.mkdirSync(path.dirname(out), { recursive: true });
-    lipoJoin(path.join(tmp, 'a'), path.join(tmp, 'x'), out);
+    lipoJoin(cpus.map((c) => path.join(tmp, c)), out);
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
@@ -195,23 +217,23 @@ function swiftUniversal(src, out, log) {
 }
 
 /**
- * Builds <outRoot>/Taskdesk-darwin-universal/Taskdesk.app. `copyApp(dir)`: our electron/ files and icons into the
+ * Builds <outRoot>/Taskdesk-darwin-<arch>/Taskdesk.app (`arch`: arm64, x64 or universal). `copyApp(dir)`: our electron/ files and icons into the
  * app's Resources/app (build-desktop.mjs, the same files as on Windows and Linux); `buildNet(dir, arch)`: taskdesk-net
  * for one arch, false without Go.
  */
-export async function buildMac({ root, electronDir, outRoot, version, copyApp, buildNet, requireNet = false, log = console.log }) {
+export async function buildMac({ root, electronDir, outRoot, version, arch = hostArch(), copyApp, buildNet, requireNet = false, log = console.log }) {
   if (process.platform !== 'darwin') throw new Error('The Mac app is built on a Mac (lipo, ditto, plutil, swiftc).');
-  const out = path.join(outRoot, OUT_NAME);
+  const cpus = cpusOf(arch);
+  const out = path.join(outRoot, outName(arch));
   const app = path.join(out, 'Taskdesk.app');
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'td-mac-'));
   try {
-    // 1. Electron, universal.
-    const arm = await electronFor(electronDir, 'arm64', path.join(work, 'arm64'));
-    const x64 = await electronFor(electronDir, 'x64', path.join(work, 'x64'));
-    mergeUniversal(arm, x64, log);
+    // 1. Electron for the arch (universal: both, merged).
+    const first = await electronFor(electronDir, cpus[0], path.join(work, cpus[0]));
+    if (cpus.length > 1) mergeUniversal(first, await electronFor(electronDir, cpus[1], path.join(work, cpus[1])), log);
     fs.rmSync(out, { recursive: true, force: true });
     fs.mkdirSync(out, { recursive: true });
-    fs.renameSync(arm, app);
+    fs.renameSync(first, app);
 
     // 2. Named Taskdesk: the executable, the helper apps and their executables, the Info.plists.
     const C = path.join(app, 'Contents');
@@ -235,43 +257,44 @@ export async function buildMac({ root, electronDir, outRoot, version, copyApp, b
     copyApp(appDir);
     const net = path.join(appDir, 'electron', 'taskdesk-net');
     const netTmp = path.join(work, 'net');
-    fs.mkdirSync(path.join(netTmp, 'arm64'), { recursive: true });
-    fs.mkdirSync(path.join(netTmp, 'x64'), { recursive: true });
-    if (buildNet(path.join(netTmp, 'arm64'), 'arm64') && buildNet(path.join(netTmp, 'x64'), 'x64')) {
-      lipoJoin(path.join(netTmp, 'arm64', 'taskdesk-net'), path.join(netTmp, 'x64', 'taskdesk-net'), net);
-      log('Built the Taskdesk network helper (taskdesk-net, universal).');
+    for (const c of cpus) fs.mkdirSync(path.join(netTmp, c), { recursive: true });
+    if (cpus.map((c) => buildNet(path.join(netTmp, c), c)).every(Boolean)) {
+      lipoJoin(cpus.map((c) => path.join(netTmp, c, 'taskdesk-net')), net);
+      log(`Built the Taskdesk network helper (taskdesk-net, ${arch}).`);
     } else if (requireNet) throw new Error('No Go here: the Taskdesk network helper needs it (--require-net).');
     else log('No Go here: this build has no Taskdesk network helper (join codes do not work).');
-    swiftUniversal(path.join(root, 'native', 'fnkey.swift'), path.join(appDir, 'electron', 'taskdesk-fn'), log);
+    swiftBuild(path.join(root, 'native', 'fnkey.swift'), path.join(appDir, 'electron', 'taskdesk-fn'), cpus, log);
 
-    // 4. The service, with a universal Node and the Touch ID helpers.
+    // 4. The service, with Node for the arch (universal: joined) and the Touch ID helpers.
     const service = path.join(C, 'Resources', 'service');
     await stageService({
       dest: service,
       platform: 'darwin',
-      cpus: ['arm64', 'x64'],
+      cpus,
       version,
       root,
       log,
       node: async (dir) => {
-        await fetchNode(dir, 'darwin', 'arm64');
-        const other = await fetchNode(path.join(work, 'node-x64'), 'darwin', 'x64');
-        lipoJoin(path.join(dir, 'bin', 'node'), path.join(other, 'bin', 'node'), path.join(dir, 'bin', 'node'));
+        await fetchNode(dir, 'darwin', cpus[0]);
+        if (cpus.length > 1) {
+          const other = await fetchNode(path.join(work, 'node-x64'), 'darwin', 'x64');
+          lipoJoin([path.join(dir, 'bin', 'node'), path.join(other, 'bin', 'node')], path.join(dir, 'bin', 'node'));
+        }
       },
     });
-    swiftUniversal(path.join(root, 'native', 'macguard.swift'), path.join(service, 'bin', 'taskdesk-guard'), log);
-    swiftUniversal(path.join(root, 'native', 'loginskey.swift'), path.join(service, 'bin', 'taskdesk-logins'), log);
+    swiftBuild(path.join(root, 'native', 'macguard.swift'), path.join(service, 'bin', 'taskdesk-guard'), cpus, log);
+    swiftBuild(path.join(root, 'native', 'loginskey.swift'), path.join(service, 'bin', 'taskdesk-logins'), cpus, log);
 
     // 5. Ad hoc signature: an Apple silicon Mac starts no unsigned code. scripts/mac-sign.mjs signs it for real.
     run('codesign', ['--force', '--deep', '--sign', '-', app]);
-    log(`Built ${path.relative(root, app)} ${version} (universal, ad hoc signed)`);
+    log(`Built ${path.relative(root, app)} ${version} (${arch}, ad hoc signed)`);
   } finally {
     fs.rmSync(work, { recursive: true, force: true });
   }
   return { out, app };
 }
 
-/** An unsigned Taskdesk.dmg of the app (drag to Applications), to try a build; the release makes its own (mac-sign.mjs). */
+/** An unsigned disk image of the app (drag to Applications), to try a build; the release makes its own (mac-sign.mjs). */
 export function dmg(app, file) {
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'td-dmg-'));
   try {

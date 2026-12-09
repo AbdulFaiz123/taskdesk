@@ -200,19 +200,31 @@ test('setupLinux: the AppImage downloads and is ready; a .deb only hears of it',
   assert.equal(setupLinux({ app: fakeApp, net, shell: {}, kind: 'appimage', appImage: path.join(dir, 'gone'), every: 0 }).state(), 'off');
 });
 
-test('pickMacRelease: the newest release with the Mac zip and its feed, fed as RELEASES.json', () => {
-  const { pickMacRelease } = require('./updater.cjs');
+test('pickMacRelease: the newest release with this architecture\'s Mac zip and feed', () => {
+  const { pickMacRelease, macAssets } = require('./updater.cjs');
   const rel = (tag, names, extra = {}) => ({ tag_name: tag, assets: names.map((name) => ({ name, size: 7 })), ...extra });
+  const both = (a) => [`Taskdesk-darwin-${a}.zip`, `RELEASES-darwin-${a}.json`];
   const releases = [
-    rel('desktop-v0.4.0', ['RELEASES', 'Taskdesk-darwin-universal.zip']), // no feed yet: still uploading
-    rel('desktop-v0.3.2', ['RELEASES.json', 'Taskdesk-darwin-universal.zip']),
-    rel('desktop-v0.3.5', ['RELEASES.json', 'Taskdesk-darwin-universal.zip'], { draft: true }),
-    rel('desktop-v0.3.1', ['RELEASES.json', 'Taskdesk-darwin-universal.zip']),
-    rel('v9.9.9', ['RELEASES.json', 'Taskdesk-darwin-universal.zip']),
+    rel('desktop-v0.4.0', ['RELEASES', 'Taskdesk-darwin-arm64.zip']), // no feed yet: still uploading
+    rel('desktop-v0.3.2', [...both('arm64'), ...both('x64'), 'RELEASES.json', 'Taskdesk-darwin-universal.zip']),
+    rel('desktop-v0.3.5', both('arm64'), { draft: true }),
+    rel('desktop-v0.3.1', both('arm64')),
+    rel('desktop-v0.3.3', both('x64')), // an Intel-only release is nothing for an Apple silicon app
+    rel('v9.9.9', both('arm64')),
   ];
-  assert.deepEqual(pickMacRelease(releases, '0.3.0', 'acme/td'), { version: '0.3.2', feed: 'https://github.com/acme/td/releases/download/desktop-v0.3.2/RELEASES.json', size: 7 });
-  assert.equal(pickMacRelease(releases, '0.3.2'), null);
+  assert.deepEqual(macAssets('arm64'), { zip: 'Taskdesk-darwin-arm64.zip', feed: 'RELEASES-darwin-arm64.json' });
+  assert.deepEqual(macAssets('x64'), { zip: 'Taskdesk-darwin-x64.zip', feed: 'RELEASES-darwin-x64.json' });
+  assert.deepEqual(pickMacRelease(releases, '0.3.0', 'acme/td', 'arm64'), { version: '0.3.2', feed: 'https://github.com/acme/td/releases/download/desktop-v0.3.2/RELEASES-darwin-arm64.json', size: 7 });
+  assert.deepEqual(pickMacRelease(releases, '0.3.0', 'acme/td', 'x64'), { version: '0.3.3', feed: 'https://github.com/acme/td/releases/download/desktop-v0.3.3/RELEASES-darwin-x64.json', size: 7 });
+  assert.equal(pickMacRelease(releases, '0.3.3', undefined, 'x64'), null);
+  assert.equal(pickMacRelease(releases, '0.3.2', undefined, 'arm64'), null);
   assert.equal(pickMacRelease(null, '0.0.1'), null);
+});
+
+test('the universal bridge: the names apps of the earlier universal releases look for stay in the signing script until 2027-03-09', () => {
+  const { MAC_ZIP, MAC_FEED } = require('./updater.cjs');
+  assert.equal(MAC_ZIP, 'Taskdesk-darwin-universal.zip');
+  assert.equal(MAC_FEED, 'RELEASES.json');
 });
 
 const { channelOf, updateChannel, pointerTag, releaseSource } = require('./updater.cjs');
