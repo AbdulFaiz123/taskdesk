@@ -9,6 +9,7 @@
 // The open to-dos of done cards are issues assigned to me (server/issues.ts `syncCardTodos`): ticking one ticks its card.
 import { DatePick, TimePick } from "./DatePick.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Select } from "./ui.tsx";
@@ -1355,7 +1356,7 @@ function Detail({
           <ol className="is-activity" aria-label="Activity">
             {[...i.activity].reverse().map((a, k) => (
               <li key={k}>
-                <b>{nameOf(a.by)}</b> {a.text} <span>{ago(a.at)}</span>
+                <b>{nameOf(a.by)}</b> {a.text} <span>{agoText(a.at, Date.now(), { date: true })}</span>
               </li>
             ))}
           </ol>
@@ -1372,15 +1373,6 @@ function Prop({ label, children, wrap }: { label: string; children: ReactNode; w
       <span className="is-prop-val">{children}</span>
     </div>
   );
-}
-
-function ago(at: number): string {
-  const s = Math.round((Date.now() - at) / 1000);
-  if (s < 60) return "just now";
-  if (s < 3600) return `${Math.round(s / 60)} min ago`;
-  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
-  const d = new Date(at);
-  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
 /** Groups: rename, colour, key, shared with the team or only me, remove. A panel on the page, no dialog. */

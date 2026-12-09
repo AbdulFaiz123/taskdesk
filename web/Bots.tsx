@@ -13,6 +13,7 @@ import { Avatar } from "./Team.tsx";
 import { InfoTip, Select } from "./ui.tsx";
 import { Page } from "./Page.tsx";
 import { BotFace, BotFaceEdit, FacePicker, faceText } from "./BotFace.tsx";
+import { agoText } from "./ago.ts";
 import { whenText } from "./when.ts";
 import { getMe, isMultiplayer, myId, personName } from "./team.ts";
 import { JobButtons, pausedTip } from "./jobs.tsx";
@@ -66,10 +67,6 @@ export const AREAS = [...new Set(TEMPLATES.map((t) => t.area))];
 
 const money = (n: number) => `$${n < 10 && n % 1 ? n.toFixed(2) : Math.round(n)}`;
 const pct = (b: BotStats) => (b.budget > 0 ? Math.min(100, Math.round((b.spent / b.budget) * 100)) : 0);
-const ago = (ms: number, now: number) => {
-  const m = Math.round((now - ms) / 60_000);
-  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
-};
 const statusLine = (b: BotStats) => (b.stuck ? `Stuck: ${b.stuck.why}` : b.bot.metric?.text ?? (b.working ? "Working…" : "No status yet"));
 
 /** The budget bar: grey, amber at 80 %, red when used up. */
@@ -233,7 +230,7 @@ function AssistantCard({ b, now, onOpen, onSettings }: { b: BotStats; now: numbe
       b={b}
       sub={`In WhatsApp · ${wa?.linked ? (wa.state === "connected" ? "connected" : wa.state) : "not linked"}`}
       pill={b.stuck ? <span className="bot-pill bad">Not linked</span> : b.working ? <span className="bot-pill live">Working</span> : null}
-      when={wa?.lastAt ? `last message ${ago(wa.lastAt, now)}` : "no messages yet"}
+      when={wa?.lastAt ? `last message ${agoText(wa.lastAt, now)}` : "no messages yet"}
       money={<span title="Claude use this week">{money(b.aiCost)} this week</span>}
       gear="WhatsApp settings · ⇧H"
       onOpen={onOpen}
@@ -293,7 +290,7 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
       b={b}
       sub={`${LEVELS[b.bot.level]} · ${b.working ? "working now" : b.nextWake ? `wakes ${whenText(b.nextWake, now)}` : "no wake-ups"}`}
       pill={b.stuck ? <span className="bot-pill bad">Stuck</span> : b.needsYou ? <span className="bot-pill">Needs you</span> : b.working ? <span className="bot-pill live">Working</span> : null}
-      when={`${b.shipped} PR${b.shipped === 1 ? "" : "s"} · ${b.lastWake ? `last ${ago(b.lastWake, now)}` : "not awake yet"}`}
+      when={`${b.shipped} PR${b.shipped === 1 ? "" : "s"} · ${b.lastWake ? `last ${agoText(b.lastWake, now)}` : "not awake yet"}`}
       money={<span title={`Claude use this week: ${money(b.aiCost)}`}>{b.budget > 0 ? `${money(b.spent)} / ${money(b.budget)}` : b.spent > 0 ? `${money(b.spent)} this month` : "no budget"}</span>}
       gear={`Settings of ${b.bot.name}`}
       onOpen={() => onOpen(b.id)}
@@ -468,7 +465,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
           <span className={b.stuck ? "bad" : ""}>{!wa.linked ? "Not linked" : via.includes("WhatsApp") && wa.state !== "connected" ? wa.state : "Connected"}</span>,
           `${wa.number && via.includes("WhatsApp") ? `${wa.number} · ` : ""}this chat is also in ${via.length ? via.join(" and ") : "your messenger"}`,
         )}
-        {tile("Messages · this week", `${wa.fromYou + wa.fromAssistant}`, `${wa.fromYou} from you · ${wa.fromAssistant} from it${wa.lastAt ? ` · last ${ago(wa.lastAt, now)}` : ""}`)}
+        {tile("Messages · this week", `${wa.fromYou + wa.fromAssistant}`, `${wa.fromYou} from you · ${wa.fromAssistant} from it${wa.lastAt ? ` · last ${agoText(wa.lastAt, now)}` : ""}`)}
         {tile("Routines", `${wa.routines.length}`, next ? `next: ${next.what.slice(0, 40)} ${whenText(next.nextRunAt!, now)}` : "none scheduled")}
         {tile("Claude use · this week", money(b.aiCost), "information only")}
         <button type="button" className="link-btn bot-tiles-gear" onClick={onSettings} aria-label="Messenger settings" data-tip={via.includes("WhatsApp") || !via.length ? "WhatsApp settings · ⇧H" : `${via[0]} settings`}>
@@ -479,7 +476,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
   }
   return (
     <div className="bot-tiles" data-testid="bot-tiles">
-      {tile("Outcome", <span className={b.stuck ? "bad" : ""}>{statusLine(b)}</span>, b.bot.metric ? `updated ${ago(b.bot.metric.at, now)}` : "the Bot sets this line after each wake-up")}
+      {tile("Outcome", <span className={b.stuck ? "bad" : ""}>{statusLine(b)}</span>, b.bot.metric ? `updated ${agoText(b.bot.metric.at, now)}` : "the Bot sets this line after each wake-up")}
       {tile("Shipped · 7 days", `${b.shipped} PR${b.shipped === 1 ? "" : "s"}`, `a Bot since ${new Date(b.bot.since).toLocaleDateString()}`)}
       {tile(
         "Spend · this month",
@@ -495,7 +492,7 @@ export function BotTiles({ b, now, onSettings }: { b: BotStats; now: number; onS
         "Wake-ups",
         b.working ? "Working now" : b.nextWake ? `next ${whenText(b.nextWake, now)}` : "none planned",
         <>
-          {b.tally?.checks ? `${b.tally.checks} checks · ${b.tally.runs} runs · ${b.tally.quiet} quiet · ` : b.lastWake ? `last ${ago(b.lastWake, now)} · ` : ""}level {b.bot.level} {LEVELS[b.bot.level]}
+          {b.tally?.checks ? `${b.tally.checks} checks · ${b.tally.runs} runs · ${b.tally.quiet} quiet · ` : b.lastWake ? `last ${agoText(b.lastWake, now)} · ` : ""}level {b.bot.level} {LEVELS[b.bot.level]}
         </>,
       )}
       <button type="button" className="link-btn bot-tiles-gear" onClick={onSettings} data-tip="Bot settings · ⇧G" aria-label="Bot settings">

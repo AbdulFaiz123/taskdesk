@@ -2,6 +2,7 @@
 // Mac mode: the Taskdesk Chrome profile: send one site's login to the server, share the profile with the server.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { I } from './icons.tsx';
+import { agoText } from './ago.ts';
 import { api, wsUrl, type MacBrowserStatus, type SiteInfo } from './api.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { tabForUrl } from './tabpick.ts';
@@ -1030,7 +1031,7 @@ export function ServerBrowser({
               <div key={d.id} className="bp-dl" role="listitem">
                 <span className="bp-dl-name" title={d.url}>
                   <strong>{d.name}</strong>
-                  <span>{d.state === 'progress' ? `Downloading… ${pct(d)}` : d.state === 'canceled' ? 'Canceled' : `${bytes(d.received)} · ${ago(d.at)}`}</span>
+                  <span>{d.state === 'progress' ? `Downloading… ${pct(d)}` : d.state === 'canceled' ? 'Canceled' : `${bytes(d.received)} · ${agoText(d.at, Date.now(), { seconds: true })}`}</span>
                 </span>
                 {d.state === 'done' && (
                   <>
@@ -1052,7 +1053,7 @@ export function ServerBrowser({
               {stepView.thumb ? <img src={`data:image/jpeg;base64,${stepView.thumb}`} alt="" /> : <div className="bp-step-none">No picture</div>}
               <figcaption>
                 <span>
-                  <strong>{(taskId !== stepView.task && taskTitle?.(stepView.task)) || 'Agent'}</strong>: {toolLabel(stepView.tool)} · {ago(stepView.at)}
+                  <strong>{(taskId !== stepView.task && taskTitle?.(stepView.task)) || 'Agent'}</strong>: {toolLabel(stepView.tool)} · {agoText(stepView.at, Date.now(), { seconds: true })}
                   <br />
                   <code>{stepView.url}</code>
                 </span>
@@ -1082,7 +1083,7 @@ export function ServerBrowser({
                 <button key={st.id} type="button" role="listitem" className={`bp-step ${stepView?.id === st.id ? 'on' : ''}`} onClick={() => setStepView(stepView?.id === st.id ? null : st)} title={st.url}>
                   {st.thumb ? <img src={`data:image/jpeg;base64,${st.thumb}`} alt="" /> : <span className="bp-step-none" />}
                   <span className="bp-step-label">{toolLabel(st.tool)}</span>
-                  <span className="bp-step-time">{ago(st.at)}</span>
+                  <span className="bp-step-time">{agoText(st.at, Date.now(), { seconds: true })}</span>
                 </button>
               ))}
             </div>
@@ -1218,11 +1219,6 @@ function saveFile(name: string, data: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 type Step = { id: number; task: string; tool: string; at: number; url: string; target: string; thumb?: string };
-/** "now", "12 s ago", "3 min ago", "2 h ago". */
-function ago(at: number): string {
-  const s = Math.max(0, Math.round((Date.now() - at) / 1000));
-  return s < 5 ? 'now' : s < 60 ? `${s} s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
-}
 type AgentCursor = { kind: string; x?: number; y?: number; text?: string; task?: string | null };
 
 type PickInfo = { url: string; title: string; name: string; selector: string; text: string; html: string; rect: { x: number; y: number; w: number; h: number }; viewport: { w: number; h: number } };
