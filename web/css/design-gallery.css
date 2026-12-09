@@ -1,0 +1,41 @@
+/* The design gallery (#/design, web/DesignGallery.tsx). Tokens only: it is the page the design lint and audit read first. */
+.dg .page-col { width: min(960px, 100%); }
+.dg .page-card { display: flex; flex-direction: column; gap: var(--space-8); padding: var(--space-6); }
+.dg-sec { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.dg-sec h2 { margin: 0; font-size: var(--fs-lg); font-weight: 600; }
+.dg-note { margin: calc(-1 * var(--space-2)) 0 0; color: var(--ink-muted); font-size: var(--fs-sm); }
+.dg-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); min-width: 0; font-size: var(--fs-xs); color: var(--ink-muted); }
+.dg-name code { font-family: var(--font-mono); color: var(--ink); }
+.dg-val { font-family: var(--font-mono); overflow-wrap: anywhere; }
+.dg-phone { font-family: var(--font-mono); color: var(--ink-muted); }
+.dg-phone::before { content: "≠ "; color: var(--danger); }
+.dg-swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--space-3); }
+.dg-swatch { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.dg-swatch .dg-name, .dg-tile .dg-name { flex-direction: column; align-items: flex-start; gap: 0; }
+.dg-chip { flex: none; width: 32px; height: 32px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--line); }
+.dg-rows { display: flex; flex-direction: column; gap: var(--space-2); }
+.dg-row { display: flex; align-items: center; gap: var(--space-4); min-width: 0; }
+.dg-sample { flex: none; width: 260px; max-width: 50%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink); }
+.dg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--space-4); }
+.dg-tile { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.dg-box { display: block; height: 56px; background: var(--surface-strong); }
+.dg-box.raised { background: var(--surface); border-radius: var(--radius-md); }
+.dg-bar { flex: none; display: block; height: 12px; border-radius: var(--radius-xs); background: var(--ink-faint); }
+.dg-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.dg-cap { color: var(--ink-faint); font-size: var(--fs-xs); }
+.dg-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--space-4); align-items: start; }
+.dg-line .dg-check { margin-right: var(--space-4); }
+.dg-field { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--fs-sm); color: var(--ink-muted); }
+.dg-field input, .dg-field textarea { width: 100%; }
+.dg-check { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--fs-sm); }
+.dg-filter { width: min(280px, 100%); }
+.dg-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: var(--space-1); }
+.dg-icon { display: flex; align-items: center; gap: var(--space-2); min-width: 0; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); color: var(--ink); font-size: var(--fs-xs); }
+.dg-icon:hover { background: var(--surface-hover); }
+.dg-icon span:last-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ink-muted); }
+.dg-dialog { width: min(440px, calc(100vw - 32px)); }
+@media (max-width: 560px) {
+  .dg .page-card { padding: var(--space-4); }
+  .dg-row { flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+  .dg-sample { width: 100%; max-width: 100%; }
+}

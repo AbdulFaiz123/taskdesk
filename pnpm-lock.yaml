@@ -90,6 +90,9 @@ importers:
       '@xterm/xterm':
         specifier: ^6.0.0
         version: 6.0.0
+      axe-core:
+        specifier: 4.14.1
+        version: 4.14.1
       dompurify:
         specifier: ^3.5.1
         version: 3.5.1
@@ -833,6 +836,10 @@ packages:
   atomic-sleep@1.0.0:
     resolution: {integrity: sha512-kNOjDqAh7px0XWNI+4QbzoiR/nTkHAWNud2uvnJquD1/x5a7EQZMJT0AczqK0Qn67oY/TTQ1LbUKajZpp3I9tQ==}
     engines: {node: '>=8.0.0'}
+
+  axe-core@4.14.1:
+    resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
+    engines: {node: '>=4'}
 
   baileys@7.0.2:
     resolution: {integrity: sha512-p3U5hZlzzCcKwz2HC6kMv467Kfl51iUzQoGz1epvjCz2VwJHIOYp4O2EIc/L6yybR77fSLXvbfOCuHWsrk/tdg==}
@@ -2457,6 +2464,8 @@ snapshots:
       tslib: 2.9.1
 
   atomic-sleep@1.0.0: {}
+
+  axe-core@4.14.1: {}
 
   baileys@7.0.2(sharp@0.35.5(@types/node@26.6.11)):
     dependencies:

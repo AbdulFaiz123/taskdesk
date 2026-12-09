@@ -11,6 +11,7 @@ test("every route survives a round trip through its address", () => {
     { page: "inbox" },
     { page: "inbox", thread: "a1b2c3" },
     { page: "later" },
+    { page: "design" },
     { page: "workflows" },
     { page: "bots" },
     { page: "hire" },
@@ -39,7 +40,7 @@ test("Settings without a section opens General", () => {
 });
 
 test("unknown or odd addresses are home", () => {
-  for (const h of ["", "#", "#foo", "#/nope", "#/setup/x", "#/bots/a/b", "#/todos/x", "#/inbox/a/b", "#/later/x", "#/workflows/x", "#/scheduled/x", "#/bots/%3Cscript%3E", "#/bots/%E0%A4%A"]) assert.deepEqual(parseRoute(h), { page: "home" }, h);
+  for (const h of ["", "#", "#foo", "#/nope", "#/setup/x", "#/bots/a/b", "#/todos/x", "#/inbox/a/b", "#/later/x", "#/design/x", "#/workflows/x", "#/scheduled/x", "#/bots/%3Cscript%3E", "#/bots/%E0%A4%A"]) assert.deepEqual(parseRoute(h), { page: "home" }, h);
 });
 
 test("Scheduled has its own address; the old Workflows address still opens it", () => {

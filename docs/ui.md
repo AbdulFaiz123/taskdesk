@@ -34,3 +34,21 @@ font sizes, radii, z-index values, fixed inline styles, inline `<svg>` outside `
 `var(--…)` names that no file defines. Today's findings are in `design/lint-baseline.json`; the counts may only go
 down: after a fix run `node scripts/design-lint.mjs --update`. `--list` prints every finding. A value that must
 stay gets `design-lint: allow <reason>` on its line. Rules and tests: `scripts/design-lint.mjs`.
+
+## Design audit
+
+`pnpm build && pnpm design:audit` opens every main page (the gallery `#/design`, the task list, To-dos, Later,
+Scheduled, Bots, Hire a Bot and the Settings sections) on a test instance with demo data in headless Chrome, at desktop
+and phone width, light and dark, and checks what the static lint cannot see:
+
+- axe-core (WCAG 2.2 AA): contrast, names of buttons and fields, roles;
+- colors, font sizes and radii on screen that are no token value;
+- pages wider than the screen (sideways overflow);
+- errors in the page.
+
+Like the lint it ratchets: `design/audit-baseline.json` holds the counts per page, view and rule, which may only go
+down (`--update` after a fix, `--list` shows each finding, `--only design,todos` runs a few pages). `--shots <dir>`
+writes a screenshot per page and view, `--compare <old dir>` marks the screens that look different
+(`scripts/pngdiff.mjs`, `<dir>/diff/*.png`, `<dir>/summary.md`). The workflow `.github/workflows/design.yml` runs it
+on every PR that touches the web UI, compares with the newest screenshots from master and lists the changed screens
+in the job summary. Chrome comes from `$CHROME` or the usual places (`scripts/headless.mjs`).

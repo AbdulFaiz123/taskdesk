@@ -11,6 +11,7 @@
 //   #/bots                   All Bots (G B)
 //   #/bots/new[/<template>]  Hire a Bot (⇧N)
 //   #/bots/<task id>         a Bot's settings (⇧G)
+//   #/design                 the design system: tokens and shared parts (G D, docs/design-system.md)
 //
 // Old links (#settings=iphone) still open their section; renamed sections (iphone → phone) keep their old address.
 
@@ -24,7 +25,8 @@ export type Route =
   | { page: "workflows" }
   | { page: "bots" }
   | { page: "hire"; template?: string }
-  | { page: "bot"; id: string };
+  | { page: "bot"; id: string }
+  | { page: "design" };
 
 const HOME: Route = { page: "home" };
 /** Settings sections that got a new id: the old one still opens them (links in docs, chats and older servers). */
@@ -50,6 +52,7 @@ export function parseRoute(hash: string): Route {
   if ((a === "todos" || a === "issues") && !b) return { page: "todos" };
   if (a === "inbox" && !c) return b ? { page: "inbox", thread: b } : { page: "inbox" };
   if (a === "later" && !b) return { page: "later" };
+  if (a === "design" && !b) return { page: "design" };
   // The page was "Workflows" until 2026-12: its old address still opens it (links in chats and docs).
   if ((a === "scheduled" || a === "workflows") && !b) return { page: "workflows" };
   if (a === "bots") {
@@ -74,6 +77,8 @@ export function routeHash(r: Route): string {
       return r.thread ? `#/inbox/${encodeURIComponent(r.thread)}` : "#/inbox";
     case "later":
       return "#/later";
+    case "design":
+      return "#/design";
     case "workflows":
       return "#/scheduled";
     case "bots":
@@ -100,6 +105,8 @@ export function routeTitle(r: Route): string | null {
       return "Inbox";
     case "later":
       return "Later";
+    case "design":
+      return "Design system";
     case "workflows":
       return "Scheduled";
     case "bots":

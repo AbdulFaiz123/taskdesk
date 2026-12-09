@@ -1,4 +1,5 @@
 import { keyText, modKey } from "./keys.ts";
+import { DesignGallery } from "./DesignGallery.tsx";
 import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
 import { KeyHint } from "./KeyHint.tsx";
@@ -437,6 +438,8 @@ export function App() {
   // Later and Scheduled too (#/later G R, #/scheduled G F; web/TaskPages.tsx). The phone keeps them as segments.
   const laterPage = route.page === "later";
   const flowsPage = route.page === "workflows";
+  // The design system's gallery (#/design, G D; web/DesignGallery.tsx).
+  const designPage = route.page === "design";
   // The Inbox (#/inbox, G M; web/InboxPage.tsx): the list in the main column; a conversation opens next to the Inbox
   // agent's session (#/inbox/<thread>): the thread on the left, the agent's chat on the right.
   const inboxPage = route.page === "inbox";
@@ -3948,6 +3951,13 @@ export function App() {
           ),
       },
       {
+        id: "design",
+        label: "Design system: tokens and parts",
+        group: "Taskdesk",
+        keys: "G D",
+        run: () => go({ page: "design" }),
+      },
+      {
         id: "tour",
         label: "Welcome tour",
         group: "Taskdesk",
@@ -4279,6 +4289,11 @@ export function App() {
         if (k === "t") {
           e.preventDefault();
           showTodos();
+          return;
+        }
+        if (k === "d") {
+          e.preventDefault();
+          go({ page: "design" });
           return;
         }
         if (k === "m" && inboxOn) {
@@ -5107,6 +5122,8 @@ export function App() {
     }} />
   ) : flowsPage ? (
     <ScheduledPage {...taskPageProps} tasks={flowTasks} flash={flash} onNew={newScheduled} onBack={() => closePage("workflows")} />
+  ) : designPage ? (
+    <DesignGallery onBack={() => closePage("design")} />
   ) : null;
   const sideHere = !!side && !phone && !creating && !pageView && !showPreview && !browserDocked && !setupTaskOpen && !taskThread;
   const sideSplit = sideHere;

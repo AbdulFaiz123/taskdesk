@@ -1,0 +1,63 @@
+name: Design audit
+
+# The runtime half of the design consistency check (docs/ui.md "Design audit"): builds the web UI, starts a test
+# instance with demo data, opens every main page in headless Chrome (desktop and phone width, light and dark) and
+#  - runs axe-core (WCAG 2.2 AA) and the token checks (colors, sizes, radii that are no token, sideways overflow)
+#    against design/audit-baseline.json: counts may only go down;
+#  - takes a screenshot of each and compares it with the newest screenshots from master: the job summary lists the
+#    screens that look different, with the diff images in the artifact. A changed screen does not fail the job; it
+#    is for the reviewer to look at.
+# GitHub's own runners (free for a public repository); the static half (pnpm design:check) runs in CI.
+
+on:
+  push:
+    branches: [master]
+    paths: ['web/**', 'design/**', 'scripts/design-*.mjs', 'scripts/headless.mjs', 'scripts/pngdiff.mjs', 'server/**', '.github/workflows/design.yml']
+  pull_request:
+    paths: ['web/**', 'design/**', 'scripts/design-*.mjs', 'scripts/headless.mjs', 'scripts/pngdiff.mjs', '.github/workflows/design.yml']
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: design-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: Design audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Screenshots of master to compare with
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id="$(gh run list -R "$GITHUB_REPOSITORY" -w design.yml -b master -e push -s success -L 1 --json databaseId --jq '.[0].databaseId')"
+          if [ -n "$id" ]; then gh run download "$id" -R "$GITHUB_REPOSITORY" -n design-shots -D before || true; fi
+      - name: Audit
+        run: |
+          set +e
+          if [ -d before ]; then node scripts/design-audit.mjs --shots shots --compare before; else node scripts/design-audit.mjs --shots shots; fi
+          code=$?
+          [ -f shots/summary.md ] && cat shots/summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit $code
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: design-shots
+          path: shots/
+          retention-days: 30
+          if-no-files-found: ignore

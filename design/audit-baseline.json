@@ -1,0 +1,320 @@
+{
+  "bots/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "bots/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "bots/phone-dark": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "bots/phone-light": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "design/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-color": 1,
+    "off-token-radius": 5
+  },
+  "design/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-color": 1,
+    "off-token-radius": 5
+  },
+  "design/phone-dark": {
+    "off-token-color": 1,
+    "off-token-radius": 2
+  },
+  "design/phone-light": {
+    "off-token-color": 1,
+    "off-token-radius": 2
+  },
+  "hire/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 5,
+    "off-token-size": 2
+  },
+  "hire/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 5,
+    "off-token-size": 2
+  },
+  "hire/phone-dark": {
+    "off-token-size": 1
+  },
+  "hire/phone-light": {
+    "off-token-size": 1
+  },
+  "home/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "home/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "home/phone-dark": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "home/phone-light": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "later/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "later/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "scheduled/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "scheduled/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-accounts/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 2,
+    "off-token-radius": 4
+  },
+  "settings-accounts/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 3,
+    "off-token-radius": 4
+  },
+  "settings-accounts/phone-dark": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-accounts/phone-light": {
+    "axe:color-contrast": 2,
+    "off-token-radius": 4
+  },
+  "settings-behavior/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-behavior/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-behavior/phone-dark": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-behavior/phone-light": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-care/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 5
+  },
+  "settings-care/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 2,
+    "off-token-radius": 5
+  },
+  "settings-care/phone-dark": {
+    "axe:color-contrast": 1,
+    "axe:target-size": 2,
+    "off-token-radius": 5
+  },
+  "settings-care/phone-light": {
+    "axe:color-contrast": 2,
+    "axe:target-size": 2,
+    "off-token-radius": 5
+  },
+  "settings-connectors/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 2,
+    "axe:label-content-name-mismatch": 1,
+    "off-token-radius": 5
+  },
+  "settings-connectors/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 2,
+    "axe:label-content-name-mismatch": 1,
+    "off-token-radius": 5
+  },
+  "settings-connectors/phone-dark": {
+    "axe:color-contrast": 1,
+    "axe:label-content-name-mismatch": 1,
+    "off-token-radius": 5
+  },
+  "settings-connectors/phone-light": {
+    "axe:color-contrast": 1,
+    "axe:label-content-name-mismatch": 1,
+    "off-token-radius": 5
+  },
+  "settings-features/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-features/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-features/phone-dark": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-features/phone-light": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-folders/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-folders/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 2,
+    "off-token-radius": 4
+  },
+  "settings-folders/phone-dark": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-folders/phone-light": {
+    "axe:color-contrast": 2,
+    "off-token-radius": 4
+  },
+  "settings-general/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-general/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 2,
+    "off-token-radius": 4
+  },
+  "settings-general/phone-dark": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-general/phone-light": {
+    "axe:color-contrast": 2,
+    "off-token-radius": 4
+  },
+  "settings-memory/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 2,
+    "off-token-radius": 4
+  },
+  "settings-memory/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 2,
+    "off-token-radius": 4
+  },
+  "settings-memory/phone-dark": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-memory/phone-light": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-passwords/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-passwords/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 2,
+    "off-token-radius": 4
+  },
+  "settings-passwords/phone-dark": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-passwords/phone-light": {
+    "axe:color-contrast": 2,
+    "off-token-radius": 4
+  },
+  "settings-places/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-places/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 2,
+    "off-token-radius": 4
+  },
+  "settings-places/phone-dark": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-places/phone-light": {
+    "axe:color-contrast": 2,
+    "off-token-radius": 4
+  },
+  "settings-usage/desktop-dark": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 2,
+    "off-token-radius": 4
+  },
+  "settings-usage/desktop-light": {
+    "axe:button-name": 2,
+    "axe:color-contrast": 2,
+    "off-token-radius": 4
+  },
+  "settings-usage/phone-dark": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "settings-usage/phone-light": {
+    "axe:color-contrast": 1,
+    "off-token-radius": 4
+  },
+  "todos/desktop-dark": {
+    "axe:aria-required-children": 1,
+    "axe:button-name": 3,
+    "axe:color-contrast": 1,
+    "off-token-radius": 5
+  },
+  "todos/desktop-light": {
+    "axe:aria-required-children": 1,
+    "axe:button-name": 3,
+    "axe:color-contrast": 1,
+    "off-token-radius": 5
+  },
+  "todos/phone-dark": {
+    "axe:aria-required-children": 1,
+    "off-token-radius": 2
+  },
+  "todos/phone-light": {
+    "axe:aria-required-children": 1,
+    "off-token-radius": 2
+  }
+}
