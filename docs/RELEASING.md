@@ -209,8 +209,10 @@ website and README link both (Apple silicon, Intel). The app picks its feed by `
 `desktop-release.yml` keeps building a universal app (zip and feed only, no dmg) until **2027-03-09**
 (`LEGACY_UNIVERSAL_UNTIL` in `scripts/mac-sign.mjs`, tested). That app already updates into its own architecture's
 zip. On that date delete the `universal` entry of the workflow's matrix, its two names in the publish step and
-`MAC_ZIP`/`MAC_FEED` in `electron/updater.cjs`. The old fixed link `Taskdesk.dmg` is gone (the channel workflow deletes
-it from `desktop` and `desktop-beta`).
+`MAC_ZIP`/`MAC_FEED` in `electron/updater.cjs`. The old fixed link `Taskdesk.dmg` keeps working until
+2027-03-31: the channel workflow puts a copy of `Taskdesk-arm64.dmg` under that name on `desktop` and `desktop-beta`
+(the website, `app.sh` and saved links still use it). After that date, and once the website links the two new names,
+remove that copy step.
 
 Secrets of the environment `desktop-release` (never in the repository):
 

@@ -116,12 +116,13 @@ jobs:
           [ -f SHA256SUMS.asc ] && files+=(SHA256SUMS.asc)
           for f in "${files[@]}"; do [ -f "$f" ] || { echo "missing $f in $TAG"; exit 1; }; done
           gh release upload desktop-beta -R "$R" "${files[@]}" --clobber
-          # The universal Taskdesk.dmg of the earlier builds would stay at its fixed link as an old version for good.
-          gh release delete-asset desktop-beta Taskdesk.dmg -R "$R" -y 2>/dev/null || true
+          # The old name Taskdesk.dmg keeps working (the website, app.sh and links people saved still point at it): a
+          # copy of the Apple silicon dmg, since most Macs are. Remove after 2027-03-31, once nothing links it.
+          if [ -f Taskdesk-arm64.dmg ]; then cp Taskdesk-arm64.dmg Taskdesk.dmg && gh release upload desktop-beta -R "$R" Taskdesk.dmg --clobber; fi
           echo "Beta downloads on desktop-beta: $TAG" >> "$GITHUB_STEP_SUMMARY"
       - name: Download links answer
         run: |
-          for f in TaskdeskSetup.exe Taskdesk-x86_64.AppImage Taskdesk-arm64.dmg Taskdesk-x64.dmg; do
+          for f in TaskdeskSetup.exe Taskdesk-x86_64.AppImage Taskdesk-arm64.dmg Taskdesk-x64.dmg Taskdesk.dmg; do
             echo "$f: $(curl -fsSIL "https://github.com/$R/releases/download/desktop-beta/$f" | grep -i '^content-length' | tail -1)"
           done
 
@@ -185,15 +186,16 @@ jobs:
           for f in Taskdesk-arm64.dmg Taskdesk-x64.dmg; do [ -f "$f" ] && files+=("$f"); done
           for f in "${files[@]}"; do [ -f "$f" ] || { echo "missing $f in $TAG"; exit 1; }; done
           gh release upload desktop -R "$R" "${files[@]}" taskdesk.asc rpm-repodata.tar.gz --clobber
-          # The universal Taskdesk.dmg of the earlier builds would stay at its fixed link as an old version for good.
-          gh release delete-asset desktop Taskdesk.dmg -R "$R" -y 2>/dev/null || true
+          # The old name Taskdesk.dmg keeps working (the website, app.sh and links people saved still point at it): a
+          # copy of the Apple silicon dmg, since most Macs are. Remove after 2027-03-31, once nothing links it.
+          if [ -f Taskdesk-arm64.dmg ]; then cp Taskdesk-arm64.dmg Taskdesk.dmg && gh release upload desktop -R "$R" Taskdesk.dmg --clobber; fi
           # apt's index last, InRelease at the very end: its Filename lines point into $TAG.
           gh release upload desktop -R "$R" apt/Packages.gz apt/Packages apt/Release apt/Release.gpg --clobber
           gh release upload desktop -R "$R" apt/InRelease --clobber
           echo "Downloads and the apt index on desktop: $TAG" >> "$GITHUB_STEP_SUMMARY"
       - name: Download links answer
         run: |
-          for f in TaskdeskSetup.exe Taskdesk-x86_64.AppImage taskdesk_amd64.deb taskdesk-x86_64.rpm Taskdesk-arm64.dmg Taskdesk-x64.dmg; do
+          for f in TaskdeskSetup.exe Taskdesk-x86_64.AppImage taskdesk_amd64.deb taskdesk-x86_64.rpm Taskdesk-arm64.dmg Taskdesk-x64.dmg Taskdesk.dmg; do
             echo "$f: $(curl -fsSIL "https://github.com/$R/releases/download/desktop/$f" | grep -i '^content-length' | tail -1)"
           done
 
