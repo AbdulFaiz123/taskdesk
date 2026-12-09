@@ -10,6 +10,9 @@ import type { JobLast, WorkItem, WorkStatus } from './worklist.ts';
 import type { AutoDraft, InboxSource, InboxThread } from './inbox-rules.ts';
 import type { CareReports, CareStatus } from './care.ts';
 
+/** A published page (server/publish.ts): one public link, its versions each with their own. */
+export type PublishedPage = { key: string; title: string; at: number; url: string; versions: { n: number; at: number; event: string; url: string }[] };
+
 /** One of my devices on the Taskdesk network (server/mesh.ts). */
 export type MeshDevice = { id: string; name: string; ip: string | null; online: boolean; lastSeen: string | null };
 
@@ -749,6 +752,10 @@ const rawApi = {
   mesh: () => call<{ on: boolean; control: string | null; devices: MeshDevice[] }>('GET', '/api/mesh'),
   meshJoin: (kind: 'desktop' | 'phone') => call<{ code: string; control: string; target: string; expires: string }>('POST', '/api/mesh/join', { kind }),
   meshRemove: (id: string) => call<{ ok: boolean }>('DELETE', `/api/mesh/devices/${encodeURIComponent(id)}`),
+  // Published pages (server/publish.ts, like Conductor's Publish): a widget page made public by the person's click.
+  published: (taskId: string) => call<{ available: boolean; pages: PublishedPage[] }>('GET', `/api/tasks/${taskId}/published`),
+  publish: (taskId: string, event: string) => call<PublishedPage & { version: number; added: boolean }>('POST', `/api/tasks/${taskId}/publish`, { event }),
+  unpublish: (key: string) => call<{ ok: boolean }>('DELETE', `/api/published/${encodeURIComponent(key)}`),
   // Multiplayer: my logins (connector sign-ins and stored keys, names only) from any device.
   logins: () => call<LoginsPage>('GET', '/api/logins'),
   loginsSummary: () => call<{ broken: number; at: string }>('GET', '/api/logins/summary'),

@@ -148,6 +148,9 @@ export const UNDO_TABLE: Record<string, Entry> = {
   cuaGrant: { what: "Gave Cua Driver a permission", why: SECURITY },
   meshJoin: { what: "Made a join code", why: SECURITY },
   meshRemove: { what: "Removed a device", why: SECURITY },
+  // Published pages: public at once, so no Undo (Unpublish is the way back; a page unpublished needs Publish again).
+  publish: { what: "Published a page", why: "It was public at once; Unpublish it in its full screen." },
+  unpublish: { what: "Unpublished a page", why: "Its link is gone; Publish it again for a new link." },
   // Connectors and keys
   saveConnectors: { what: "Changed the connectors", why: "Change them again in ⇧M." },
   kitAdd: { what: "Added a connector", why: "Remove it in Connectors." },

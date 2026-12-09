@@ -1,4 +1,5 @@
 // Tasks and their chat events, kept as plain files in ~/.taskdesk.
+import { unpublishTask } from './publish.ts';
 import { promptTitle } from './firsttitle.ts';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -508,6 +509,10 @@ export function migrateTasks(fn: (task: Task) => boolean): number {
 
 export function deleteTask(id: string) {
   tasks = tasks.filter((t) => t.id !== id);
+  // Its published pages (publish.ts) go with it: their links stop working.
+  try {
+    unpublishTask(path.join(DATA_DIR, 'published'), id);
+  } catch {}
   save();
   emit({ type: 'task-deleted', id });
 }

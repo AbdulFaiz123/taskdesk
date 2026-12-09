@@ -1,0 +1,47 @@
+# Published pages (server/pagesd.ts, server/publish.ts): the only public web page server of Taskdesk. It serves
+# /p/<key>/ and /p/<key>/v<n> from /srv/taskdesk/data/published and nothing else. Installed and configured by
+# scripts/server/pages.sh (the drop-in pages.conf sets the address and the certificate); install-server.sh keeps it
+# up to date. It sees no other file of Taskdesk: /srv/taskdesk is empty for it except the published folder and its
+# own code, /home is hidden, and it gets no secrets (no /etc/taskdesk/env).
+[Unit]
+Description=Taskdesk published pages (public, read only)
+After=network-online.target taskdesk-headscale.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=taskdesk
+Group=taskdesk
+Environment=NODE_ENV=production
+Environment=PAGES_DIR=/srv/taskdesk/data/published
+ExecStart=/usr/bin/node /srv/taskdesk/app/server/pagesd.ts
+# It exits once a day to pick up the renewed certificate.
+Restart=always
+RestartSec=3
+
+TemporaryFileSystem=/srv/taskdesk:ro
+BindReadOnlyPaths=/srv/taskdesk/data/published /srv/taskdesk/app/server/pagesd.ts /srv/taskdesk/app/package.json
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+SystemCallArchitectures=native
+MemoryMax=256M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

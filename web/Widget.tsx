@@ -5,6 +5,7 @@
 // A button in the HTML that calls taskdesk.prompt() puts its text into the reply box too. Never sent by itself.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { I } from "./icons.tsx";
+import { PublishButton } from "./Publish.tsx";
 import { ago } from "./md.tsx";
 import { commentsText, embedAspect, fileName, readWidgetMsg, widgetDoc, type Picked, type WidgetComment, type WidgetTheme, type WidgetVersion } from "./widget.ts";
 import { isTyping } from "./typing.ts";
@@ -140,6 +141,7 @@ export function FullView({ id: startId, taskId, title, versions, onClose }: { id
         )}
         <span className="wdg-made">{latest ? "Created" : "Made"} {ago(cur.at) === "now" ? "just now" : `${ago(cur.at)} ago`}</span>
         <span className="wdg-spacer" />
+        <PublishButton taskId={taskId} title={title} event={cur.id} />
         <button type="button" className={`icon-btn${picking ? " on" : ""}`} onClick={() => setPicking((p) => !p)} aria-pressed={picking} data-tip={picking ? "Commenting: click an element · C" : "Comment on an element · C"} aria-label="Comment">
           <I.message />
         </button>
