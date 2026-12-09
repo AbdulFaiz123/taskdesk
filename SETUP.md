@@ -43,7 +43,7 @@ Check each one and install what is missing (Homebrew: https://brew.sh; ask befor
 
 | Tool | Check | Install |
 | --- | --- | --- |
-| macOS | `uname` is `Darwin` | Taskdesk runs on macOS only |
+| macOS | `uname` is `Darwin` | For Linux server deployment, see [Server setup](docs/deploy.md) |
 | Node 22.18 or newer | `node -v` | `brew install node` |
 | pnpm | `pnpm -v` | `corepack enable pnpm` or `npm install -g pnpm` |
 | ffmpeg (UI videos) | `ffmpeg -version` | `brew install ffmpeg` |
