@@ -40,6 +40,12 @@ test("slackReplyTarget: always a thread reply, under the newest message from som
   // Own messages do not count; nothing from others: the newest message.
   assert.deepEqual(slackReplyTarget({ ext: "D1", messages: [m("1.1", 1), m("4.4", 4, { fromMe: true })] }), { channel: "D1", threadTs: "1.1" });
   assert.deepEqual(slackReplyTarget({ ext: "C1:9.9", messages: [] }), { channel: "C1", threadTs: "9.9" });
+  // A whole DM whose newest message from the other side is a reply in an older sub-thread: the reply goes under the
+  // newest top-level message (the one the page names), not into that older thread.
+  const dm = [m("1.1", 1), m("2.2", 2, { fromMe: true, reply: "1.1" }), m("5.5", 5), m("6.6", 6, { reply: "1.1" })];
+  assert.deepEqual(slackReplyTarget({ ext: "D1", messages: dm }), { channel: "D1", threadTs: "5.5" });
+  // A sub-thread reply whose root the DM did not load counts as top-level: it answers in its root.
+  assert.deepEqual(slackReplyTarget({ ext: "D1", messages: [m("5.5", 5), m("7.7", 7, { reply: "0.5" })] }), { channel: "D1", threadTs: "0.5" });
 });
 
 test("readable: mail text without entities, invisible filler or blank runs", () => {

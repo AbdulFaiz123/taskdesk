@@ -26,6 +26,7 @@ import {
   focusDm,
   foldThread,
   isSlackDm,
+  slackDmTarget,
   type InboxData,
   type InboxMessage,
   type InboxSource,
@@ -986,7 +987,7 @@ export function InboxThreadPane(props: {
   const dm = isSlackDm(source?.channel, t.ext);
   const fold = dm ? focusDm(shown, unfold) : foldThread(shown, chat, opened, unfold);
   // A Slack DM: the reply goes into the thread of the newest message from the other side.
-  const target = dm ? [...shown].reverse().find((m) => !m.fromMe && !m.depth) : undefined;
+  const target = dm ? slackDmTarget(shown) : undefined;
   const sending = posting || t.draft?.state === "sending";
   const openIds = (ids: string[]) => setOpened((o) => new Set([...o, ...ids]));
   const toWho = (() => {

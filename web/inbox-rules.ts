@@ -277,14 +277,23 @@ export function focusDm(shown: ShownMessage[], all = false): FoldItem[] {
 /** A Slack conversation that is a whole DM or group DM (its `ext` is the channel alone), not one sub-thread. */
 export const isSlackDm = (channel: string | undefined, ext: string) => channel === "slack" && !String(ext).includes(":");
 
+/** The message a reply in a Slack DM answers: the newest top-level message from the other side (the one the DM view
+ *  shows open and marks, `focusDm`), else the newest top-level message. A reply in one of the DM's sub-threads is not
+ *  a target: the Send would land in that older thread, folded away out of sight. Pure, tested. */
+export function slackDmTarget<M extends InboxMessage>(messages: M[]): (M & { depth: number }) | undefined {
+  const top = threadOrder(messages).filter((m) => !m.depth) as (M & { depth: number })[];
+  return [...top].reverse().find((m) => !m.fromMe) ?? top.at(-1);
+}
+
 /** Where an Inbox reply goes in Slack: always a thread reply (Tim, 2026-12-08), never a top-level message. The channel is
- * the first part of the thread's `ext` ("<channel>" or "<channel>:<thread ts>"); the thread is the one of the newest
- * message from someone else (its root when it is itself a reply), else the ts in `ext`, else the newest message. */
+ * the first part of the thread's `ext` ("<channel>" or "<channel>:<thread ts>"). A sub-thread or channel conversation
+ * (`ext` with a ts) answers in that thread; a whole DM in the thread of the message `slackDmTarget` picks, which is the
+ * one the page names ("Reply in the thread of …"). */
 export function slackReplyTarget(t: Pick<InboxThread, "ext" | "messages">): { channel: string; threadTs: string | null } {
   const [channel, extTs] = String(t.ext).split(":");
-  const byAt = [...(t.messages ?? [])].sort((a, b) => b.at - a.at);
-  const m = byAt.find((x) => !x.fromMe) ?? byAt[0];
-  const threadTs = (m && (m.reply && m.reply !== m.id ? m.reply : m.id)) || extTs || null;
+  if (extTs) return { channel, threadTs: extTs };
+  const m = slackDmTarget(t.messages ?? []);
+  const threadTs = (m && (m.reply && m.reply !== m.id ? m.reply : m.id)) || null;
   return { channel, threadTs };
 }
 
