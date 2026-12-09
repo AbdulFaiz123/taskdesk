@@ -1589,11 +1589,14 @@ export function Chat(props: {
     }
   }, [quote, task.id]);
 
+  // `now` stands still while the task is idle: take a fresh one as soon as a turn starts (or the turn changes), so
+  // the first frames do not count from a stale time ("Mulling it over -9s").
   useEffect(() => {
     if (!task.busy) return;
+    setNow(Date.now());
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
-  }, [task.busy]);
+  }, [task.busy, task.turnStartedAt]);
 
   // One stream: every event shows in the chat where it happened, also the person's questions and the agent's answers.
   const items = useMemo(() => toItems(events ?? []), [events]);
@@ -2088,7 +2091,7 @@ export function Chat(props: {
             <span>
               {task.status === "working"
                 ? (() => {
-                    const w = workingText(`${task.id}:${task.turnStartedAt ?? 0}`, now - (task.turnStartedAt ?? now), nowLine(task)?.text);
+                    const w = workingText(`${task.id}:${task.turnStartedAt ?? 0}`, Math.max(0, now - (task.turnStartedAt ?? now)), nowLine(task)?.text);
                     return (
                       <span key={w.slot} className={`work-text${w.info ? " info" : ""}`} title={w.info ? w.text : undefined}>
                         {w.text}
@@ -2103,7 +2106,7 @@ export function Chat(props: {
             </span>
             {task.turnStartedAt && (
               <span className="muted">
-                {duration(now - task.turnStartedAt)}
+                {duration(Math.max(0, now - task.turnStartedAt))}
               </span>
             )}
             <button

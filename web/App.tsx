@@ -217,9 +217,10 @@ const nextRun = (t: Task) =>
 function RowTimer({ since }: { since: number }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, []);
+  }, [since]);
   return <span className="srow-run" title={tr("Working for this long")}>{duration(Math.max(0, now - since))}</span>;
 }
 /** A sidebar row's status line under the title (the rule is web/rowstatus.ts, shared with the phone apps). */
