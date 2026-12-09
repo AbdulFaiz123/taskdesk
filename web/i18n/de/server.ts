@@ -292,4 +292,9 @@ export const DE_SERVER: Record<string, string> = {
   '{from} hands this Bot over to you. Open its settings to take it over.': '{from} übergibt dir diesen Bot. Öffne seine Einstellungen, um ihn zu übernehmen.',
   '{name} wants to connect': '{name} möchte sich verbinden',
   'Allow it to run your tasks, or refuse it.': 'Erlaube ihm, deine Aufgaben auszuführen, oder lehne ab.',
+
+  // What the install step installs (server/installer.ts)
+  "The agent that does the work in each task. Anthropic’s own installer.": "Der Agent, der in jeder Aufgabe die Arbeit macht. Anthropics eigener Installer.",
+  "Lets agents clone, push and open pull requests once you sign in to GitHub.": "Damit klonen und pushen Agenten und öffnen Pull Requests, sobald du bei GitHub angemeldet bist.",
+  "Lets agents use apps on this Mac in the background, without your mouse.": "Damit nutzen Agenten Apps auf diesem Mac im Hintergrund, ohne deine Maus.",
 };

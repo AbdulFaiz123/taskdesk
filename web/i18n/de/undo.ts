@@ -160,6 +160,8 @@ export const DE_UNDO: Record<string, string> = {
   'Removed a connector': 'Konnektor entfernt',
   'Add it again in Connectors.': 'Füge ihn unter „Konnektoren“ wieder hinzu.',
   'Signed in a connector': 'Konnektor angemeldet',
+  'Installed what Taskdesk needs': 'Installiert, was Taskdesk braucht',
+  'Installed programs stay on this computer: agents need them.': 'Installierte Programme bleiben auf diesem Computer, Agenten brauchen sie.',
   'Saved a key': 'Schlüssel gespeichert',
   'Deleted a key': 'Schlüssel gelöscht',
   'Replaced a key': 'Schlüssel ersetzt',

@@ -172,8 +172,8 @@
     "dialog-raw": 1
   },
   "web/Onboarding.tsx": {
-    "btn-class": 17,
-    "button-raw": 4,
+    "btn-class": 9,
+    "button-raw": 3,
     "svg-inline": 1
   },
   "web/Page.tsx": {
@@ -272,11 +272,8 @@
     "btn-class": 7,
     "button-raw": 10
   },
-  "web/TourGithub.tsx": {
-    "btn-class": 2
-  },
   "web/TourModel.tsx": {
-    "btn-class": 20,
+    "btn-class": 19,
     "button-raw": 1
   },
   "web/TourSignIn.tsx": {

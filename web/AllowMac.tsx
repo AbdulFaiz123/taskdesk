@@ -75,9 +75,9 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
       label: tr('Computer use (Cua Driver)'),
       why: tr('Agents click and type in apps in the background, never with your mouse. Cua Driver needs Accessibility (press buttons, type) and Screen Recording (see the app).'),
       on: !cua.installed ? false : both,
-      act: cua.installed ? () => void cuaGrant().then(setCua).catch(() => {}) : undefined,
-      actLabel: tr('Allow…'),
-      note: !cua.installed ? tr('Not installed yet: run ./scripts/install.sh again.') : both ? undefined : !cua.accessibility && !cua.screenRecording ? tr('Still off: Accessibility and Screen Recording. The Allow window shows each switch.') : tr('Still off: {what}. The Allow window shows each switch.', { what: cua.accessibility ? tr('Screen Recording') : tr('Accessibility') }),
+      act: cua.installed ? () => void cuaGrant().then(setCua).catch(() => {}) : () => void api.install(['cua']).catch(() => {}),
+      actLabel: cua.installed ? tr('Allow…') : tr('Install'),
+      note: !cua.installed ? tr('Not on this computer yet: Install puts Cua Driver here (about a minute), then Allow… asks for its two switches.') : both ? undefined : !cua.accessibility && !cua.screenRecording ? tr('Still off: Accessibility and Screen Recording. The Allow window shows each switch.') : tr('Still off: {what}. The Allow window shows each switch.', { what: cua.accessibility ? tr('Screen Recording') : tr('Accessibility') }),
     });
   }
 
