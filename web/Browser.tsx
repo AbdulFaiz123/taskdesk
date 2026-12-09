@@ -7,7 +7,7 @@ import { CloseButton, Surface } from './surface.tsx';
 import { tabForUrl } from './tabpick.ts';
 import { isTyping } from './typing.ts';
 import { recordCant } from './undo.ts';
-import { Notice } from "./ui.tsx";
+import { Notice, CloseX } from "./ui.tsx";
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
@@ -873,9 +873,7 @@ export function ServerBrowser({
               <button type="button" onClick={() => showTab(t.id)} onAuxClick={(e) => e.button === 1 && send({ t: 'closetab', id: t.id })} title={t.title || t.url}>
                 {t.title || t.url || 'New tab'}
               </button>
-              <button type="button" className="bp-x" aria-label="Close tab" data-tip="Close tab · ⌘W" onClick={() => send({ t: 'closetab', id: t.id })}>
-                <I.close />
-              </button>
+              <CloseX label="Close tab" tip="Close tab · ⌘W" className="bp-x" onClick={() => send({ t: 'closetab', id: t.id })} />
             </span>
           ))}
           <button type="button" className="bp-tab" onClick={() => send({ t: 'newtab', task: taskId })} aria-label="New tab">

@@ -3,6 +3,7 @@
 // happens right now and how long it has been running. It stays until the update ends; a failure stays until closed.
 import { useEffect, useState } from "react";
 import { updateView, type UpdateFeed } from "./updateprogress.ts";
+import { CloseX } from "./ui.tsx";
 
 function clock(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -23,9 +24,7 @@ export function UpdatePanel({ feed, startedAt, onClose, onRetry }: { feed: Updat
         <span className="update-dot" />
         <strong>{v.title}</strong>
         {v.tone === "busy" && <span className="up-clock">{clock(now - startedAt)}</span>}
-        <button type="button" className="up-close" onClick={onClose} data-tip={v.tone === "busy" ? "Hide · it goes on, ⇧U shows it again" : "Close"} aria-label="Close">
-          ×
-        </button>
+        <CloseX label="Close" tip={v.tone === "busy" ? "Hide · it goes on, ⇧U shows it again" : "Close"} onClick={onClose} />
       </div>
       <ol className="up-steps">
         {v.steps.map((s) => (

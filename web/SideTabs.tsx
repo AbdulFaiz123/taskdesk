@@ -2,6 +2,7 @@
 // a click opens a chat, + opens a new side chat (N), × archives one (E on its chat). ⇧← / ⇧→ move between the tabs.
 import type { Task } from "./api.ts";
 import { needsYou } from "./view.ts";
+import { CloseX } from "./ui.tsx";
 
 type Props = { main: Task; sides: Task[]; current: string; onOpen: (id: string) => void; onNew?: () => void; onClose: (t: Task) => void };
 
@@ -13,9 +14,7 @@ export function SideTabs({ main, sides, current, onOpen, onNew, onClose }: Props
         <span className="side-tab-title">{t.title}</span>
       </button>
       {side && t.status !== "archived" && (
-        <button type="button" className="side-tab-x" onClick={() => onClose(t)} data-tip="Archive this side chat · E" aria-label={`Archive ${t.title}`}>
-          ×
-        </button>
+        <CloseX label={`Archive ${t.title}`} tip="Archive this side chat · E" className="side-tab-x" onClick={() => onClose(t)} />
       )}
     </div>
   );

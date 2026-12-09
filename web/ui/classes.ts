@@ -5,6 +5,7 @@
 export type ButtonVariant = "outline" | "primary" | "ghost" | "danger" | "danger-solid";
 export type ButtonSize = "sm" | "md" | "lg";
 export type BadgeTone = "neutral" | "outline" | "ok" | "bad" | "warn" | "now";
+export type IconButtonSize = "xs" | "sm" | "md";
 export type NoticeTone = "neutral" | "info" | "warn" | "danger";
 
 const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
@@ -15,9 +16,10 @@ export function buttonClass(variant: ButtonVariant = "outline", size: ButtonSize
   return join("btn", kind, size !== "md" && size, extra);
 }
 
-/** `.icon-btn`: 30 px square (sm: 26 px), `on` for a pressed toggle, `danger` for a destructive one. */
-export function iconButtonClass(size: "sm" | "md" = "md", opts: { on?: boolean; danger?: boolean } = {}, extra?: string) {
-  return join("icon-btn", size === "sm" && "sm", opts.on && "on", opts.danger && "danger", extra);
+/** `.icon-btn`: 30 px square (sm: 22 px, xs: 20 px for a × that closes or removes something), `on` for a pressed
+ *  toggle, `danger` for a destructive one. */
+export function iconButtonClass(size: IconButtonSize = "md", opts: { on?: boolean; danger?: boolean } = {}, extra?: string) {
+  return join("icon-btn", size !== "md" && size, opts.on && "on", opts.danger && "danger", extra);
 }
 
 /** `.badge` with a tone: neutral (grey), outline, ok (green: live, connected), bad (red: failed), warn, now (dark). */
@@ -36,3 +38,4 @@ export const BUTTON_VARIANTS: ButtonVariant[] = ["primary", "outline", "ghost", 
 export const BUTTON_SIZES: ButtonSize[] = ["sm", "md", "lg"];
 export const BADGE_TONES: BadgeTone[] = ["neutral", "outline", "ok", "bad", "warn", "now"];
 export const NOTICE_TONES: NoticeTone[] = ["neutral", "info", "warn", "danger"];
+export const ICON_BUTTON_SIZES: IconButtonSize[] = ["xs", "sm", "md"];

@@ -609,8 +609,6 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .attach-name { font-size: var(--fs-xs); font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .attach-meta { font-size: var(--fs-xs); color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .attach.bad .attach-meta { color: var(--danger, #dc2626); }
-.attach-x { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: var(--radius-2xs); background: none; color: var(--ink-muted); }
-.attach-x:hover { background: var(--surface-hover); color: var(--ink); }
 /* Images in the composer: tiles like Conductor's (a click opens them full size; number, × on hover). */
 .attach-tile { position: relative; flex: none; width: 132px; height: 72px; border-radius: 10px; }
 .attach-tile-open { display: block; width: 100%; height: 100%; padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--surface); cursor: zoom-in; transition: border-color .15s ease, box-shadow .15s ease; }
@@ -1457,9 +1455,6 @@ div.out-row { cursor: default; }
 .update-panel.done .update-dot { background: var(--live); }
 .update-panel.failed .update-dot { background: var(--danger); }
 .up-clock { color: var(--ink-faint); font-variant-numeric: tabular-nums; }
-.up-close { all: unset; cursor: pointer; width: 20px; height: 20px; line-height: 20px; text-align: center; border-radius: var(--radius-xs); color: var(--ink-faint); font-size: 15px; }
-.up-close:hover { background: var(--surface-hover); color: var(--ink); }
-.up-close:focus-visible { box-shadow: 0 0 0 2px var(--action); }
 .up-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 4px; }
 .up-steps li { flex: 1; color: var(--ink-faint); font-size: var(--fs-2xs); padding-top: 4px; border-top: 2px solid var(--line); }
 .up-steps li.up-done { color: var(--ink-muted); border-top-color: var(--ink-muted); }
@@ -1523,9 +1518,7 @@ div.out-row { cursor: default; }
 .bp-tab:hover { background: var(--surface-hover, rgba(0, 0, 0, 0.05)); }
 .bp-tab.on { background: var(--bg); color: var(--ink); box-shadow: 0 0 0 1px var(--line), 0 1px 3px rgba(0, 0, 0, 0.08); }
 .bp-tab > button:first-child { flex: 1; min-width: 0; text-align: left; cursor: pointer; }
-.bp-tab .bp-x { flex: none; display: grid; place-items: center; width: 20px; height: 20px; margin-left: 2px; border-radius: 50%; color: var(--ink-faint); cursor: pointer; }
-.bp-tab .bp-x svg { width: 12px; height: 12px; }
-.bp-tab .bp-x:hover { background: rgba(0, 0, 0, 0.1); color: var(--ink); }
+.bp-tab .bp-x { margin-left: 2px; }
 .bp-tabs > button.bp-tab { min-width: 30px; width: 30px; padding: 0; justify-content: center; font-size: var(--fs-lg); cursor: pointer; }
 /* The remote page's pointer (sent by the server as you move). */
 .bp-stage img, .bp-stage .bp-video { cursor: var(--bp-cursor, default); }
@@ -2614,8 +2607,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .star-actions .star-main { background: var(--ink); color: var(--surface); }
 .star-actions .star-main:hover { opacity: 0.88; }
 .star-actions .star-main[disabled] { opacity: 0.6; cursor: default; }
-.star-x { all: unset; cursor: pointer; flex: none; display: inline-flex; padding: 3px; border-radius: 6px; color: var(--ink-muted); }
-.star-x:hover { background: var(--surface-hover); color: var(--ink); }
 .star-confetti { position: fixed; inset: 0; width: 100vw; height: 100vh; pointer-events: none; z-index: 120; }
 
 /* Quiet sidebar bottom: only the account row stays. The CPU / RAM / disk line (and the other computers) floats above it
@@ -2633,9 +2624,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .apps-box .apps-icon { display: inline-flex; justify-content: center; width: 14px; color: var(--ink-muted); flex: none; }
 .apps-head { display: flex; align-items: center; gap: 8px; }
 .apps-head strong { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.apps-x { all: unset; cursor: pointer; display: inline-flex; padding: 2px; border-radius: var(--radius-xs); color: var(--ink-muted); flex: none; }
-.apps-x svg { width: 13px; height: 13px; }
-.apps-x:hover { background: var(--surface-hover); color: var(--ink); }
 .apps-row { display: flex; align-items: center; gap: 8px; }
 .apps-name { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .apps-act { all: unset; cursor: pointer; flex: none; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 9px; border-radius: 6px; background: var(--surface-strong); font-size: var(--fs-xs); font-weight: 600; }

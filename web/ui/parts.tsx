@@ -3,7 +3,7 @@
 // `className="btn …"`, its own `role="dialog"` or its own <svg> (scripts/design-lint.mjs counts those).
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { I } from "../icons.tsx";
-import { badgeClass, buttonClass, iconButtonClass, noticeClass, type BadgeTone, type ButtonSize, type ButtonVariant, type NoticeTone } from "./classes.ts";
+import { badgeClass, buttonClass, iconButtonClass, noticeClass, type BadgeTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
 
 type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { className?: string; ref?: Ref<HTMLButtonElement> };
 
@@ -20,7 +20,7 @@ export function Button({ variant = "outline", size = "md", icon, kbd, tip, class
 }
 
 /** A square button with only an icon: `label` is its accessible name and, unless `tip` says otherwise, its tooltip. */
-export function IconButton({ label, tip, size = "md", on, danger, className, type = "button", children, ...rest }: NativeButton & { label: string; tip?: string; size?: "sm" | "md"; on?: boolean; danger?: boolean }) {
+export function IconButton({ label, tip, size = "md", on, danger, className, type = "button", children, ...rest }: NativeButton & { label: string; tip?: string; size?: IconButtonSize; on?: boolean; danger?: boolean }) {
   return (
     <button type={type} className={iconButtonClass(size, { on, danger }, className)} aria-label={label} aria-pressed={on === undefined ? undefined : on} data-tip={tip ?? label} {...rest}>
       {children}
@@ -37,6 +37,15 @@ export function Badge({ tone = "neutral", className, children, title }: { tone?:
   );
 }
 
+/** The small × that closes a panel, hides a notice or removes an item (a tab, an attachment). */
+export function CloseX({ label = "Close", tip, ...rest }: Omit<NativeButton, "children"> & { label?: string; tip?: string }) {
+  return (
+    <IconButton label={label} tip={tip} size="xs" {...rest}>
+      <I.close />
+    </IconButton>
+  );
+}
+
 /** A message about the state of things: an error, a warning, a hint. `tone`: neutral, info, warn, danger (danger is
  *  announced to screen readers at once). `inline`: only the text, for an error under a field or a line in a row.
  *  `action`: buttons on the right; `onClose` adds a × (with `closeLabel`). `as` picks the element (default div). */
@@ -50,9 +59,7 @@ export function Notice({ tone = "neutral", inline = false, action, onClose, clos
         <span className="notice-acts">
           {action}
           {onClose && (
-            <IconButton label={closeLabel} size="sm" onClick={onClose}>
-              <I.close />
-            </IconButton>
+            <CloseX label={closeLabel} onClick={onClose} />
           )}
         </span>
       )}

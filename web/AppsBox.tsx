@@ -7,6 +7,7 @@
 import type { SetupChecklist } from './api.ts';
 import { t as tr } from './i18n.ts';
 import { I } from './icons.tsx';
+import { CloseX } from "./ui.tsx";
 
 export type AppRow = 'desktop' | 'iphone';
 
@@ -38,9 +39,7 @@ export function AppsBox({ head, onOpen, rows, onClose, onPair, onInstall }: Prop
         ) : (
           <strong>{tr("Get the Taskdesk apps")}</strong>
         )}
-        <button type="button" className="apps-x" onClick={onClose} aria-label="Hide for good" data-tip="Hide for good (⌘K: Show Set up in the sidebar)">
-          <I.close />
-        </button>
+        <CloseX label="Hide for good" tip="Hide for good (⌘K: Show Set up in the sidebar)" onClick={onClose} />
       </div>
       {rows.map((r) => (
         <div key={r} className="apps-row">

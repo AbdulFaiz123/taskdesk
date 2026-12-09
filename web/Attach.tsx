@@ -4,6 +4,7 @@ import { I } from './icons.tsx';
 import { Lightbox, mediaSrc } from './Lightbox.tsx';
 import { dropSpot, fileLine, moveRef, plainRefs, refParts, snapSelection } from './imagerefs.ts';
 import { pickBlock, pickName, type Picked } from './picker.ts';
+import { CloseX } from "./ui.tsx";
 
 /** `pick`: an element picked in the preview (picker.ts); the image is its screenshot. */
 type Item = { key: string; name: string; size: number; preview?: string; upload?: Upload; error?: string; pick?: Picked; pickOnly?: boolean };
@@ -229,9 +230,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
                 <span className="attach-name"><I.pick /> {it.pick.area ? `Area in ${pickName(it.pick.selector, 20)}` : pickName(it.pick.selector)}</span>
                 <span className="attach-meta">Element {n + 1}{it.pick.text ? ` · ${it.pick.text.slice(0, 40)}` : ''}</span>
               </span>
-              <button type="button" className="attach-x" onClick={() => remove(it.key)} data-tip="Remove" aria-label="Remove the element">
-                <I.close />
-              </button>
+              <CloseX label="Remove the element" tip="Remove" onClick={() => remove(it.key)} />
             </span>
           );
         }
@@ -264,9 +263,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
                 <span className="attach-name">{it.pick.area ? `Area ${it.pick.area.width}×${it.pick.area.height}` : <>&lt;{it.pick.tag}&gt;{it.pick.text ? ` ${it.pick.text.slice(0, 40)}` : ''}</>}</span>
                 <span className="attach-meta">{it.pick.comment ? `“${it.pick.comment.slice(0, 60)}”` : 'Element, no screenshot'}</span>
               </span>
-              <button type="button" className="attach-x" onClick={() => remove(it.key)} aria-label="Remove the element">
-                <I.close />
-              </button>
+              <CloseX label="Remove the element" onClick={() => remove(it.key)} />
             </span>
           );
         }
@@ -277,9 +274,7 @@ export function useAttachments(hooks: RefHooks = {}, keep?: string) {
               <span className="attach-name">{it.name}</span>
               <span className="attach-meta">{status}</span>
             </span>
-            <button type="button" className="attach-x" onClick={() => remove(it.key)} aria-label={`Remove ${it.name}`}>
-              <I.close />
-            </button>
+            <CloseX label={`Remove ${it.name}`} onClick={() => remove(it.key)} />
           </span>
         );
       })}

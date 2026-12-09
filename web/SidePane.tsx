@@ -6,6 +6,7 @@ import { api, type Changes, type FileList, type FileText } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { baseName, closeTab, crumbs, humanSize, isMarkdown, joinPath, openTab, splitDiff, statusWord, tabKey, tabLabel, type FileDiff, type Pane, type PaneTab } from "./sidepane.ts";
+import { CloseX } from "./ui.tsx";
 
 type Props = {
   taskId: string;
@@ -47,9 +48,7 @@ export function SidePane({ taskId, folder, pane, setPane, onPreview, onBrowser, 
               {t.kind === "changes" ? <I.branch /> : t.kind === "files" ? <I.folder /> : <I.code />}
               <span>{tabLabel(t)}</span>
             </button>
-            <button type="button" className="sp-tab-x" onClick={() => setPane(closeTab(pane, i))} aria-label={`Close ${tabLabel(t)}`}>
-              <I.close />
-            </button>
+            <CloseX label={`Close ${tabLabel(t)}`} className="sp-tab-x" onClick={() => setPane(closeTab(pane, i))} />
           </span>
         ))}
         <div className="sp-add" ref={menuRef}>

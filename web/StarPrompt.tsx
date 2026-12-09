@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
 import { I } from './icons.tsx';
 import { IDLE_MS, STAR_CHECK, markDismissed } from './star.ts';
+import { CloseX } from "./ui.tsx";
 
 const ACTIVITY = ['pointerdown', 'keydown', 'wheel', 'focus'] as const;
 
@@ -150,9 +151,7 @@ export function StarPrompt() {
           <strong>Thanks for the star!</strong>
           <span>It really helps Taskdesk grow.</span>
         </div>
-        <button type="button" className="star-x" onClick={close} aria-label="Close" data-tip="Close">
-          <I.close />
-        </button>
+        <CloseX label="Close" onClick={close} />
       </div>
     );
   }
@@ -179,9 +178,7 @@ export function StarPrompt() {
           )}
         </div>
       </div>
-      <button type="button" className="star-x" onClick={close} aria-label="Close" data-tip="Close">
-        <I.close />
-      </button>
+      <CloseX label="Close" onClick={close} />
     </div>
   );
 }

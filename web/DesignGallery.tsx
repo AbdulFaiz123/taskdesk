@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, Dialog, Icon, IconButton, Kbd, Notice, Select, Spinner, Switch, type IconName } from "./ui.tsx";
+import { Badge, Button, CloseX, Dialog, Icon, IconButton, Kbd, Notice, Select, Spinner, Switch, type IconName } from "./ui.tsx";
 import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS, NOTICE_TONES } from "./ui/classes.ts";
 import { groupTokens, type TokenRow } from "./designsystem.ts";
 import { SetupRail } from "./SetupChecklist.tsx";
@@ -154,6 +154,10 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           <IconButton label="Disabled" disabled>
             <I.archive />
           </IconButton>
+          <IconButton label="Extra small" size="xs">
+            <I.plus />
+          </IconButton>
+          <CloseX label="Close the example" onClick={() => {}} />
           <span className="dg-cap">icon buttons</span>
         </div>
       </Section>
