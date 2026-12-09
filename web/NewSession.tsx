@@ -189,7 +189,8 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
   const placeId = place && places?.some((p) => p.id === place) ? place : (places?.find((p) => p.default)?.id ?? 'mac');
   // A create that failed in the background brings the draft back here with its error.
   const [privateOn, setPrivateOn] = useState(false);
-  const [canIncognito, setCanIncognito] = useState(false);
+  // From the caps App already loaded (no pop-in when the screen opens); /api/setup below confirms it.
+  const [canIncognito, setCanIncognito] = useState(() => getCaps().incognito);
   const [incognitoOn, setIncognitoOn] = useState(false);
   const incognito = incognitoOn && canIncognito;
   const [privateError, setPrivateError] = useState<string | null>(null);

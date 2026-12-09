@@ -6,16 +6,18 @@ import { I } from "./icons.tsx";
 import { clock, Recorder, type Recording } from "./voice.ts";
 
 let speech: Promise<boolean> | null = null;
+/** The last answer, so a box that opens again shows the mic at once (no pop-in). */
+let speechOk = false;
 /** Sent when the person turns voice input on or off. */
 export const VOICE_SETTING = "taskdesk:voice-setting";
 /** Whether voice messages can work here: a microphone in this browser and speech to text on the service. */
 function useVoiceAvailable(): boolean {
-  const [ok, setOk] = useState(false);
+  const [ok, setOk] = useState(() => speechOk && Recorder.supported());
   useEffect(() => {
     if (!Recorder.supported()) return;
     let live = true;
     const check = () => {
-      speech ??= api.speech().then((s) => !!s.installed, () => false);
+      speech ??= api.speech().then((s) => (speechOk = !!s.installed), () => (speechOk = false));
       void speech.then((v) => live && setOk(v));
     };
     // The person's voice input switch (Settings › Behavior) changed: ask again.
