@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The steps of .github/workflows/promote.yml that are not a phone store (docs/RELEASING.md, "Channels and promotion").
-//   plan --to beta|stable [--commit <sha>] [--dry-run]   the plan: JSON into $RUNNER_TEMP/plan.json (or --out), the
+//   plan --to beta|stable [--commit <sha>] [--older-desktop] [--dry-run]   the plan: JSON into $RUNNER_TEMP/plan.json (or --out), the
 //                                                         text into the log and the job summary, outputs for the jobs
 //   release                                              the tag and the GitHub release of the plan
 //   changelog                                            stable only: a branch with CHANGELOG "Unreleased" moved into
@@ -24,7 +24,8 @@ async function plan() {
   const to = opt('to')
   if (to !== 'beta' && to !== 'stable') throw new Error('--to beta or --to stable')
   const commit = opt('commit') || undefined
-  const p = to === 'beta' ? await planBeta({ commit }) : await planStable({ commit })
+  const olderDesktop = argv.includes('--older-desktop')
+  const p = to === 'beta' ? await planBeta({ commit, olderDesktop }) : await planStable({ commit, olderDesktop })
   writeFileSync(planFile, JSON.stringify(p, null, 2))
   const text = planText(p, argv.includes('--dry-run'))
   console.log(text)

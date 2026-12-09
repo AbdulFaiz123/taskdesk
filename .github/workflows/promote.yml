@@ -5,11 +5,13 @@ name: Promote
 # and reports afterwards.
 #   gh workflow run promote.yml -f to=beta [-f commit=<sha>] [-f dry_run=true]
 #   gh workflow run promote.yml -f to=stable [-f commit=<sha of a beta>] [-f dry_run=true]
-# beta: the newest master commit with green checks that holds the newest edge builds (or `commit`) gets the tag
+# beta: the newest master commit with green checks and a complete desktop build of its own that holds the newest edge
+# builds (or `commit`) gets the tag
 # v<version>-beta.<N> and a GitHub pre-release with the commits since the last beta; the newest iPhone build on or
 # before it (tag ios-b<build>) goes to the TestFlight group "Public Beta" + Apple's beta review; the newest Android build
-# on or before it (tag android-v<versionName>) becomes the Play track `beta` (open testing); the newest desktop build on
-# or before it (tag desktop-v<version>) goes on the desktop's beta channel (desktop-channel.yml).
+# on or before it (tag android-v<versionName>) becomes the Play track `beta` (open testing); the desktop build of
+# that commit (tag desktop-v<version>, with its macOS files; an older one only with older_desktop) goes on the
+# desktop's beta channel (desktop-channel.yml).
 # stable: the newest beta (or the beta on `commit`) gets vX.Y.Z and a GitHub release with its CHANGELOG entries; the
 # iPhone build goes to the App Store (skipped while the app is not on the App Store yet), the Android build to Play
 # production, the desktop build to the stable channel, the download links and the apt/dnf repositories; then a branch moves CHANGELOG "Unreleased" into the release and raises package.json, for a pull request.
@@ -28,6 +30,10 @@ on:
         description: 'Commit (beta: any master commit; stable: a commit that was a beta). Empty: the newest that fits.'
         required: false
         default: ''
+      older_desktop:
+        description: 'Allow a desktop build older than the commit (only when nothing after it changed the app)'
+        type: boolean
+        default: false
       dry_run:
         description: 'Only print the plan, change nothing'
         type: boolean
@@ -70,7 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TO: ${{ inputs.to }}
           COMMIT: ${{ inputs.commit }}
-        run: node scripts/promote.mjs plan --to "$TO" --commit "$COMMIT" --out "$RUNNER_TEMP/plan.json" ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: node scripts/promote.mjs plan --to "$TO" --commit "$COMMIT" --out "$RUNNER_TEMP/plan.json" ${{ inputs.older_desktop && '--older-desktop' || '' }} ${{ inputs.dry_run && '--dry-run' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: plan
@@ -181,7 +187,7 @@ jobs:
           set -o pipefail
           node scripts/play-promote.mjs | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # The desktop app: the newest desktop build on or before the commit goes on the channel (desktop-channel.yml; on
+  # The desktop app: the build of the commit (Plan refuses an older or incomplete one) goes on the channel (desktop-channel.yml; on
   # stable also the download links and the apt/dnf repositories).
   desktop:
     needs: [plan, release]
