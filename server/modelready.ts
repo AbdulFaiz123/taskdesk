@@ -77,6 +77,19 @@ export function defaultProvider(person: string | null, providers: Provider[] = l
   return other ? { provider: other.id } : { provider: 'claude' };
 }
 
+/**
+ * Where a short question without a task goes (askSmall: the To-dos tidy, the Auto place) when there is no Claude login:
+ * the person's default provider when it is another one and ready, else the first other ready one. null: none (Claude
+ * stays the one to ask, or nothing answers).
+ */
+export function smallAskProvider(person: string | null, providers: Provider[] = listProviders()): { provider: string; model?: string } | null {
+  const use = defaultProvider(person, providers);
+  const p = providers.find((x) => x.id === use.provider);
+  if (p && p.kind !== 'claude' && looksReady(p, person)) return use;
+  const other = providers.find((x) => x.kind !== 'claude' && looksReady(x, person));
+  return other ? { provider: other.id } : null;
+}
+
 /** Is at least one provider ready for this person, and which (names, for the setup check). */
 export async function modelsReady(person: string | null, claudeBin: string): Promise<{ ready: boolean; which: string[] }> {
   const installed = binInstalled(claudeBin);

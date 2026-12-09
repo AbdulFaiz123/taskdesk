@@ -70,7 +70,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { Acp, Updates, agyBin, allowPermission, bridgeServer, type AcpChild } from './antigravity.ts';
 import { type Provider, KINDS, agyRun, providerStatus, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
 import { LimitBook, firstLive, flatRate, quotaText, rankFallbacks, resetsIn, signedOutError } from './fallback.ts';
-import { looksReady } from './modelready.ts';
+import { looksReady, smallAskProvider } from './modelready.ts';
 import {
   type ChatEvent,
   type SessionRef,
@@ -4708,20 +4708,30 @@ export async function nameJobs(taskId?: string): Promise<void> {
  * uses the first usable account the company owns or shares with everyone, and gives no answer when there is none.
  */
 export async function askSmall(system: string, prompt: string, task?: Task): Promise<string> {
-  // A task on another provider asks its own model (an install without Claude has no small Claude model to ask).
-  if (task && getProvider(task.provider).kind !== 'claude') {
+  const other = async (t: Task) => {
     const ac = new AbortController();
-    const t = setTimeout(() => ac.abort(), 20_000);
+    const timer = setTimeout(() => ac.abort(), 20_000);
     try {
-      return await oneShot(task, { system, prompt, small: true, maxTurns: 1, abort: ac });
+      return await oneShot(t, { system, prompt, small: true, maxTurns: 1, abort: ac });
     } finally {
-      clearTimeout(t);
+      clearTimeout(timer);
     }
-  }
+  };
+  // A task on another provider asks its own model (an install without Claude has no small Claude model to ask).
+  if (task && getProvider(task.provider).kind !== 'claude') return other(task);
   // A private session: an account of the Taskdesk server first (privatelogin.ts), like its turns.
   const fromServer = isServer() ? null : await privateServerLogin();
-  // No Claude login at all: no answer (the callers have a rule for that), instead of a Claude Code that fails.
-  if (!fromServer && !isMultiplayer() && !claudeConfigured(null)) return '';
+  // No Claude login at all: a question without a task (the To-dos tidy, the Auto place) goes to the person's default
+  // provider for new tasks (Codex, OpenRouter, …) as a throwaway task in the home folder; none ready: no answer (the
+  // callers have a rule for that), instead of a Claude Code that fails.
+  if (!fromServer && !isMultiplayer() && !claudeConfigured(null)) {
+    const use = task ? null : smallAskProvider(null);
+    if (!use) return '';
+    const p = getProvider(use.provider);
+    const now = Date.now();
+    const scratch = { id: `small-${randomUUID().slice(0, 8)}`, title: '', prompt, cwd: os.homedir(), createdAt: now, updatedAt: now, provider: p.id, model: use.model ?? p.models.find(Boolean) ?? '' } as unknown as Task;
+    return other(scratch);
+  }
   const p = getProvider('claude');
   const mp = isMultiplayer();
   const owner = mp && task ? taskOwner(task) : null;
