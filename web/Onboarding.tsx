@@ -1,4 +1,5 @@
-// The welcome tour. First start: name, the agent connection (one model account), GitHub (optional), the shortcuts (a practice inbox
+// The welcome tour. First start in the desktop app on its own computer: first where agents run (a server set up
+// already: paste its join code right here; a new server: the setup page; or this computer). Then name, the agent connection (one model account), GitHub (optional), the shortcuts (a practice inbox
 // where every step waits for the real key), then the app opens on the setup task: an agent sets up the rest with the
 // person, its checklist on the right (SetupRail). From ⌘K › Welcome tour: optional computer permissions, then practice and tips.
 import { keyText, modKey } from './keys.ts';
@@ -15,8 +16,11 @@ import { isTyping } from './typing.ts';
 const inElectron = navigator.userAgent.includes('Electron');
 /** The desktop app's File › Change Server…: the start page with the field for a server's join link (electron/main.cjs). */
 const joinServerApp = () => (inElectron ? (window as Window & { taskdeskApp?: { changeServer?: () => Promise<boolean> } }).taskdeskApp?.changeServer : undefined);
+type ServerApp = { joinServer?: (code: string) => Promise<{ ok: boolean; error?: string }>; setupServer?: () => Promise<boolean> };
+/** The desktop app's calls for the "Where should your agents run?" screen (electron/preload.cjs); older apps lack them. */
+const serverApp = (): ServerApp | undefined => (inElectron ? (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp : undefined);
 
-type Screen = 'hello' | 'use' | 'model' | 'github' | 'computer' | 'access' | 'practice' | 'ready';
+type Screen = 'where' | 'hello' | 'use' | 'model' | 'github' | 'computer' | 'access' | 'practice' | 'ready';
 // Computer use only where the Mac app can show its permissions (Mac, Electron): first the question whether agents may
 // use apps on this computer at all ('computer'); only a yes shows the permissions it needs ('access'), a no asks nothing.
 // 'use': everyday work or software development; it sets the Developer switch (web/features.ts, Settings › Features).
@@ -31,6 +35,14 @@ const COMPUTER: { on: boolean; key: string; title: string; about: string }[] = [
   { on: false, key: '1', title: 'Not now', about: 'Agents work in their own browser and with their own tools. Nothing on this computer asks for a permission. You can turn it on later in Settings › Features.' },
   { on: true, key: '2', title: 'Yes, let agents use apps here', about: 'For apps without a website. Agents click and type in the background with Cua Driver, never with your mouse. The next screen shows the two macOS permissions it needs.' },
 ];
+/** The answers of the "Where should your agents run?" screen (first start in the desktop app on its own computer). */
+// A server is what we recommend (agents keep working while this computer sleeps, the phone reaches them): both server
+// answers carry the "Recommended" badge.
+const WHERE: { id: 'join' | 'new' | 'here'; key: string; title: string; about: string; rec?: boolean }[] = [
+  { id: 'join', key: '1', rec: true, title: 'On my Taskdesk server', about: 'You already set one up. Paste the join code its setup gave you, and Taskdesk opens on the server. Its own setup goes on there.' },
+  { id: 'new', key: '2', rec: true, title: 'On a new server', about: 'Rent a server at a cloud provider and paste one block into it. Taskdesk follows the install and joins it by itself. No SSH needed.' },
+  { id: 'here', key: '3', title: 'On this computer', about: 'Agents run here while this computer is on. You can still join a server later with File › Change Server.' },
+];
 const TOUR: Screen[] = canAllowMac() ? ['computer', 'access', 'practice', 'ready'] : ['practice', 'ready'];
 /** What comes after the tour: the setup task (first start), a new task, or the app as it is. */
 export type TourEnd = 'agent' | 'task' | 'none';
@@ -43,7 +55,13 @@ export function Onboarding({
   onFinish: (then: TourEnd, task?: string) => void;
   firstRun?: boolean;
 }) {
-  const SCREENS = firstRun ? FIRST_RUN : TOUR;
+  // The steps the server's tour knows (server/onboarding.ts). The 'where' screen is this desktop app's own, not one of them.
+  const STEPS = firstRun ? FIRST_RUN : TOUR;
+  const [setup, setSetup] = useState<SetupInfo | null>(null);
+  // First start in the desktop app on its own computer (not a server, not the private window): ask first where agents
+  // run, so someone who just set up a server pastes its code at once instead of going through this computer's setup.
+  const askWhere = firstRun && !!serverApp()?.joinServer && setup?.mode !== 'server' && !setup?.private;
+  const SCREENS = useMemo<Screen[]>(() => (askWhere ? ['where', ...STEPS] : STEPS), [askWhere, STEPS]);
   // First start: go on where the tour was before a restart (macOS reopens the app after some permissions).
   const store = typeof localStorage === 'undefined' ? null : localStorage;
   const [screen, setScreen] = useState<Screen>(() => (firstRun ? resumeScreen(SCREENS, store) : SCREENS[0]));
@@ -51,13 +69,24 @@ export function Onboarding({
     if (firstRun) keepScreen(screen, store);
   }, [firstRun, screen, store]);
   const [name, setName] = useState('');
-  const [setup, setSetup] = useState<SetupInfo | null>(null);
+  // The 'where' screen: the pick, the pasted join code, and what went wrong with it.
+  const [where, setWhere] = useState<'join' | 'new' | 'here' | null>(null);
+  const [code, setCode] = useState('');
+  const [joinErr, setJoinErr] = useState('');
+  const [joiningNow, setJoiningNow] = useState(false);
   // The tour's state on the server (server/onboarding.ts, first start only): an outside agent can do or skip a step
   // there (POST /api/onboarding), and the open tour follows it. `remote` false: an older server without it (local storage only).
   const remote = useRef<boolean | null>(null);
   const last = useRef<OnboardingState | null>(null);
   // The server's mark of the screen shown, as it was when the screen opened: only a new mark by an agent moves the tour.
   const base = useRef<{ screen: Screen; mark: string } | null>(null);
+  // The screen is gone from this tour (the 'where' screen, once it turned out to be a server's tour): on to the
+  // server's first open step, else the first screen.
+  useEffect(() => {
+    if (SCREENS.includes(screen)) return;
+    const at = last.current?.current;
+    setScreen(at && (SCREENS as string[]).includes(at) ? (at as Screen) : SCREENS[0]);
+  }, [SCREENS, screen]);
   const markOf = (st: OnboardingState | null, s: Screen) => {
     const m = st?.steps.find((x) => x.id === s);
     return m ? `${m.state}:${m.at ?? ''}` : '';
@@ -197,9 +226,10 @@ export function Onboarding({
         return;
       }
       const cur = screenRef.current;
-      const at = (st.current && (SCREENS as string[]).includes(st.current) ? st.current : null) as Screen | null;
+      const at = (st.current && (STEPS as string[]).includes(st.current) ? st.current : null) as Screen | null;
       if (start) {
-        if (at) setScreen(at);
+        // The 'where' question comes first: the server's tour goes on once the person picked this computer.
+        if (at && cur !== 'where') setScreen(at);
         return;
       }
       const m = st.steps.find((x) => x.id === cur);
@@ -210,7 +240,7 @@ export function Onboarding({
       else if (!st.steps.some((x) => x.state === 'open')) endRef.current();
     };
     api
-      .onboardingSteps(SCREENS)
+      .onboardingSteps(STEPS)
       .then((st) => {
         remote.current = true;
         if (!gone) apply(st, true);
@@ -229,7 +259,34 @@ export function Onboarding({
       gone = true;
       clearInterval(t);
     };
-  }, [firstRun, SCREENS, store]);
+  }, [firstRun, STEPS, store]);
+  const pickWhere = useCallback(
+    (w: 'join' | 'new' | 'here') => {
+      setWhere(w);
+      setJoinErr('');
+      if (w === 'new') void serverApp()?.setupServer?.();
+      if (w !== 'here') return;
+      // This computer: on to the server's first open step (a restart may have done some), else the next screen.
+      const at = last.current?.current;
+      if (at && (STEPS as string[]).includes(at)) setScreen(at as Screen);
+      else go();
+    },
+    [go, STEPS],
+  );
+  const joinNow = useCallback(() => {
+    const c = code.trim();
+    const join = serverApp()?.joinServer;
+    if (!c || !join || joiningNow) return;
+    setJoiningNow(true);
+    setJoinErr('');
+    join(c)
+      .then((r) => {
+        // On success the app starts again on the server; this page goes away with it.
+        if (!r.ok) setJoinErr(r.error || 'That did not work. Copy the join code again.');
+      })
+      .catch((e: unknown) => setJoinErr(String((e as Error)?.message || e)))
+      .finally(() => setJoiningNow(false));
+  }, [code, joiningNow]);
   const back = useCallback(() => {
     setScreen((s) => {
       const i = SCREENS.indexOf(s);
@@ -249,6 +306,26 @@ export function Onboarding({
         e.preventDefault();
         skip();
         return;
+      }
+      if (screen === 'where' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        // The join code's field has its own Enter (join) and Esc (back to the choice).
+        if (isTyping(e)) {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            setWhere(null);
+          }
+          return;
+        }
+        const w = WHERE.find((x) => x.key === e.key);
+        if (w) {
+          e.preventDefault();
+          pickWhere(w.id);
+          return;
+        }
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          return;
+        }
       }
       if (screen === 'computer' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const c = COMPUTER.find((x) => x.key === e.key);
@@ -319,7 +396,7 @@ export function Onboarding({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [screen, name, setup, ready, connecting, ghTerm, ghLogin, next, back, finish, end, toggleUse, confirmUse, server, cu, pickComputer, skip]);
+  }, [screen, name, setup, ready, connecting, ghTerm, ghLogin, next, back, finish, end, toggleUse, confirmUse, server, cu, pickComputer, skip, pickWhere]);
 
   const first = (name.trim() || setup?.name || '').split(/\s+/)[0];
 
@@ -341,6 +418,63 @@ export function Onboarding({
       </div>
 
       <div className={`tour-body ${screen === 'practice' ? 'wide' : ''}`} key={screen}>
+        {screen === 'where' && setup && (
+          <section className="tour-card">
+            <p className="tour-eyebrow">Welcome</p>
+            <h1>Where should your agents run?</h1>
+            <p className="tour-lede">A Taskdesk server keeps agents working while this computer sleeps, and you reach them from your phone too. We recommend a server. Or start right here on this computer.</p>
+            <div className="tour-uses stack" role="radiogroup" aria-label="Where should your agents run?">
+              {WHERE.filter((w) => w.id !== 'new' || serverApp()?.setupServer).map((w) => (
+                <button
+                  key={w.key}
+                  type="button"
+                  role="radio"
+                  aria-checked={where === w.id}
+                  className={`tour-use ${where === w.id ? 'on' : ''}`}
+                  onClick={() => pickWhere(w.id)}
+                  title={`${w.title} (${w.key})`}
+                >
+                  <kbd>{w.key}</kbd>
+                  <b>
+                    {w.title}
+                    {w.rec && <span className="tm-rec">Recommended</span>}
+                  </b>
+                  <span>{w.about}</span>
+                </button>
+              ))}
+            </div>
+            {where === 'join' && (
+              <form
+                className="tour-join"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  joinNow();
+                }}
+              >
+                <label className="tour-field">
+                  <span>Your server’s join code</span>
+                  <input
+                    autoFocus
+                    value={code}
+                    onChange={(e) => {
+                      setCode(e.target.value);
+                      setJoinErr('');
+                    }}
+                    placeholder="taskdesk://join?…"
+                    spellCheck={false}
+                    autoComplete="off"
+                    disabled={joiningNow}
+                  />
+                </label>
+                {joinErr && <p className="tm-note err">{joinErr}</p>}
+                <p className="tour-note">The server’s setup showed it at the end (also in the SSH login message). Lost it? Make a new one in the server’s Settings › Taskdesk network. On a tailnet its https address works too.</p>
+                <Footer onNext={joinNow} onBack={() => setWhere(null)} backKey="esc" label={joiningNow ? 'Joining…' : 'Join'} busy={!code.trim() || joiningNow} />
+              </form>
+            )}
+            {where === 'new' && <p className="tour-note">The setup page opened. Cancel there brings you back to this choice.</p>}
+          </section>
+        )}
+
         {screen === 'hello' && (
           <section className="tour-card">
             <p className="tour-eyebrow">Welcome</p>
@@ -353,7 +487,7 @@ export function Onboarding({
               <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Your first name" maxLength={40} />
             </label>
             <p className="tour-note">Your assistant will use this name when it talks to you.</p>
-            <Footer onNext={next} onSkip={skip} skipKey="⌘S" skipTip="Skip: keep the name Taskdesk has (⌘S)" />
+            <Footer onNext={next} onBack={askWhere ? back : undefined} onSkip={skip} skipKey="⌘S" skipTip="Skip: keep the name Taskdesk has (⌘S)" />
           </section>
         )}
 
@@ -554,12 +688,12 @@ export function Onboarding({
 }
 
 
-function Footer({ onNext, onBack, onSkip, skipKey = 'S', skipTip, label = 'Continue' }: { onNext: () => void; onBack?: () => void; onSkip?: () => void; skipKey?: string; skipTip?: string; label?: string }) {
+function Footer({ onNext, onBack, onSkip, skipKey = 'S', skipTip, label = 'Continue', backKey = '←', busy = false }: { onNext: () => void; onBack?: () => void; onSkip?: () => void; skipKey?: string; skipTip?: string; label?: string; backKey?: string; busy?: boolean }) {
   return (
     <div className="tour-foot">
       {onBack ? (
         <button type="button" className="btn ghost" onClick={onBack}>
-          Back <kbd>←</kbd>
+          Back <kbd>{backKey}</kbd>
         </button>
       ) : (
         <span />
@@ -570,7 +704,7 @@ function Footer({ onNext, onBack, onSkip, skipKey = 'S', skipTip, label = 'Conti
             Skip <kbd>{skipKey}</kbd>
           </button>
         )}
-        <button type="button" className="btn primary" onClick={onNext}>
+        <button type="button" className="btn primary" onClick={onNext} disabled={busy}>
           {label} <kbd>↵</kbd>
         </button>
       </span>

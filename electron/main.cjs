@@ -361,6 +361,33 @@ ipcMain.handle('server:change', (e) => {
   changeServer();
   return true;
 });
+// The welcome tour's first screen (web/Onboarding.tsx, "Where should your agents run?"): the person's own paste of a
+// join code (or a tailnet https address), checked here so the tour can say what is wrong; then the same join as the
+// start page's field. Typed by the person in the Taskdesk window, like the start page, so no extra yes is asked.
+ipcMain.handle('server:join', (e, code) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const value = String(code || '').trim();
+  try {
+    if (mesh.looksLikeJoin(value)) {
+      mesh.parseJoin(value);
+      void joinServer(value);
+      return { ok: true };
+    }
+    if (!/^https:\/\//i.test(value)) throw new Error('This is not a join code. It starts with taskdesk://join.');
+    server.write(SERVER_FILE, value);
+  } catch (err) {
+    return { ok: false, error: String(err?.message || err) };
+  }
+  app.relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
+  app.exit(0);
+  return { ok: true };
+});
+// The same tour screen's "Set up a new server": the setup page (File › Set Up a New Server…).
+ipcMain.handle('server:setup', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  openSetup(null);
+  return true;
+});
 // The window lost the server (web/App.tsx's bottom bar): is this computer offline, or only the server? netcheck.cjs.
 ipcMain.handle('net:check', (e) => (fromTaskdesk(e) ? netReport(true) : null));
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));

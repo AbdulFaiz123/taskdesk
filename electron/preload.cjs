@@ -43,6 +43,10 @@ const calls = {
   ...updateProgress,
   // Settings › General › Server › Change server… (also File › Change Server…): the start page with the address field.
   changeServer: () => ipcRenderer.invoke('server:change'),
+  // The welcome tour's "Where should your agents run?": join a server with the pasted code ({ok, error}), or open the
+  // setup page of a new server.
+  joinServer: (code) => ipcRenderer.invoke('server:join', String(code)),
+  setupServer: () => ipcRenderer.invoke('server:setup'),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
   bringToFront: () => ipcRenderer.invoke('window:front'),
   // A picture of this window for a bug report (main.cjs 'window:capture'): a JPEG data URL, or null.
