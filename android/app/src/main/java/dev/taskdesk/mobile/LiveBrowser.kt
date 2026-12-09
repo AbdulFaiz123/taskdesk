@@ -126,7 +126,7 @@ class LiveBrowser(private val api: Api, startUrl: String?, private val demo: Boo
             // Parse and decode here (OkHttp's thread): a frame is a large base64 JPEG.
             val m = Live.parse(text) ?: return
             val bmp = (m as? LiveMsg.Frame)?.let { f ->
-                runCatching { java.util.Base64.getDecoder().decode(f.jpegBase64) }.getOrNull()?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                runCatching { java.util.Base64.getDecoder().decode(f.jpegBase64) }.getOrNull()?.let { decodeFrame(it) }
             }
             scope.launch {
                 if (gen != generation) return@launch
@@ -144,6 +144,26 @@ class LiveBrowser(private val api: Api, startUrl: String?, private val demo: Boo
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = onFailure(webSocket, java.io.EOFException(), null)
+    }
+
+    /**
+     * Frames decode into a ring of three bitmaps that are used again (`inBitmap`): a new 10 MB picture per frame makes
+     * the garbage collector pause the phone again and again while a page moves. Three, so the bitmap decoded into is
+     * never the one on the screen nor the one just before it, which a draw may still hold. Only OkHttp's thread decodes.
+     */
+    private val ring = arrayOfNulls<Bitmap>(3)
+    private var ringAt = 0
+
+    private fun decodeFrame(bytes: ByteArray): Bitmap? {
+        val reuse = ring[ringAt]
+        val opts = BitmapFactory.Options().apply { inMutable = true; inBitmap = reuse }
+        val bmp = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) }.getOrNull()
+            // A picture of another size cannot go into the old bitmap: a new one for this slot.
+            ?: runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inMutable = true }) }.getOrNull()
+            ?: return null
+        ring[ringAt] = bmp
+        ringAt = (ringAt + 1) % ring.size
+        return bmp
     }
 
     internal fun applyFrame(bmp: Bitmap, w: Double, h: Double) {

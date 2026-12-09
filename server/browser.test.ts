@@ -316,7 +316,20 @@ test('live view: a still page shows at once, also for a second viewer; clicks an
   v2.send({ t: 'touch', type: 'touchStart', points: [{ x: 200, y: 600 }] });
   for (let y = 580; y >= 200; y -= 20) v2.send({ t: 'touch', type: 'touchMove', points: [{ x: 200, y }] });
   v2.send({ t: 'touch', type: 'touchEnd' });
-  assert.ok(await until(async () => (await evalNum('scrollY')) > 100), 'a touch drag scrolls');
+  // A burst of moves (a phone reports up to 120 a second): the last one always reaches the page, so the page follows
+  // the finger to where it ended (380 px up; moves were dropped before and it stopped short, often after 20 px).
+  assert.ok(await until(async () => (await evalNum('scrollY')) > 300), `a touch drag scrolls to the finger's end: ${await evalNum('scrollY')}`);
+  // Scroll steps in a burst (a zoomed-in pan): waiting steps add up into one, none is lost.
+  // One step first: the viewer's pixels are scaled to the page's, so the burst is measured in steps.
+  const settled = async () => { let last = -1; for (let i = 0; i < 40; i++) { const y = await evalNum('scrollY'); if (y === last) return y; last = y; await new Promise((r) => setTimeout(r, 250)); } return last; };
+  const top0 = await settled();
+  v2.send({ t: 'wheel', x: 200, y: 300, dx: 0, dy: 50 });
+  assert.ok(await until(async () => (await evalNum('scrollY')) > top0), 'one wheel step scrolls');
+  const before = await settled();
+  const step = before - top0;
+  // A fast burst of 20 steps scrolls all of them (the old queue dropped about half).
+  for (let i = 0; i < 20; i++) v2.send({ t: 'wheel', x: 200, y: 300, dx: 0, dy: 50 });
+  assert.ok(await until(async () => (await evalNum('scrollY')) - before >= 19 * step), `wheel steps add up: ${(await evalNum('scrollY')) - before} of ${20 * step}`);
   v2.send({ t: 'viewport', on: false });
   // The address bar refuses javascript:
   v2.send({ t: 'nav', url: 'javascript:alert(1)' });

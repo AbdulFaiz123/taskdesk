@@ -156,6 +156,9 @@ export class ServerBrowser {
       '--disable-sync',
       '--metrics-recording-only',
       '--hide-crash-restore-bubble',
+      // A scroll step moves its whole distance at once: with the animation a step that came during it started from
+      // where the animation was, so a phone's pan lost a third of its way (and viewers see frames, not the animation).
+      '--disable-smooth-scrolling',
       // navigator.webdriver stays false, as in a normal Chrome (bot checks look at it).
       '--disable-blink-features=AutomationControlled',
       // Lets Taskdesk load its live video extension over the pipe (livevideo.ts; Chrome ignores --load-extension).
@@ -713,6 +716,8 @@ const STILL_SETTLE_MS = 700;
 const QUEUE_STEP_MS = 8_000;
 /** Input goes to a page that answers in milliseconds; one that does not is dropped, not waited for. */
 const INPUT_MS = 4_000;
+/** The most a merged scroll step of the live view moves (page px; see wheelWait). */
+const WHEEL_STEP = 300;
 
 /**
  * The focused element of the page (through shadow roots and same-origin frames): a text field or not, and which
@@ -917,6 +922,10 @@ export class LiveView {
   /** The task whose agent the person took the tab from (Take over); its agent hears when they hand it back. */
   private takenFrom: string | null = null;
   private moving = false;
+  /** The newest pointer move that came while one was being handled: it goes next (the finger's last position). */
+  private nextMove: (() => void) | null = null;
+  /** A scroll step still waiting in the queue: newer steps add to it instead of queueing behind it. */
+  private wheelWait: { v: Viewer; m: { dx: number; dy: number } } | null = null;
   private agentWas = false;
   private timer: NodeJS.Timeout | null = null;
   private busy: Promise<unknown> = Promise.resolve();
@@ -1696,15 +1705,60 @@ export class LiveView {
         return;
       }
       if (m?.t === 'size' && m.ack === true) v.acks = true;
-      // Pointer moves come many per second: while one waits, newer ones are dropped (no backlog behind a slow page).
+      // Pointer moves come many per second (a phone reports up to 120): while one is handled, only the newest waits
+      // and goes next, so no backlog builds up behind a slow page and the finger's last position is never lost (it
+      // was dropped before: a drag stopped short of where the finger ended).
       const move = (m?.t === 'mouse' && m.type === 'mouseMoved') || (m?.t === 'touch' && m.type === 'touchMove');
+      const run = (msg: any, isMove: boolean) =>
+        void this.queue(() => {
+          if (this.wheelWait?.m === msg) this.wheelWait = null;
+          return this.input(v, msg);
+        })
+          .catch((e: Error) => {
+            if (!isMove && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'error', text: e.message.split('\n')[0] }));
+          })
+          .finally(() => {
+            if (!isMove) return;
+            this.moving = false;
+            const next = this.nextMove;
+            this.nextMove = null;
+            next?.();
+          });
       if (move) {
-        if (this.moving) return;
+        if (this.moving) {
+          this.nextMove = () => {
+            this.moving = true;
+            run(m, true);
+          };
+          return;
+        }
         this.moving = true;
+        return run(m, true);
       }
-      void this.queue(() => this.input(v, m).finally(() => move && (this.moving = false))).catch((e: Error) => {
-        if (!move && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: 'error', text: e.message.split('\n')[0] }));
-      });
+      // Anything else keeps its order: a waiting move goes first (a touchEnd never lands before the last move).
+      if (this.nextMove) {
+        const next = this.nextMove;
+        this.nextMove = null;
+        next();
+      }
+      // Scroll steps (a phone's pan when zoomed in): one that still waits takes the new step's distance.
+      if (m?.t === 'wheel') {
+        const w = this.wheelWait;
+        const dx = Number(m.dx) || 0;
+        const dy = Number(m.dy) || 0;
+        // At most WHEEL_STEP per step: Chrome scrolls one wheel event by a screen height at most (a merged burst
+        // stopped short). Beyond it a new step queues: the backlog grows with the distance, not the finger's events.
+        if (w && w.v === v && Math.abs(w.m.dx + dx) <= WHEEL_STEP && Math.abs(w.m.dy + dy) <= WHEEL_STEP) {
+          w.m.dx += dx;
+          w.m.dy += dy;
+          return;
+        }
+        const msg = { ...m, dx: Number(m.dx) || 0, dy: Number(m.dy) || 0 };
+        this.wheelWait = { v, m: msg };
+        return run(msg, false);
+      }
+      this.wheelWait = null; // a later scroll step must not jump ahead of this message
+      run(m, false);
     });
     ws.on('close', () => void this.queue(() => this.remove(v)));
     // A dropped connection (phone switching networks) emits 'error' before 'close'; never let it throw.
