@@ -90,6 +90,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['Q', 'Ask a question: the agent only answers, the task stays'],
     ['/ in the reply box', 'Slash commands, like Claude Code: /model, /clear, /compact, your own commands and skills'],
     ['A', 'Reply to the agent\'s last message (quote it, like WhatsApp)'],
+    ['⌘L', 'Reply quoting only the text selected in a message'],
     ['⌥↑ / ⌥↓  (in reply)', 'Quote an older / newer message; esc drops the quote'],
     ['@  (in reply)', 'Reference a folder: pick it, ↵ puts @path/ into the text'],
     ['⌃⌥R', 'Voice message: ↵ sends, esc deletes'],

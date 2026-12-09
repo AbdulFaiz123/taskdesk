@@ -51,7 +51,7 @@ import { QUICK_EMOJI, reactionChips } from "./reactions.ts";
 import { citedEvent, repliesTo, splitCite } from "./cite.ts";
 import { SLASH_RUN, SlashMenu, type SlashRunDetail } from "./SlashMenu.tsx";
 import { isAgentCommand, matchSlash, slashAction, slashList, slashQuery, type Slash } from "./slash.ts";
-import { DROP_QUOTE, QUOTE_MSG, excerptOf, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
+import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION, excerptOf, sourceOf, splitQuote, whoOf, withQuote, type Quote } from "./quote.ts";
 
 /** Tooltip for an owner-only button: its own text, or (a teammate's task) who may use it. */
 const tipFor = (task: Task, action: OwnerAction, tip: string) => (canDo(task, action) ? tip : onlyText(task, action));
@@ -1663,6 +1663,39 @@ export function Chat(props: {
     };
     window.addEventListener(QUOTE_MSG, on);
     return () => window.removeEventListener(QUOTE_MSG, on);
+  }, []);
+  const composingRef = useRef(props.composing);
+  composingRef.current = props.composing;
+  // ⌘L (Ctrl+L) and ⌘K: reply quoting only the text selected in one message of this chat, not the message's start
+  // (like Conductor's "Add to chat"). Without such a selection the key is left alone.
+  useEffect(() => {
+    const quoteSelection = (): boolean => {
+      const sel = window.getSelection();
+      const node = sel && !sel.isCollapsed ? sel.anchorNode : null;
+      const el = node ? (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>("[data-ev]") : null;
+      if (!sel || !el || !scrollRef.current?.contains(el)) return false;
+      const ev = quotableRef.current.find((e) => e.id === el.dataset.ev);
+      const excerpt = excerptOf(sel.toString());
+      if (!ev || !excerpt) return false;
+      setQuote({ id: ev.id, who: whoOf(ev, myId() ?? undefined, personName), excerpt });
+      sel.removeAllRanges();
+      composerRef.current?.focus();
+      if (!composingRef.current) openComposerRef.current();
+      requestAnimationFrame(() => composerRef.current?.focus());
+      return true;
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l" && quoteSelection()) e.preventDefault();
+    };
+    const onEvent = () => {
+      if (!quoteSelection()) flashNote("Select text in one message first");
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener(QUOTE_SELECTION, onEvent);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener(QUOTE_SELECTION, onEvent);
+    };
   }, []);
   // Esc in the open reply box drops the quote first; the box stays open (App asks with DROP_QUOTE).
   const dropQuoteRef = useRef<() => boolean>(() => false);

@@ -92,6 +92,9 @@ export function sourceOf<E extends { id: string; text: string }>(events: E[], qu
 }
 
 /** A (App's key) and ⌘K "Reply to a message": quote the agent's last message in the reply box. */
+/** ⌘K "Reply quoting the selected text" (Chat.tsx; ⌘L does the same). */
+export const QUOTE_SELECTION = "taskdesk:quote-selection";
+
 export const QUOTE_MSG = "taskdesk:quote";
 
 /** Esc in the open reply box: App asks the chat to drop its quote first (the event is cancelled when it did). */

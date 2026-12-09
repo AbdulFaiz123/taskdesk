@@ -15,7 +15,7 @@ import {
   type Task,
 } from "./api.ts";
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
-import { DROP_QUOTE, QUOTE_MSG } from "./quote.ts";
+import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
 import { OPEN_FIND } from "./find.ts";
 import {
   AccountSwitch,
@@ -3839,6 +3839,15 @@ export function App() {
         hint: "↵ older · ⇧↵ newer",
         when: !!task,
         run: () => window.dispatchEvent(new Event(OPEN_FIND)),
+      },
+      {
+        id: "quote-selection",
+        label: "Reply quoting the selected text",
+        group: "This task",
+        keys: "⌘ L",
+        hint: "Select text in the chat first",
+        when: !!task,
+        run: () => window.dispatchEvent(new Event(QUOTE_SELECTION)),
       },
       {
         id: "pick-send",
