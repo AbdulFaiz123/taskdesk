@@ -441,6 +441,10 @@ const rawApi = {
   renamePerson: (id: string, name: string) => call<{ id: string; name: string }>('POST', `/api/people/${encodeURIComponent(id)}`, { name }),
   serverSecurity: () => call<{ installed: boolean; state?: string; message?: string; ssh?: string; hardened?: boolean; ports?: { proto: string; port: number; addr: string; exposure: string; what?: string }[] }>('GET', '/api/server-security'),
   serverSecurityRun: (action: 'check' | 'apply' | 'undo', closeSsh?: boolean) => call<{ installed: boolean; pending?: string }>('POST', '/api/server-security', { action, ...(closeSsh ? { closeSsh } : {}) }),
+  // Local speech to text on a server (server/serverdictation.ts, scripts/server/dictation.sh): whether it works and the
+  // last install. Install: an admin's own click (an agent gets a card up instead, 202).
+  serverDictation: () => call<ServerDictationState>('GET', '/api/server-dictation'),
+  serverDictationInstall: () => call<ServerDictationState>('POST', '/api/server-dictation', { action: 'install' }),
   /** The code this service runs and how far it is behind the newest Taskdesk (server/serverversion.ts). */
   version: () => call<VersionInfo & { mode: 'mac' | 'server'; channel?: UpdateChannel }>('GET', '/api/version'),
   /** This computer's own update channel (Mac mode; a server uses setServerUpdate). */
@@ -857,6 +861,8 @@ export type UsageShare = { id: string; label: string; cost: number; share: numbe
 /** Update channels (server/serverupdate.ts `Channel`): releases, betas and releases, every merge. */
 export type UpdateChannel = 'stable' | 'beta' | 'edge';
 /** GET /api/server-update (server/serverupdate.ts). */
+/** GET /api/server-dictation (server/serverdictation.ts). */
+export type ServerDictationState = { installed: boolean; local?: boolean; off?: boolean; state?: "running" | "done" | "failed"; message?: string; at?: number; pending?: boolean; admin?: boolean };
 export type ServerUpdate = {
   installed: boolean;
   admin?: boolean;

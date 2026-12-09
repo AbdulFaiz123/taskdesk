@@ -87,6 +87,9 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "behavior", label: "Open the next task after Archive or a reminder", words: "auto next inbox flow" }, // i18n-ignore
   { section: "behavior", label: "Shortcut hints", words: "key hints tips keyboard" }, // i18n-ignore
   { section: "behavior", label: "Voice input", words: "mic microphone dictation speech voice messages transcribe fn" }, // i18n-ignore
+  { section: "behavior", label: "Speech to text on this server", words: "dictation whisper voice mic transcribe install local", only: ["server"] }, // i18n-ignore
+  { section: "behavior", label: "Local speech to text", group: "Speech to text on this server", words: "whisper dictation mic voice speech", only: ["server"] }, // i18n-ignore
+  { section: "behavior", label: "Install on this server", group: "Speech to text on this server", words: "whisper dictation install root sudo TASKDESK_DICTATION mic", only: ["server"] }, // i18n-ignore
   { section: "behavior", label: "Show Bots", words: "bots agents hide" }, // i18n-ignore
   { section: "behavior", label: "Task names in the app's language", words: "task title name language english german deutsch rename" }, // i18n-ignore
   { section: "behavior", label: "Compact at", words: "context window compaction 400k 1m tokens compact summary" }, // i18n-ignore

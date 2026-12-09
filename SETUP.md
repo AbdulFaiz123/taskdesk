@@ -526,6 +526,19 @@ It backs up `/srv/taskdesk/data`, `/etc/taskdesk` and `/home` (`BACKUP_PATHS`), 
 
 Restore on a new server: `sudo ./scripts/install-server.sh` (and `TASKDESK_MULTIPLAYER=1` plus add-person.sh with the same ids, when it had several people), copy `backup.env` and `restic.pass` to `/etc/taskdesk/`, `sudo systemctl stop taskdesk`, `sudo taskdesk-backup restore latest /` (or `sudo taskdesk-backup restore latest / --include /srv/taskdesk/data` for one folder), then `sudo ./scripts/install-server.sh` again and `doctor-server.sh`.
 
+### Local speech to text on an existing server
+
+`install-server.sh` builds whisper.cpp and its model on every install and update, but skips it with `WITH_DICTATION=0`, under 2 GB free disk or when the build fails, and `TASKDESK_DICTATION=0` in `/etc/taskdesk/env` turns it off. To turn it on later without a root shell (sudo does not work in agent sessions or the embedded terminal): Settings › Behavior › Speech to text on this server › **Install** (admins; an agent that asks puts a card up for an admin's click). The service leaves the word `install` in `/srv/taskdesk/data/dictation/request`; `taskdesk-dictation.path` starts `taskdesk-dictation.service`, which runs `scripts/server/dictation.sh --from-request` as root from the deploy checkout: it builds the pinned whisper.cpp, downloads the model (both checked by SHA-256), sets `TASKDESK_DICTATION=1` and restarts Taskdesk only when it was `0` (working tasks resume). The state shows in the same row (`GET /api/server-dictation`, `/var/lib/taskdesk-dictation/status.json`); the mic shows without a reload when it is done.
+
+By hand over SSH, the same steps:
+
+```bash
+sudo /opt/taskdesk-deploy/scripts/server/dictation.sh install   # build, download, TASKDESK_DICTATION=1, restart if it was off
+cat /var/lib/taskdesk-dictation/status.json                      # state: done
+```
+
+A server from before this has the units after its next update (`sudo /opt/taskdesk-deploy/scripts/update-server.sh`, or Update now in the app).
+
 ### More keys in /etc/taskdesk/env (optional)
 
 - **Cloud dictation:** `TASKDESK_SECRET_OPENAI_KEY=…` turns dictation and voice messages on without whisper.cpp (OpenAI `gpt-transcribe`, clean-up with `gpt-4.1-mini`; a transcript far too short for the speech in the recording goes once more through `whisper-1` and the longer one wins; `TASKDESK_STT_MODEL`, `TASKDESK_STT_RETRY_MODEL` and `TASKDESK_CLEANUP_MODEL` change them; voice messages go first to Mistral's Voxtral through the person's OpenRouter provider key or `TASKDESK_SECRET_OPENROUTER_KEY`; docs/voice-transcription.md, the comparison in docs/maintainers/voice-transcription.md).

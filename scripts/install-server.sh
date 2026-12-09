@@ -57,6 +57,7 @@ export NEEDRESTART_SUSPEND=1
 
 ok() { printf '  \033[32m✓\033[0m %s\n' "$1"; }
 warn() { printf '  \033[33m!\033[0m %s\n' "$1"; }
+info() { printf '  · %s\n' "$1"; }
 fail() { printf '  \033[31m✗\033[0m %s\n' "$1"; exit 1; }
 step() { printf '\n%s\n' "$1"; }
 as_user() { sudo -u "$USER_NAME" -H env PATH="$HOME_DIR/.local/bin:/usr/local/bin:/usr/bin:/bin" ELECTRON_SKIP_BINARY_DOWNLOAD=1 "$@"; }
@@ -477,51 +478,13 @@ if [ -r /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && [ "$(cat /pr
 fi
 
 step "Speech to text"
-# whisper.cpp from a pinned release (tag and its commit, out for months) and the models at a fixed Hugging Face revision,
-# each checked by SHA-256 (CLAUDE.md, supply chain). whisper-server in /usr/local/bin, the models in the user's ~/.taskdesk.
-# server/dictate.ts finds both; the mic then shows in every app. About 600 MB on disk; the model loads only while used.
-WHISPER_TAG=v1.9.5
-WHISPER_COMMIT=d1be6fde11ac6e0407606b4e42fe72d34add8037
-HF_WHISPER="https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1"
-HF_VAD="https://huggingface.co/ggml-org/whisper-vad/resolve/9ffd54a1e1ee413ddf265af9913beaf518d1639b"
-WHISPER_MODEL=ggml-large-v3-turbo-q5_0.bin
-WHISPER_MODEL_SHA=394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2
-VAD_MODEL=ggml-silero-v5.1.2.bin
-VAD_MODEL_SHA=29940d98d42b91fbd05ce489f3ecf7c72f0a42f027e4875919a28fb4c04ea2cf
-# One model file: download to .part, check, then move into place (a bad or cut download never stays).
-fetch_model() { # <url> <file> <sha256>
-  local dir="$HOME_DIR/.taskdesk/models"
-  if [ -f "$dir/$2" ] && echo "$3  $dir/$2" | sha256sum -c --status; then return 0; fi
-  as_user curl -fsSL --retry 3 -o "$dir/$2.part" "$1" || { rm -f "$dir/$2.part"; return 1; }
-  if ! echo "$3  $dir/$2.part" | sha256sum -c --status; then rm -f "$dir/$2.part"; warn "$2: checksum does not match, not used"; return 1; fi
-  mv "$dir/$2.part" "$dir/$2"
-}
+# whisper.cpp from a pinned release and the models, each checked by SHA-256: scripts/server/dictation.sh (also what
+# "Install local dictation" in the app runs as root, through deploy/taskdesk-dictation.{path,service} below).
 if [ "${WITH_DICTATION:-1}" = 0 ]; then
   warn "skipped (WITH_DICTATION=0); the apps hide the mic unless a cloud key is set"
-elif [ "$(df -Pm "$HOME_DIR" | awk 'NR==2{print $4}')" -lt 2048 ]; then
-  warn "skipped: under 2 GB free disk (the model needs about 600 MB); the apps hide the mic until an update finds room"
 else
-  STT_OK=1
-  if [ ! -x /usr/local/bin/whisper-server ] || [ "$(cat /usr/local/lib/taskdesk-whisper.commit 2>/dev/null)" != "$WHISPER_COMMIT" ]; then
-    apt_get install -y -qq cmake >/dev/null
-    WDIR="$(mktemp -d)"
-    if git clone -q --depth 1 --branch "$WHISPER_TAG" https://github.com/ggml-org/whisper.cpp "$WDIR/w" \
-      && [ "$(git -C "$WDIR/w" rev-parse HEAD)" = "$WHISPER_COMMIT" ] \
-      && cmake -S "$WDIR/w" -B "$WDIR/w/build" -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF -DBUILD_SHARED_LIBS=OFF >/dev/null \
-      && cmake --build "$WDIR/w/build" -j "$(nproc)" --target whisper-server >/dev/null; then
-      install -m 0755 "$WDIR/w/build/bin/whisper-server" /usr/local/bin/whisper-server
-      install -d /usr/local/lib && echo "$WHISPER_COMMIT" >/usr/local/lib/taskdesk-whisper.commit
-    else
-      STT_OK=0
-      warn "whisper.cpp $WHISPER_TAG did not build (or its commit is not $WHISPER_COMMIT); local speech to text stays off"
-    fi
-    rm -rf "$WDIR"
-  fi
-  user_dir 0700 "$HOME_DIR/.taskdesk" "$HOME_DIR/.taskdesk/models"
-  fetch_model "$HF_WHISPER/$WHISPER_MODEL" "$WHISPER_MODEL" "$WHISPER_MODEL_SHA" || { STT_OK=0; warn "the speech model did not download; the next update tries again"; }
-  fetch_model "$HF_VAD/$VAD_MODEL" "$VAD_MODEL" "$VAD_MODEL_SHA" || warn "the voice detector did not download (speech to text works without it)"
   # Older installs wrote TASKDESK_DICTATION=1 into the env file; it is the default now. A 0 an admin set stays.
-  if [ "$STT_OK" = 1 ]; then ok "whisper.cpp $WHISPER_TAG and the large-v3-turbo model: speech to text works without a key"; fi
+  TASKDESK_USER="$USER_NAME" TASKDESK_HOME="$HOME_DIR" "$ROOT/scripts/server/dictation.sh" build || true
 fi
 
 if [ "${WITH_LIMITS:-0}" = 1 ]; then
@@ -737,6 +700,26 @@ elif [ -n "${UPD_DIR:-}" ]; then
   [ -f /var/lib/taskdesk-security/status.json ] || "$UPD_DIR/scripts/server/secure.sh" check >/dev/null 2>&1 || true
 else
   info "no root-owned deploy checkout: the app cannot start the hardening; run sudo $ROOT/scripts/server/secure.sh apply by hand"
+fi
+
+step "Speech to text from the app"
+# "Install local dictation" (Settings › Behavior, POST /api/server-dictation) leaves the word `install` in
+# $DATA/dictation/request; the path unit starts scripts/server/dictation.sh as root from the root-owned deploy checkout,
+# which builds whisper.cpp, downloads the model, sets TASKDESK_DICTATION=1 and writes /var/lib/taskdesk-dictation/status.json.
+if ! systemd_up; then
+  info "no systemd: run sudo $ROOT/scripts/server/dictation.sh install by hand"
+elif [ -n "${UPD_DIR:-}" ]; then
+  install -d -m 0755 -o root -g root /var/lib/taskdesk-dictation
+  user_dir 0750 "$DATA/dictation"
+  sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-dictation.service" >/etc/systemd/system/taskdesk-dictation.service
+  sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-dictation.path" >/etc/systemd/system/taskdesk-dictation.path
+  chmod 0644 /etc/systemd/system/taskdesk-dictation.service /etc/systemd/system/taskdesk-dictation.path
+  systemctl daemon-reload
+  systemctl enable --now taskdesk-dictation.path >/dev/null 2>&1 \
+    && ok "local speech to text can be installed from the app (Settings › Behavior)" \
+    || warn "could not start taskdesk-dictation.path: systemctl status taskdesk-dictation.path"
+else
+  info "no root-owned deploy checkout: the app cannot install speech to text; run sudo $ROOT/scripts/server/dictation.sh install by hand"
 fi
 
 if [ "${WITH_AUTO_REBOOT:-0}" = 1 ]; then

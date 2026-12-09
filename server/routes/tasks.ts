@@ -504,6 +504,22 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     void send(task.id, `${userName()} approved: ${card.question} It runs now (\`${p.action}\`); wait for \`GET /api/server-security\` to say done and report it in one line.`, 'continue', 'system');
     return { status: 200, body: { ok: true } };
   }
+  if (p.kind === 'dictation') {
+    // Installing local speech to text as root: an admin's own click, never an agent.
+    if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
+    if (choice !== 'dictation-yes') {
+      patchEvent(task.id, card.id, { answered: true });
+      void send(task.id, `${userName()} said not now to: ${card.question} Do not ask again unless they bring it up.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
+    const { requestDictation, serverDictation } = await import('../serverdictation.ts');
+    // Without the root side nothing would run: the card stays open (409), so the admin can say yes after the update.
+    if (!serverDictation().installed) return { status: 409, body: { error: 'Installing speech to text from the app is not set up on this server yet. It comes with the next update.' } };
+    requestDictation();
+    patchEvent(task.id, card.id, { answered: true });
+    void send(task.id, `${userName()} approved: ${card.question} It runs now; wait for \`GET /api/server-dictation\` to say done (or failed) and report it in one line.`, 'continue', 'system');
+    return { status: 200, body: { ok: true } };
+  }
   if (p.kind === 'budget') {
     // Only a person approves money: never an agent, also not the Bot's own (it proposed it).
     if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && !can(ctx, task, 'reply'))) return { status: 403, body: { error: 'Only a person approves a Bot\'s budget.' } };
