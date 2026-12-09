@@ -18,7 +18,7 @@ import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type 
 import { z } from 'zod';
 import { loadRows, observeUsage } from './usagelog.ts';
 import { botChatNote, botTitle, botNote, budgetLine, familyOf, spentOf, statsOf, weekStart } from './bots.ts';
-import { agentAppend, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
+import { agentAppend, cardNudge, careNightlyNote, careRepairPrompt, claudeMemoryNote, freshRunNote, inboxThreadNote, memoryNote, openStepsNote, orchestratorSystem, otherEngineNote, privateNote, STEP_LIST_NOTE, whatsappNote } from './prompts.ts';
 import { planOf } from '../web/plan.ts';
 import { claudeMemoryEnv, claudeMemorySettings, memoryBrief, startMemoryImport, whoOf, type MemoryWho } from './memory.ts';
 import { markResearching, readInbox, threadOfTask } from './inbox.ts';
@@ -1760,10 +1760,7 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
 }
 
 const PORT = Number(process.env.TASKDESK_PORT ?? 5270);
-const CODEX_NOTE = `
-## In this session (OpenAI Codex)
-The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser) and the person's own connectors, when the task has them. Your tool list may show only some tools of a connector: the MCP server \`connectors\` calls any of them: \`call_tool\` with \`server\`, \`tool\` and \`arguments\` (without \`tool\` it lists the server's tools; their schemas are also in your MCP schema files). That includes server \`taskdesk\`: when ask_user or report_done is not in your tool list, call it there. Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
-`;
+const CODEX_NOTE = otherEngineNote('OpenAI Codex', 'update_plan');
 
 /** The gateway's headers of a person's connector (`taskdesk headers <name>`, run as them), kept for 10 minutes. */
 const kitHeaders = new Map<string, { at: number; headers: Promise<Record<string, string>> }>();
@@ -2185,10 +2182,7 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
 /** systemd-run's refusal when a unit of that name still exists. */
 export const UNIT_BUSY = /already loaded or has a fragment file/i;
 
-const AGY_NOTE = `
-## In this session (Google Antigravity)
-The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser) and the person's own connectors, when the task has them. Your tool list may show only some tools of a connector: the MCP server \`connectors\` calls any of them: \`call_tool\` with \`server\`, \`tool\` and \`arguments\` (without \`tool\` it lists the server's tools; their schemas are also in your MCP schema files). That includes server \`taskdesk\`: when ask_user or report_done is not in your tool list, call it there. Skills, subagents and TaskCreate may not exist here: skip what you do not have and say so in your summary.
-`;
+const AGY_NOTE = otherEngineNote('Google Antigravity', 'update_steps');
 
 /** agy acp for this task: as the owner through the run-as wrapper (their own Google sign-in), else as this user. A
  *  turn's agy (`run`) runs under the relay where the server has it: the turn outlives a restart of the service. */

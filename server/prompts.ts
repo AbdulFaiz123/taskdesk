@@ -96,6 +96,17 @@ export function openStepsNote(open: { id: string; content: string; status: strin
 /** The most steps a step list should hold: past it the person cannot read it at a glance, so the agent pools tasks. */
 export const MAX_STEPS = 7;
 
+/** The end of the instructions for an engine that is not Claude Code (Codex, Antigravity; runner.ts). The general
+ *  prompt above names Claude Code's own tools (the step list's TaskCreate/TaskUpdate via ToolSearch, run_in_background,
+ *  CronCreate, ScheduleWakeup); without this the agent told the person they "were unavailable in this session". */
+export function otherEngineNote(engine: string, planTool: string): string {
+  return `
+## In this session (${engine})
+The Taskdesk tools above are the tools of the MCP server \`taskdesk\` (ask_user, report_done, schedule, set_title, …). Call them as MCP tools. The task's connectors are MCP servers too, the same as in a Claude Code session: \`browser\` (the server browser) and the person's own connectors, when the task has them. Your tool list may show only some tools of a connector: the MCP server \`connectors\` calls any of them: \`call_tool\` with \`server\`, \`tool\` and \`arguments\` (without \`tool\` it lists the server's tools; their schemas are also in your MCP schema files). That includes server \`taskdesk\`: when ask_user or report_done is not in your tool list, call it there.
+The rules above name some of Claude Code's own tools that do not exist here: TaskCreate, TaskUpdate, ToolSearch, run_in_background, CronCreate, ScheduleWakeup, /loop, skills and subagents. Use what you have instead: the step list is your own plan tool (\`${planTool}\`; Taskdesk shows it next to the chat the same way), the same rules (when to make one, at most ${MAX_STEPS} steps, one in progress at a time); long commands run as usual; recurring work goes to the \`schedule\` tool. Without an equivalent, skip it. Never tell the person that one of these tools was missing or unavailable (not in messages, cards or the done summary): they are no part of this session.
+`;
+}
+
 export const STEP_LIST_NOTE = `Step list: count the main tasks in this message first. Two or more, also small ones: before any other tool call, load the tools (ToolSearch \`select:TaskCreate,TaskUpdate\`) and make one \`TaskCreate\` per task (short subject, \`activeForm\`) in the order you will do them; do them in that order, one at a time: \`TaskUpdate\` each to in_progress when you start it and to completed when it is done and checked. At most ${MAX_STEPS} steps in all: pool related or small tasks into one bigger step. One task, or only a question: no list.`;
 
 export const orchestratorSystem = (n: string) => `You are the Taskdesk orchestrator. ${n} runs many background Claude Code agents, one per task. Each time an agent stops, you decide if ${n} must act, or if the agent can go on without them. ${n}'s time is the scarce resource: send to them only what truly needs them, but never fake their approval.
