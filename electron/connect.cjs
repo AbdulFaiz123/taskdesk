@@ -13,6 +13,9 @@ const CHANGE_URL = 'taskdesk-change://open';
 const SETUP_URL = 'taskdesk-setup://open';
 
 /** Wait before try number `attempt` (0 = first retry): 1 s, 2 s, 4 s … up to 15 s, with ±20 % jitter. */
+/** Tries (about 30 s with backoff) the app's own starting service gets before the start page shows help and choices. */
+const CALM_ATTEMPTS = 5;
+
 function backoff(attempt, random = Math.random) {
   const base = Math.min(15_000, 1000 * 2 ** Math.max(0, attempt));
   return Math.round(base * (0.8 + 0.4 * random()));
@@ -81,6 +84,10 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
   else if (net && net.verdict === 'server' && reason.kind === 'offline') reason = { kind: 'unreachable' };
   if (mesh && reason.kind === 'unreachable') reason = { kind: 'meshdown' };
   let { title, body } = textOf(reason);
+  // The app's own service on its first half minute (the first start, or right after login): a calm start screen, no
+  // error words, no Retry and no server offer yet; only when it takes longer the help and the second choice show.
+  const calm = Boolean(selfService && reason.kind === 'starting' && !changing && attempt < CALM_ATTEMPTS);
+  if (calm) body = 'This takes a few seconds.';
   // The check names the exact cause (no internet, DNS, Tailscale off, refused, …): it wins over the general text.
   if (net && net.verdict !== 'ok' && reason.kind !== 'error') {
     title = net.title;
@@ -114,7 +121,8 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
     change: Boolean(!(ask ?? ((!mac && !selfService) || changing)) && (mesh || !isLocal(url)) && ['error', 'unreachable', 'offline', 'meshdown'].includes(reason.kind)),
     mesh: !!mesh,
     // The app's own service is starting: "Connect to a server instead" (File › Change Server…) as the second choice.
-    server2: Boolean(selfService && reason.kind === 'starting' && !changing),
+    server2: Boolean(selfService && reason.kind === 'starting' && !changing && !calm),
+    calm,
     nextAt,
     attempt,
     checks: net ? net.checks : null,
@@ -202,7 +210,9 @@ function offlinePage(state) {
     $('k').innerHTML = '';
     for (const c of s.checks || []) { const e = document.createElement('span'); e.className = c.state; e.textContent = c.label; e.title = c.label + ': ' + (c.state === 'ok' ? 'works' : c.state === 'fail' ? 'fails' : 'not checked'); $('k').append(e); }
     const left = s.nextAt ? Math.max(0, Math.ceil((s.nextAt - Date.now()) / 1000)) : 0;
-    $('n').innerHTML = retrying || s.kind === 'connecting' || !s.nextAt || left === 0
+    $('r').hidden = !!s.calm;
+    $('n').innerHTML = s.calm ? '<span class="spin"></span>Starting…'
+      : retrying || s.kind === 'connecting' || !s.nextAt || left === 0
       ? '<span class="spin"></span>Connecting…'
       : 'Trying again in ' + left + ' s' + (s.attempt > 1 ? ' · attempt ' + s.attempt : '');
   }

@@ -143,7 +143,7 @@ test('Change Server…: Cancel loads the server again although no retry waits', 
 });
 
 test('the app’s own service: Linux waits for it and offers a server as the second choice', () => {
-  const linux = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, mac: false, selfService: true });
+  const linux = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, mac: false, selfService: true, attempt: 5 });
   assert.equal(linux.kind, 'starting');
   assert.equal(linux.ask, false);
   assert.equal(linux.server2, true);
@@ -157,4 +157,20 @@ test('the app’s own service: Linux waits for it and offers a server as the sec
   assert.equal(changing.kind, 'noservice');
   assert.equal(changing.server2, false);
   assert.match(decodeURIComponent(c.offlinePage(linux)), /Connect to a server instead/);
+});
+
+test('the app\'s own service starting: a calm start screen first, help and the server offer only after about 30 s', () => {
+  const early = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, selfService: true, attempt: 1 });
+  assert.equal(early.calm, true);
+  assert.equal(early.server2, false);
+  assert.equal(early.body, 'This takes a few seconds.');
+  const late = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, selfService: true, attempt: 5 });
+  assert.equal(late.calm, false);
+  assert.equal(late.server2, true);
+  assert.match(late.body, /not up yet/);
+  // Change Server… and a Mac's install.sh service (no selfService) keep the old page.
+  assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, selfService: true, changing: true, attempt: 1 }).calm, false);
+  assert.equal(c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, attempt: 1 }).calm, false);
+  const page = decodeURIComponent(c.offlinePage(early).split(',')[1]);
+  assert.match(page, /Starting…/);
 });
