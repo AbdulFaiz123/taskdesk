@@ -9,7 +9,7 @@ import { I } from './icons.tsx';
 export type Item = { label: string; danger?: boolean; confirm?: string; keys?: string; icon?: string; disabled?: boolean; run: () => void };
 
 /** Room the row's own content needs besides the buttons (name, badges, usage). */
-const ROW_CONTENT = 340;
+const ROW_CONTENT = 720;
 const buttonWidth = (it: Item) => (it.icon ? 28 : it.label.length * 6.6 + 22) + 4;
 
 /** A row's actions: direct buttons when the row has room, else a ⋯ menu. A dangerous item asks once

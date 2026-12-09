@@ -1053,10 +1053,10 @@ kbd.keycap { min-width: 48px; height: 48px; padding: 0 12px; font-size: var(--fs
 .mrow + .mrow { border-top: 1px solid var(--line); }
 .mrow.off { opacity: 0.55; }
 .mrow-default { border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
-.mrow-main { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.mrow-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 28px; }
 .mrow-mode { margin-top: 8px; }
 .mrow-mode .seg { margin: 0; flex: 0 0 auto; }
-.mrow-name { font-size: var(--fs-sm); font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mrow-name { font-size: var(--fs-sm); font-weight: 500; min-width: 12ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mrow-usage { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-xs); color: var(--ink-muted); white-space: nowrap; }
 .mrow-pct { min-width: 72px; text-align: right; font-variant-numeric: tabular-nums; }
 .mbar { width: 96px; height: 4px; border-radius: 2px; background: var(--surface-strong); overflow: hidden; }
