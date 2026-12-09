@@ -2,7 +2,7 @@
   "name": "taskdesk",
   "private": true,
   "type": "module",
-  "version": "0.3.0",
+  "version": "0.3.2",
   "description": "Mac app for background Claude Code agents: one task, one session, works until done or it needs you",
   "license": "MIT",
   "repository": {
