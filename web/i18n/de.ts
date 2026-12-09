@@ -84,6 +84,7 @@ export const DE_CORE: Record<string, string> = {
   'Set up': 'Einrichten',
   'Its own accounts on your messengers. It answers where you wrote last.': 'Seine eigenen Konten in deinen Messengern. Er antwortet dort, wo du zuletzt geschrieben hast.',
   'Open': 'Öffnen',
+  'Fold': 'Einklappen',
   'Access': 'Zugriff',
   'Devices': 'Geräte',
   'Personal assistant': 'Persönlicher Assistent',
