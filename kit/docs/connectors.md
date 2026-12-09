@@ -40,7 +40,7 @@ Any other MCP server URL works too.
 
 ## Several accounts of one service
 
-A personal Microsoft mailbox (outlook.com, live.de, hotmail) works the same way: `taskdesk add ms365 --account private --email <your-address>`, then `taskdesk login ms365-private` (a device code: open the link, enter the code, sign in). The protected variant on the iPhone is the other way to connect it.
+A personal Microsoft mailbox (outlook.com, live.de, hotmail) works the same way: `taskdesk add ms365 --account private --email <your-address>`, then `taskdesk login ms365-private` (a device code: open the link, enter the code, sign in). On a Taskdesk Cloud server the connector signs in with Taskdesk's own Entra app (docs/cloud-clients.md, saved into the connector as `MS365_MCP_CLIENT_ID` at its first sign-in); elsewhere with the package's own app, or yours when you set `MS365_MCP_CLIENT_ID`. A work tenant with security defaults may block the device code sign-in (Entra error 530035) for any app; the protected variant on the phone signs in without a device code. The protected variant on the iPhone is the other way to connect it.
 
 `--account` works for every connector, not just Google: a second Slack workspace, another Linear team, a client's Notion.
 

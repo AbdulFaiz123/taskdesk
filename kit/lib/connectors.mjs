@@ -12,6 +12,7 @@ import { deleteSecret, getSecret, hasSecret, keychainRead, keychainWrite, prompt
 import { CONNECTOR_NAME, appConnector, isGithubMcp } from './github.mjs'
 import { BIN, CACHE_DIR, CONFIG_DIR, HOME, NODE, UPDATING, fail, fill, has, placeholders, readJson, slug, tryRun, writeJson } from './util.mjs'
 import { signinState } from './signin.mjs'
+import { ms365Pin } from './msclient.mjs'
 
 const SOURCE_TEXT = { recipe: 'tested recipe', directory: 'Anthropic directory', registry: 'MCP Registry', url: 'added by URL' }
 
@@ -397,6 +398,16 @@ export function printHeaders(name, { gateway = false } = {}) {
   process.stdout.write(JSON.stringify(headers))
 }
 
+/** Saves `id` as the Microsoft app of ms365 connector `name` (its sign-in is bound to it from now on); returns it. */
+export function pinMs365Client(name, id) {
+  const all = loadConnectors()
+  if (all[name]) {
+    ;(all[name].env ??= {}).MS365_MCP_CLIENT_ID = id
+    save(all)
+  }
+  return id
+}
+
 /** Starts a local (stdio) connector with its keys in the environment. */
 export function runServer(name) {
   const c = loadConnectors()[name] ?? fail(`taskdesk: no connector ${name}`, 2)
@@ -411,6 +422,9 @@ export function runServer(name) {
   // The desktop app may start this without the shell's PATH; make Homebrew, ~/.local/bin and node findable.
   env.PATH = [path.dirname(NODE), '/opt/homebrew/bin', '/usr/local/bin', path.join(process.env.HOME ?? '', '.local', 'bin'), env.PATH].filter(Boolean).join(':')
   for (const [k, v] of Object.entries(c.env ?? {})) env[k] = fill(v, lookup)
+  // An open Microsoft connector not signed in yet signs in through Taskdesk's own Entra app (lib/msclient.mjs).
+  const ms = ms365Pin(c, env)
+  if (ms) env.MS365_MCP_CLIENT_ID = pinMs365Client(name, ms)
   if (c.protected) {
     let grant = {}
     try {

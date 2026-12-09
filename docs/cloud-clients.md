@@ -44,6 +44,12 @@ A provider file's shape is the provider's own, with one key per kind of client:
 
 Google (`kit/lib/googleclient.mjs`): `{ "phone": "<iOS client id>", "desktop": { "id": "…", "secret": "…" } }`.
 
+Microsoft (`kit/lib/msclient.mjs`): `{ "phone": "<application id>", "desktop": "<application id>" }`, both public
+clients without a secret (they may name the same Entra app). `phone` serves the protected Microsoft connectors,
+`desktop` the open `ms365` connector (`MS365_MCP_CLIENT_ID`, pinned into the connector at its first sign-in, so one
+already signed in keeps the app its token cache belongs to). Without the file the open connector keeps the
+package's own app, as before.
+
 ## The phone and desktop apps
 
 The apps are the same for every server; the server decides. A server offers the Cloud's client only when it has the

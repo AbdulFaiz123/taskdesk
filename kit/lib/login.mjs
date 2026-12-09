@@ -4,7 +4,8 @@
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
-import { loadConnectors } from './connectors.mjs'
+import { loadConnectors, pinMs365Client } from './connectors.mjs'
+import { ms365Pin } from './msclient.mjs'
 import { recordSignin, tokenFile } from './signin.mjs'
 import { BIN, HOME, NODE } from './util.mjs'
 
@@ -20,6 +21,9 @@ const envOf = c => Object.fromEntries(Object.entries(c.env ?? {}).map(([k, v]) =
 /** Microsoft (ms365 recipe): the server's own device-code login, into the token cache the connector reads. */
 async function deviceLogin(name, c) {
   const env = envOf(c)
+  // A new sign-in goes through Taskdesk's own Entra app (lib/msclient.mjs) unless the connector names its own.
+  const ms = ms365Pin(c, env, { fresh: true })
+  if (ms) env.MS365_MCP_CLIENT_ID = pinMs365Client(name, ms)
   for (const k of ['MS365_MCP_TOKEN_CACHE_PATH', 'MS365_MCP_SELECTED_ACCOUNT_PATH']) if (env[k]) fs.mkdirSync(path.dirname(env[k]), { recursive: true, mode: 0o700 })
   console.log(`Sign in as ${c.env?.MS365_MCP_EXPECTED_USERNAME ?? 'your Microsoft account'}: open the link below and enter the code.`)
   const code = await new Promise(resolve => {

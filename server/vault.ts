@@ -20,6 +20,7 @@ import { randomBytes } from 'node:crypto';
 import { DATA_DIR } from './store.ts';
 import { readableConnectorError } from './vaulterrors.ts';
 import { googleClient } from '../kit/lib/googleclient.mjs';
+import { microsoftClient } from '../kit/lib/msclient.mjs';
 
 export type ProviderId = 'microsoft' | 'google';
 export type Mode = 'read' | 'write';
@@ -87,7 +88,11 @@ export function providers(env: NodeJS.ProcessEnv = process.env, platform: 'ios' 
     signInScope: `${IDENTITY[id]} ${SCOPES[id].read[0]}`,
     accessScope: { read: SCOPES[id].read[0] },
   });
-  const ms = env.TASKDESK_VAULT_MICROSOFT_CLIENT_ID?.trim();
+  // Without an app of its own a Taskdesk Cloud server uses the Cloud's (the operator's
+  // /etc/taskdesk/oauth/microsoft.json `phone`, docs/cloud-clients.md; never in the repository); a self-hosted server
+  // has none. `off` (or TASKDESK_MICROSOFT_CLIENT=off) turns Microsoft off here.
+  const ownMs = env.TASKDESK_VAULT_MICROSOFT_CLIENT_ID?.trim();
+  const ms = ownMs?.toLowerCase() === 'off' ? '' : ownMs || microsoftClient(env)?.phone || '';
   if (ms)
     list.push({
       id: 'microsoft',
