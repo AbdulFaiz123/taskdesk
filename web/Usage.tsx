@@ -65,13 +65,14 @@ function fillMonth(s: UsageSummary, month: string): UsageSummary["daily"] {
 
 function Daily({ s, rows = s.daily, dense }: { s: UsageSummary; rows?: UsageSummary["daily"]; dense?: boolean }) {
   const max = Math.max(...rows.map((d) => d.cost), 0) || 1;
+  const total = rows.reduce((n, d) => n + d.cost, 0);
   const people = [...new Set(s.daily.flatMap((d) => Object.keys(d.byPerson)))];
   const changeDay = s.change ? new Date(s.change.at).toISOString().slice(0, 10) : null;
   return (
     <div className={`udaily ${dense ? "dense" : ""}`}>
       {rows.map((d) => (
         <div key={d.day} className={`udaily-col ${d.day === changeDay ? "change" : ""}`}>
-          <span className="udaily-stack" style={{ height: `${(d.cost / max) * 100}%` }} data-tip={people.length > 1 ? undefined : `${d.day}: ${money(d.cost)} list price${d.paid ? `, ${money(d.paid)} paid` : ""}`}>
+          <span className="udaily-stack" style={{ height: `${(d.cost / max) * 100}%` }} data-tip={people.length > 1 ? undefined : `${d.day}: ${money(d.cost)} list price${d.paid ? `, ${money(d.paid)} paid` : ""} · ${pct(total ? d.cost / total : 0)} of the days shown`}>
             {people.map((p) => {
               const c = d.byPerson[p] ?? 0;
               return (
