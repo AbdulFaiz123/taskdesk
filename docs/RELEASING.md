@@ -121,7 +121,11 @@ package's location has `desktop-v<version>` as its base); the website (repositor
 checks every 10 minutes) puts it on https://taskdesk.dev under `/rpm/` next to the key and the repository files under `/linux/` (`deploy/linux`; the .deb
 and .rpm carry the same files, so an installed package updates with `apt upgrade` / `dnf upgrade`). The job
 "Package repositories (apt, dnf)" then waits for the website and installs from both on clean Ubuntu and Fedora containers,
-updating the previous release's package (`scripts/linux-repo-check.sh live`).
+updating the previous release's package (`scripts/linux-repo-check.sh live`). GitHub runs the website's 10-minute schedule
+late or skips it for hours, so with the repository secret `WEBSITE_DISPATCH_TOKEN` (a fine-grained token: Contents read
+and write on the website repository only) that job asks the website for its deploy right away and every 10 minutes while
+it waits; without the secret it only waits. When it gave up after 45 minutes: run the website's Deploy workflow by hand,
+then re-run the failed job.
 
 The key: the armored private key without passphrase is the secret `LINUX_SIGNING_KEY` of the environment
 `desktop-release` (deployments from master only); its public half is `deploy/linux/taskdesk.asc`, its fingerprint

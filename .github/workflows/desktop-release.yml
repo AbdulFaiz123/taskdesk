@@ -457,17 +457,31 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Wait for the dnf repodata on the website
+        env:
+          SITE_DISPATCH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
         run: |
           v='${{ needs.decide.outputs.version }}'
-          # The website (repository taskdeskdev/website; a fork sets the variable SITE_URL to its own) checks every
-          # 10 minutes for new repodata on the release desktop.
+          # The website (repository taskdeskdev/website; a fork sets the variable SITE_URL to its own and SITE_REPO to
+          # its repository) checks every 10 minutes for new repodata on the release desktop, but GitHub runs such
+          # schedules late or not at all for hours. With the secret WEBSITE_DISPATCH_TOKEN (a fine-grained token with
+          # Contents: read and write on the website repository only) the job asks for its deploy right away, and again
+          # every 10 minutes while it waits; without it, it only waits.
+          site_repo='${{ vars.SITE_REPO || 'taskdeskdev/website' }}'
+          dispatch() {
+            [ -n "$SITE_DISPATCH_TOKEN" ] || return 0
+            curl -fsS -X POST -H "Authorization: Bearer $SITE_DISPATCH_TOKEN" -H 'Accept: application/vnd.github+json' \
+              "https://api.github.com/repos/$site_repo/dispatches" -d '{"event_type":"release"}' \
+              && echo "Asked $site_repo for a deploy" || echo "::warning::Could not ask $site_repo for a deploy"
+          }
+          [ -n "$SITE_DISPATCH_TOKEN" ] || echo "No WEBSITE_DISPATCH_TOKEN: waiting for the website's own schedule"
           pages="${{ vars.SITE_URL || 'https://taskdesk.dev' }}/rpm"
           for i in $(seq 1 90); do
+            if [ $(( (i - 1) % 20 )) -eq 0 ]; then dispatch; fi
             primary="$(curl -fsSL "$pages/repodata/repomd.xml" 2>/dev/null | grep -o 'repodata/[^"]*-primary.xml.gz' | head -1 || true)"
             if [ -n "$primary" ] && curl -fsSL "$pages/$primary" | gzip -dc | grep -q "ver=\"$v\""; then echo "Pages has $v"; exit 0; fi
             sleep 30
           done
-          echo "The repodata on $pages did not reach $v in 45 min (the deploy of taskdeskdev/website?)"; exit 1
+          echo "The repodata on $pages did not reach $v in 45 min (the deploy of $site_repo? Start it there with Run workflow, then re-run this job)"; exit 1
       - name: apt on Ubuntu and dnf on Fedora
         run: |
           prev='${{ needs.decide.outputs.previous }}'
