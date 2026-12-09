@@ -75,6 +75,7 @@
     "btn-class": 16,
     "button-raw": 42,
     "dialog-raw": 1,
+    "menu-raw": 3,
     "part-class": 1,
     "svg-inline": 1
   },
@@ -97,6 +98,7 @@
   "web/Dock.tsx": {
     "btn-class": 16,
     "button-raw": 7,
+    "menu-raw": 2,
     "part-class": 1
   },
   "web/FolderRef.tsx": {
@@ -113,7 +115,8 @@
   },
   "web/InboxPage.tsx": {
     "btn-class": 27,
-    "button-raw": 4
+    "button-raw": 4,
+    "menu-raw": 1
   },
   "web/Issues.tsx": {
     "btn-class": 10,
@@ -343,9 +346,7 @@
     "selector-dup": 1
   },
   "web/css/side-pane.css": {
-    "color-raw": 1,
-    "font-size-raw": 3,
-    "z-index-raw": 1
+    "font-size-raw": 3
   },
   "web/css/sidebar-toggle.css": {
     "z-index-raw": 1
@@ -380,12 +381,12 @@
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 152,
+    "color-raw": 148,
     "css-unset": 13,
     "font-size-raw": 24,
-    "radius-raw": 140,
+    "radius-raw": 136,
     "selector-dup": 11,
-    "styles-rule": 2819,
-    "z-index-raw": 40
+    "styles-rule": 2795,
+    "z-index-raw": 36
   }
 }

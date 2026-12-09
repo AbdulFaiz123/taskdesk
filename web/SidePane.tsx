@@ -7,7 +7,7 @@ import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { useT } from "./i18n.ts";
 import { baseName, closeTab, crumbs, humanSize, isMarkdown, joinPath, openTab, splitDiff, statusWord, tabKey, tabLabel, type FileDiff, type Pane, type PaneTab } from "./sidepane.ts";
-import { CloseX, Segmented } from "./ui.tsx";
+import { CloseX, Segmented, Menu } from "./ui.tsx";
 
 type Props = {
   taskId: string;
@@ -59,7 +59,7 @@ export function SidePane({ taskId, folder, pane, setPane, onPreview, onBrowser, 
             <I.plus />
           </button>
           {menu && (
-            <div className="sp-menu" role="menu">
+            <Menu className="sp-menu">
               <button type="button" role="menuitem" onClick={pick(() => open({ kind: "changes" }))}>
                 <I.branch /> {tr("Changes")} <kbd>D</kbd>
               </button>
@@ -81,7 +81,7 @@ export function SidePane({ taskId, folder, pane, setPane, onPreview, onBrowser, 
                   <I.terminal /> Terminal <kbd>T</kbd>
                 </button>
               )}
-            </div>
+            </Menu>
           )}
         </div>
         <span className="sp-fill" />

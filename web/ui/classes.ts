@@ -62,6 +62,11 @@ export function chipClass(on = false, size: "sm" | "md" = "md", square = false, 
   return join("chip-btn", on && "on", size === "sm" && "sm", square && "square", extra);
 }
 
+/** `.menu`: a small popover menu of buttons (⋯ menus, sort, context menus). `up` opens it above its button. */
+export function menuClass(up = false, extra?: string) {
+  return join("menu", up && "up", extra);
+}
+
 /** Every variant a part has, for the gallery (#/design) and the tests. */
 export const BUTTON_VARIANTS: ButtonVariant[] = ["primary", "outline", "ghost", "danger", "danger-solid"];
 export const BUTTON_SIZES: ButtonSize[] = ["sm", "md", "lg"];

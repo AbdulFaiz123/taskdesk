@@ -17,7 +17,7 @@ import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
 import { t, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, fullest, providerGroups, providerLimit, vendorOrder, type Section, type Win } from './vendors.ts';
-import { Notice, Progress, Segmented, Badge } from "./ui.tsx";
+import { Notice, Progress, Segmented, Badge, Menu, MenuSep } from "./ui.tsx";
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
 const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
@@ -428,10 +428,10 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             <I.plus /> {tr('Add')}
           </button>
           {addOpen && (
-            <span className="rowmenu-list" role="menu">
+            <Menu as="span" className="rowmenu-list">
               {addSections.map((sec, i) => (
-                <span key={sec.id} className="rowmenu-group">
-                  {i > 0 && <span className="rowmenu-sep" />}
+                <span key={sec.id} className="menu-group">
+                  {i > 0 && <MenuSep />}
                   {sec.id === 'claude' ? (
                     <button type="button" role="menuitem" onClick={() => (setAddOpen(false), setAdding({}))}>
                       <Logo kind="claude" size={14} /> {tr('Claude account')}
@@ -445,7 +445,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
                   )}
                 </span>
               ))}
-            </span>
+            </Menu>
           )}
         </span>
       </div>

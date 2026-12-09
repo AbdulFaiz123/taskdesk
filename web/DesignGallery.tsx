@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, CloseX, Chip, Dialog, Dot, Empty, Icon, IconButton, Kbd, Notice, Progress, Segmented, Select, Spinner, Switch, type IconName } from "./ui.tsx";
+import { Badge, Button, CloseX, Chip, Dialog, Dot, Empty, Icon, IconButton, Kbd, Menu, MenuSep, Notice, Progress, Segmented, Select, Spinner, Switch, type IconName } from "./ui.tsx";
 import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS, DOT_TONES, NOTICE_TONES, PROGRESS_SIZES, PROGRESS_TONES } from "./ui/classes.ts";
 import { groupTokens, type TokenRow } from "./designsystem.ts";
 import { SetupRail } from "./SetupChecklist.tsx";
@@ -248,6 +248,19 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
         <div className="dg-stack">
           <SegDemo />
           <ChipDemo />
+        </div>
+      </Section>
+      <Section id="menu" title={tr("Menus")} note={tr("<Menu>: a small popover of actions (⋯ menus, sort, context menus). Plain buttons inside, an icon first, the key at the right, <MenuSep /> between groups.")}>
+        <div className="dg-menu">
+          <Menu label={tr("Menus")}>
+            <div className="menu-label">{tr("Show")}</div>
+            <button type="button" role="menuitem"><Icon name="pin" /> {tr("Pin")}</button>
+            <button type="button" role="menuitem"><Icon name="pencil" /> {tr("Rename")} <Kbd>R</Kbd></button>
+            <button type="button" role="menuitem" disabled><Icon name="folder" /> {tr("Move to folder…")}</button>
+            <MenuSep />
+            {/* design-lint: allow a menu item's danger class is part of <Menu> */}
+            <button type="button" role="menuitem" className="danger"><Icon name="trash" /> {tr("Delete…")}</button>
+          </Menu>
         </div>
       </Section>
       <Section id="empty" title={tr("Empty states")} note={tr("<Empty>: what a list, panel or page says when it has nothing or is loading.")}>

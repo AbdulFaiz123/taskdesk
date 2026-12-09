@@ -35,6 +35,8 @@ export const DE_PAGES: Record<string, string> = {
   'Badges and states': 'Badges und Zustände',
   'Empty states': 'Leere Zustände',
   'Segmented and chips': 'Segmente und Chips',
+  'Menus': 'Menüs',
+  '<Menu>: a small popover of actions (⋯ menus, sort, context menus). Plain buttons inside, an icon first, the key at the right, <MenuSep /> between groups.': '<Menu>: ein kleines Popover mit Aktionen (⋯-Menüs, Sortieren, Kontextmenüs). Darin einfache Buttons, ein Icon vorne, die Taste rechts, <MenuSep /> zwischen Gruppen.',
   '<Segmented>: one pick out of a few (a radio group), or tabs over one view with an optional count. <Chip>: a round toggle in a row of choices.': '<Segmented>: eine Wahl aus wenigen (eine Radiogruppe) oder Tabs über einer Ansicht, mit optionaler Anzahl. <Chip>: ein runder Schalter in einer Reihe von Möglichkeiten.',
   'Period': 'Zeitraum',
   '<Empty>: what a list, panel or page says when it has nothing or is loading.': '<Empty>: was eine Liste, ein Bereich oder eine Seite sagt, wenn sie nichts hat oder noch lädt.',

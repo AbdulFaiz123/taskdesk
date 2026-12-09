@@ -1,10 +1,10 @@
 // The shared React parts (docs/design-system.md). Each one only puts the shared classes (./classes.ts) and the
 // accessibility bits on a native element; the look lives in web/styles.css. New UI uses these instead of writing
 // `className="btn …"`, its own `role="dialog"` or its own <svg> (scripts/design-lint.mjs counts those).
-import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
+import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { I } from "../icons.tsx";
 import { useT } from "../i18n.ts";
-import { badgeClass, buttonClass, chipClass, dotClass, emptyClass, progressClass, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
+import { badgeClass, buttonClass, chipClass, dotClass, emptyClass, menuClass, progressClass, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
 
 type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { className?: string; ref?: Ref<HTMLButtonElement> };
 
@@ -135,6 +135,22 @@ export function Chip({ on, tab = false, size = "md", square = false, className, 
       {children}
     </button>
   );
+}
+
+/** A small popover menu: its children are plain <button>s (a `danger` class for a destructive one, a <kbd> for its
+ *  key, an icon first), <MenuSep /> between groups. Placement (fixed at the pointer, a flyout) stays with the caller's
+ *  class or style; `up` opens it above its button. */
+export function Menu({ up = false, as: Tag = "div", className, label, ref, children, ...rest }: HTMLAttributes<HTMLElement> & { up?: boolean; as?: "div" | "span"; label?: string; ref?: Ref<HTMLDivElement> }) {
+  return (
+    <Tag className={menuClass(up, className)} role="menu" aria-label={label} ref={ref as Ref<never>} {...rest}>
+      {children}
+    </Tag>
+  );
+}
+
+/** A thin line between groups of a <Menu>. */
+export function MenuSep() {
+  return <span className="menu-sep" role="separator" />;
 }
 
 /** A key as it shows in buttons, tooltips and the ? help. */

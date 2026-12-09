@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select, Empty, Segmented, Badge, Dot, Chip } from "./ui.tsx";
+import { Select, Empty, Segmented, Badge, Dot, Chip, Menu } from "./ui.tsx";
 import { needsYou } from "./view.ts";
 import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, WHO, addFieldsFor, byDone, byPriority, cleanWho, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
@@ -843,7 +843,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
             <I.more />
           </button>
           {menu && (
-            <div className="is-menu" role="menu" onMouseLeave={() => setMenu(false)}>
+            <Menu className="is-menu" onMouseLeave={() => setMenu(false)}>
               <button
                 type="button"
                 role="menuitem"
@@ -878,7 +878,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
               >
                 {importing ? tr("Importing from Linear…") : tr("Import from Linear")}
               </button>
-            </div>
+            </Menu>
           )}
         </div>
       </header>
