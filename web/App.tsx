@@ -3609,11 +3609,22 @@ export function App() {
         id: `route-${m}`,
         label: `Automatic leans to ${m[0].toUpperCase()}${m.slice(1)}`,
         group: "Taskdesk",
-        hint: m === "economy" ? "More tasks on Sonnet" : m === "quality" ? "Every task on Opus" : "Sonnet only when sure",
+        hint: m === "economy" ? "More tasks on the fast model" : m === "quality" ? "Every task on the strong model" : "The fast model only when sure",
         run: () =>
           api
             .saveSettings({ routeMode: m })
             .then(() => flash(`Automatic: ${m[0].toUpperCase()}${m.slice(1)}.`))
+            .catch((e) => flash((e as Error).message)),
+      })),
+      ...(["order", "room"] as const).map((by) => ({
+        id: `fallback-${by}`,
+        label: by === "order" ? "Next subscription: your order" : "Next subscription: most room left",
+        group: "Taskdesk",
+        hint: by === "order" ? "Automatic and limits go to your subscriptions in your order (O in ⇧A)" : "Automatic and limits go to the subscription with the most usage left (O in ⇧A)",
+        run: () =>
+          api
+            .saveSettings({ fallback: { by } })
+            .then(() => flash(by === "order" ? "Next subscription: your order." : "Next subscription: most room left."))
             .catch((e) => flash((e as Error).message)),
       })),
       {
