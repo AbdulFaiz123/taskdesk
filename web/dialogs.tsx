@@ -903,12 +903,14 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
   const [name, setName] = useState('');
   const [baseUrl, setBaseUrl] = useState('');
   const [key, setKey] = useState('');
+  const [keyless, setKeyless] = useState(false);
   const [models, setModels] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     setBaseUrl(info.baseUrl ?? '');
     setKey(info.key ?? '');
+    setKeyless(false);
     setName('');
   }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -921,7 +923,7 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
         kind,
         name: name.trim() || undefined,
         baseUrl: kind === 'openrouter' || kind === 'codex' || kind === 'antigravity' ? undefined : baseUrl.trim(),
-        key: key.trim() || undefined,
+        ...(kind === 'anthropic' && keyless ? { keyless: true } : { key: key.trim() || undefined }),
         models: models.split(/[\s,]+/).filter(Boolean),
       })
       .then(onAdded)
@@ -966,13 +968,21 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
             {tr('Name')}
             <input value={name} onChange={(e) => setName(e.target.value)} placeholder={tr(info.label)} spellCheck={false} />
           </label>
-          {(info.key || kind === 'anthropic') && (
+          {(info.key || kind === 'anthropic') && !(kind === 'anthropic' && keyless) && (
             <label>
               {isServerMode() ? tr('Key name') : tr('Key name in the Keychain')}{info.keyOptional ? ` ${tr('(optional)')}` : ''}
               <input value={key} onChange={(e) => setKey(e.target.value.toUpperCase())} placeholder={kind === 'anthropic' ? 'MY_GATEWAY_KEY' /* i18n-ignore */ : info.key} spellCheck={false} />
             </label>
           )}
         </div>
+        {/* A custom endpoint on the internet gets a key name by itself (issue #874); "No key" is for a keyless gateway. */}
+        {kind === 'anthropic' && (
+          <div className="acct-opts">
+            <label>
+              <input type="checkbox" checked={keyless} onChange={(e) => setKeyless(e.target.checked)} /> {tr('No key (keyless server)')}
+            </label>
+          </div>
+        )}
         {showUrl && (
           <div className="fields">
             <label>

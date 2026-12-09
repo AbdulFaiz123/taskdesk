@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inferProvider, parseCodexRateLimits, parseOpenRouterUsage, type Provider } from './providers.ts';
+import { defaultKeyName, inferProvider, nearAddress, needsKey, parseCodexRateLimits, parseOpenRouterUsage, withCustomKey, type Provider } from './providers.ts';
 
 const claude: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: ['opus', 'sonnet'] };
 const openrouter: Provider = { id: 'openrouter', kind: 'openrouter', name: 'OpenRouter', models: ['moonshotai/kimi-k3.1-pro', 'shared/model'] };
@@ -88,4 +88,40 @@ test('codexPlanOf: the ChatGPT plan Codex reports with its rate limits; nothing 
   assert.equal(codexPlanOf({ rateLimits: { planType: 'unknown' } }), null);
   assert.equal(codexPlanOf({ rateLimits: {} }), null);
   assert.equal(codexPlanOf(null), null);
+});
+
+test('custom endpoints: only an address nearby may go without a key by itself (#874)', () => {
+  const near = [
+    'http://127.0.0.1:4000', 'http://localhost:4000', 'http://[::1]:4000', 'https://[::ffff:127.0.0.1]', 'https://10.0.0.5', 'https://192.168.1.20:8443', 'https://172.20.0.2',
+    'https://169.254.10.1', 'https://100.64.0.7', 'https://[fd12:3456::1]', 'https://[fc00::5]', 'https://[fe80::1]', 'https://[febf::1]',
+    'https://gpu.local', 'https://proxy.lan', 'https://llm.internal', 'https://gpu.tail0000.ts.net',
+  ];
+  for (const u of near) assert.equal(nearAddress(u), true, u);
+  const far = ['https://api.example.com', 'https://203.0.113.5', 'https://198.51.100.7', 'https://[2001:db8::1]', 'https://[::ffff:203.0.113.5]', 'https://[fd::1]', 'not a url', ''];
+  for (const u of far) assert.equal(nearAddress(u), false, u);
+});
+
+test('custom endpoints: the default key name comes from the host, so another host never gets this key', () => {
+  assert.equal(defaultKeyName('https://llm.example.com'), 'CUSTOM_LLM_EXAMPLE_COM_API_KEY');
+  assert.equal(defaultKeyName('https://llm.example.com:8443/api'), 'CUSTOM_LLM_EXAMPLE_COM_API_KEY');
+  assert.notEqual(defaultKeyName('https://a.example.com'), defaultKeyName('https://b.example.com'));
+  assert.equal(defaultKeyName('not a url'), 'CUSTOM_API_KEY');
+  const long = defaultKeyName(`https://${'very-long-name.'.repeat(6)}example.com`);
+  assert.match(long, /^[A-Z][A-Z0-9_]{1,63}$/);
+  assert.notEqual(long, defaultKeyName(`https://${'very-long-name.'.repeat(6)}example.org`));
+});
+
+test('custom endpoints at read time: a key name unless nearby or "No key", /v1 taken off', () => {
+  const remote: Provider = { id: 'custom', kind: 'anthropic', name: 'Gateway', baseUrl: 'https://llm.example.com', models: [] };
+  assert.equal(withCustomKey(remote).key, 'CUSTOM_LLM_EXAMPLE_COM_API_KEY');
+  assert.equal(withCustomKey({ ...remote, key: 'MINE' }).key, 'MINE');
+  assert.equal(withCustomKey({ ...remote, keyless: true }).key, undefined);
+  assert.equal(withCustomKey({ ...remote, baseUrl: 'http://127.0.0.1:4000' }).key, undefined);
+  assert.equal(withCustomKey({ ...remote, baseUrl: 'https://llm.example.com/v1' }).baseUrl, 'https://llm.example.com');
+  assert.equal(withCustomKey({ ...local, baseUrl: 'https://llm.example.com' }).key, undefined);
+  // The agent loop and Claude Code ask the same rule: a chosen "No key" never needs one; OpenRouter always does.
+  assert.equal(needsKey(withCustomKey(remote)), true);
+  assert.equal(needsKey(withCustomKey({ ...remote, keyless: true })), false);
+  assert.equal(needsKey(local), false);
+  assert.equal(needsKey(openrouter), true);
 });

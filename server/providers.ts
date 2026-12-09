@@ -8,6 +8,7 @@
 // Multiplayer: keys are per person, in the token store (secrets/providers/<person>/<NAME>, tokenstore.ts); the person
 // sets them in the app. A session of that person gets the key as a secret through the run-as wrapper (providerSecrets).
 import fs from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { type ChildProcess, execFile, execFileSync, spawn } from 'node:child_process';
@@ -38,6 +39,8 @@ export type Provider = {
   models: string[];
   /** Run on Taskdesk's own agent loop instead of Claude Code (OpenRouter, local models, custom endpoints; ownLoop). */
   loop?: boolean;
+  /** A custom endpoint that takes no key (a keyless gateway on any address): the person chose "No key". */
+  keyless?: boolean;
 };
 export type Model = { provider: string; id: string; label: string };
 /** `usage`: the plan's limits where the provider reports them (Antigravity, Codex, OpenRouter resetting key cap).
@@ -112,7 +115,8 @@ const FILE = path.join(DATA_DIR, 'providers.json');
 const CLAUDE: Provider = { id: 'claude', kind: 'claude', name: 'Claude', models: KINDS.claude.models };
 const DEMO = process.env.TASKDESK_DEMO === '1';
 
-function load(): Provider[] {
+/** The list as saved. Only add, update and remove read it: they save it back unchanged but for their own change. */
+function loadSaved(): Provider[] {
   try {
     const list = JSON.parse(fs.readFileSync(FILE, 'utf8')) as Provider[];
     return Array.isArray(list) ? list.filter((p) => p.id !== 'claude' && p.kind in KINDS) : [];
@@ -120,6 +124,9 @@ function load(): Provider[] {
     return [];
   }
 }
+/** The list as everything else sees it: a custom endpoint's default key name and address fix applied at read time
+ *  (never saved), so a later change of the rule reaches providers saved before it. */
+const load = (): Provider[] => loadSaved().map(withCustomKey);
 function save(list: Provider[]) {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(FILE, JSON.stringify(list, null, 2));
@@ -179,28 +186,88 @@ export function inferProvider(model: unknown, fallback: string, providers: Provi
 }
 
 const LOCAL = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/;
-const HTTPS = /^https:\/\/[a-z0-9.-]+(:\d+)?(\/[^\s'"`$;|&<>]*)?$/i;
+const HTTPS = /^https:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(:\d+)?(\/[^\s'"`$;|&<>]*)?$/i;
+
+/** A host on this computer, the local network or the tailnet: loopback, private and link-local ranges (IPv4, IPv6 and
+ *  IPv4-mapped), Tailscale's 100.64.0.0/10 and *.ts.net, and .local, .lan, .internal, .home.arpa names. */
+export function nearHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+  if (/^(localhost|[a-z0-9.-]+\.(local|lan|internal|home\.arpa|ts\.net))$/.test(h)) return true;
+  const v4 = h.match(/^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    return a === 127 || a === 10 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+  }
+  // The URL parser writes ::ffff:127.0.0.1 as ::ffff:7f00:1.
+  const mapped = h.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
+  if (mapped) {
+    const [hi, lo] = [parseInt(mapped[1], 16), parseInt(mapped[2], 16)];
+    return nearHost(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
+  // ::1, unique local fc00::/7, link-local fe80::/10.
+  return h === '::1' || /^f[cd][0-9a-f]{2}:/.test(h) || /^fe[89ab][0-9a-f]:/.test(h);
+}
+/** Is this address on this computer, the local network or the tailnet? Only there a custom endpoint goes without a key by itself. */
+export function nearAddress(url: string): boolean {
+  try {
+    return nearHost(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+/** The key name a custom endpoint gets when none is given, from its address's host (https://llm.example.com →
+ *  CUSTOM_LLM_EXAMPLE_COM_API_KEY): another host never picks up a key stored for this one. */
+export function defaultKeyName(url: string): string {
+  let host = '';
+  try {
+    host = new URL(url).hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  } catch {
+    // no host: the plain name
+  }
+  let slug = host.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  if (slug.length > 40) slug = `${slug.slice(0, 32)}_${createHash('sha256').update(host).digest('hex').slice(0, 6).toUpperCase()}`;
+  return slug ? `CUSTOM_${slug}_API_KEY` : 'CUSTOM_API_KEY';
+}
+/** Claude Code adds /v1/messages itself: an address with /v1 at its end would ask /v1/v1/messages. */
+const withoutV1 = (url: string) => url.replace(/\/+$/, '').replace(/\/v1$/i, '');
+/** A custom endpoint as it is used (read time only, never saved): its address without a trailing /v1, and on an
+ *  address not nearby a key name, unless the person chose "No key". Without one every request went out with a dummy
+ *  key and failed with 401, and the person had nowhere to enter a key (issue #874). */
+export function withCustomKey(p: Provider): Provider {
+  if (p.kind !== 'anthropic' || !p.baseUrl) return p;
+  const baseUrl = withoutV1(p.baseUrl);
+  const out = baseUrl === p.baseUrl ? p : { ...p, baseUrl };
+  if (out.key || out.keyless || nearAddress(baseUrl)) return out;
+  const key = defaultKeyName(baseUrl);
+  return KEY_NAME.test(key) ? { ...out, key } : out;
+}
+/** Does a session on this provider need its key (a missing key is an error, not a dummy)? */
+export const needsKey = (p: Provider) => p.kind !== 'claude' && (!KINDS[p.kind].keyOptional || (p.kind === 'anthropic' && !!p.key && !p.keyless));
 
 /** The address and key name of a provider, checked: a key only goes where its kind allows, and a key name is never shell code. */
-function checked(kind: Kind, baseUrl: string | undefined, key: string | undefined): { baseUrl: string; key: string } {
+function checked(kind: Kind, baseUrl: string | undefined, key: string | undefined, keyless = false): { baseUrl: string; key: string } {
   const info = KINDS[kind];
-  const url = (baseUrl ?? info.baseUrl ?? '').trim().replace(/\/+$/, '');
-  const name = (key ?? '').trim();
+  let url = (baseUrl ?? info.baseUrl ?? '').trim().replace(/\/+$/, '');
+  if (kind === 'anthropic') url = withoutV1(url);
+  let name = keyless ? '' : (key ?? '').trim();
   if (name && !KEY_NAME.test(name)) throw new Error('The key name has only A-Z, 0-9 and _ (e.g. OPENROUTER_API_KEY).');
   if (kind === 'openrouter' && url !== info.baseUrl) throw new Error(`OpenRouter always uses ${info.baseUrl}.`);
   if ((kind === 'ollama' || kind === 'lmstudio') && !LOCAL.test(url)) throw new Error('Local models need an address on this computer (http://127.0.0.1:port).');
   if (kind === 'codex' && url && !HTTPS.test(url) && !LOCAL.test(url)) throw new Error('Give an https:// address, or leave it empty for OpenAI.');
   if (kind === 'anthropic' && !HTTPS.test(url) && !LOCAL.test(url)) throw new Error('Give the address: https://… (or http://127.0.0.1:port for a proxy on this computer).');
   if (!info.keyOptional && !name) throw new Error('Give the key name.');
+  // The default key name is not saved: it comes from the address at read time (withCustomKey).
+  if (kind === 'anthropic' && name === defaultKeyName(url) && !nearAddress(url)) name = '';
   return { baseUrl: url, key: name };
 }
 
-export function addProvider(input: { kind: string; name?: string; baseUrl?: string; key?: string; models?: string[] }): Provider {
+export function addProvider(input: { kind: string; name?: string; baseUrl?: string; key?: string; keyless?: boolean; models?: string[] }): Provider {
   if (!(input.kind in KINDS) || input.kind === 'claude') throw new Error('Unknown provider type.');
   const kind = input.kind as Kind;
   const info = KINDS[kind];
-  const { baseUrl, key } = checked(kind, input.baseUrl, input.key ?? info.key);
-  const list = load();
+  const keyless = kind === 'anthropic' && input.keyless === true;
+  const { baseUrl, key } = checked(kind, input.baseUrl, input.key ?? info.key, keyless);
+  const list = loadSaved();
   const base = kind === 'anthropic' ? 'custom' : kind;
   let id = base;
   for (let n = 2; list.some((p) => p.id === id); n++) id = `${base}-${n}`;
@@ -210,14 +277,15 @@ export function addProvider(input: { kind: string; name?: string; baseUrl?: stri
     name: (input.name ?? '').trim().slice(0, 40) || (id === base ? info.label : `${info.label} ${id.split('-').pop()}`),
     ...(baseUrl ? { baseUrl } : {}),
     ...(key ? { key } : {}),
+    ...(keyless ? { keyless } : {}),
     models: (input.models?.map((m) => m.trim()).filter(Boolean) ?? []).length ? input.models!.map((m) => m.trim()).filter(Boolean) : info.models,
   };
   save([...list, p]);
-  return p;
+  return withCustomKey(p);
 }
 
-export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' | 'baseUrl' | 'key' | 'models' | 'loop'>>): Provider {
-  const list = load();
+export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' | 'baseUrl' | 'key' | 'models' | 'loop' | 'keyless'>>): Provider {
+  const list = loadSaved();
   const i = list.findIndex((p) => p.id === id);
   if (i < 0) throw new Error('Unknown provider.');
   const next: Provider = { ...list[i], ...(patch.name !== undefined ? { name: String(patch.name).trim().slice(0, 40) || list[i].name } : {}), ...(patch.models ? { models: patch.models } : {}) };
@@ -226,19 +294,23 @@ export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' 
     if (patch.loop) next.loop = true;
     else delete next.loop;
   }
-  if (patch.baseUrl !== undefined || patch.key !== undefined) {
-    const c = checked(next.kind, patch.baseUrl ?? list[i].baseUrl, patch.key ?? list[i].key);
+  if (patch.keyless !== undefined && next.kind === 'anthropic') {
+    if (patch.keyless) next.keyless = true;
+    else delete next.keyless;
+  }
+  if (patch.baseUrl !== undefined || patch.key !== undefined || patch.keyless !== undefined) {
+    const c = checked(next.kind, patch.baseUrl ?? list[i].baseUrl, patch.key ?? list[i].key, !!next.keyless);
     next.baseUrl = c.baseUrl || undefined;
     next.key = c.key || undefined;
   }
   if (patch.models) next.models = patch.models.map((m) => m.trim()).filter((m, j, a) => (m || next.kind === 'codex' || next.kind === 'antigravity') && a.indexOf(m) === j);
   list[i] = next;
   save(list);
-  return next;
+  return withCustomKey(next);
 }
 
 export function removeProvider(id: string) {
-  save(load().filter((p) => p.id !== id));
+  save(loadSaved().filter((p) => p.id !== id));
 }
 
 // ---- Keys (Keychain, taskdesk service) ----
@@ -607,7 +679,7 @@ export function claudeEnv(p: Provider, model: string, person?: string | null): R
   const url = p.baseUrl || info.baseUrl;
   if (!url) throw new Error(`${p.name} has no address. Remove it and add it again (⇧A).`);
   if (!model) throw new Error(`No model chosen for ${p.name}. Pick one: ⌘K → Change the model of this task.`);
-  if (!info.keyOptional && !readKeyFor(p.key, person))
+  if (needsKey(p) && !readKeyFor(p.key, person))
     throw new Error(perPerson() ? `Your key ${p.key} for ${p.name} is not set. Add it: ⇧A → ${p.name} → Enter key.` : caps.keychain ? `The key ${p.key} for ${p.name} is not in the key store. Add it: ⇧A → ${p.name} → Enter key.` : `The key ${p.key} for ${p.name} is not set: add TASKDESK_SECRET_${p.key} to /etc/taskdesk/env and restart the service.`);
   return {
     ANTHROPIC_BASE_URL: url,

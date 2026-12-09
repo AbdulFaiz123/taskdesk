@@ -255,6 +255,7 @@ export function register(router: Router) {
             name: typeof body.name === 'string' ? body.name : undefined,
             baseUrl: typeof body.baseUrl === 'string' ? body.baseUrl : undefined,
             key: typeof body.key === 'string' ? body.key : undefined,
+            keyless: body.keyless === true,
             models: Array.isArray(body.models) ? body.models.map(String) : undefined,
           });
           return json(res, 200, withLimit(await providerStatus(p, ctx.person), ctx.person));
@@ -336,6 +337,7 @@ export function register(router: Router) {
           ...(typeof body.name === 'string' ? { name: body.name } : {}),
           ...(typeof body.baseUrl === 'string' ? { baseUrl: body.baseUrl } : {}),
           ...(typeof body.key === 'string' ? { key: body.key } : {}),
+          ...(typeof body.keyless === 'boolean' ? { keyless: body.keyless } : {}),
           ...(Array.isArray(body.models) ? { models: body.models.map(String) } : {}),
           ...(typeof body.loop === 'boolean' ? { loop: body.loop } : {}),
         });
