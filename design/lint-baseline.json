@@ -85,8 +85,7 @@
     "btn-class": 5
   },
   "web/Connectors.tsx": {
-    "btn-class": 6,
-    "button-raw": 2
+    "btn-class": 6
   },
   "web/CopySignInLink.tsx": {
     "btn-class": 1
@@ -114,11 +113,11 @@
   },
   "web/InboxPage.tsx": {
     "btn-class": 27,
-    "button-raw": 6
+    "button-raw": 4
   },
   "web/Issues.tsx": {
     "btn-class": 10,
-    "button-raw": 18,
+    "button-raw": 16,
     "color-raw": 2,
     "svg-inline": 4
   },
@@ -166,7 +165,7 @@
   },
   "web/NewSession.tsx": {
     "btn-class": 1,
-    "button-raw": 10,
+    "button-raw": 5,
     "dialog-raw": 1
   },
   "web/Onboarding.tsx": {
@@ -256,8 +255,7 @@
     "button-raw": 2
   },
   "web/Team.tsx": {
-    "btn-class": 5,
-    "button-raw": 3
+    "btn-class": 5
   },
   "web/Terminal.tsx": {
     "btn-class": 2,
@@ -269,7 +267,7 @@
   },
   "web/Todos.tsx": {
     "btn-class": 7,
-    "button-raw": 20
+    "button-raw": 10
   },
   "web/TourGithub.tsx": {
     "btn-class": 2
@@ -385,9 +383,9 @@
     "color-raw": 152,
     "css-unset": 13,
     "font-size-raw": 24,
-    "radius-raw": 143,
+    "radius-raw": 140,
     "selector-dup": 11,
-    "styles-rule": 2838,
+    "styles-rule": 2819,
     "z-index-raw": 40
   }
 }

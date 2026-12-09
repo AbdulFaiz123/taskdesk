@@ -14,7 +14,8 @@ import { I } from "./icons.tsx";
 import { getCaps } from "./caps.ts";
 import { BUCKETS, GROUP_COLORS, REMIND_STEPS, bucketOf, byDue, dueLabel, hasTime, remindLabel, type Bucket } from "./todos.ts";
 import { CloseButton, Surface } from "./surface.tsx";
-import { Empty } from "./ui.tsx";
+import { Empty, Chip } from "./ui.tsx";
+import { chipClass } from "./ui/classes.ts";
 
 const store = {
   get: (k: string) => {
@@ -250,14 +251,14 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
           <div className="todos-bar">
             {(groups.length > 0 || adding) && (
               <div className="todo-groups">
-                <button type="button" className={`todo-chip${filter === "all" ? " on" : ""}`} onClick={() => pick("all")}>
+                <Chip on={filter === "all"} onClick={() => pick("all")}>
                   {tr("All")}
-                </button>
+                </Chip>
                 {groups.map((g) => (
-                  <button type="button" key={g.id} className={`todo-chip${filter === g.id ? " on" : ""}`} onClick={() => pick(filter === g.id ? "all" : g.id)}>
+                  <Chip on={filter === g.id} key={g.id} onClick={() => pick(filter === g.id ? "all" : g.id)}>
                     <i style={{ background: g.color }} />
                     {g.name}
-                  </button>
+                  </Chip>
                 ))}
                 {adding ? (
                   <NewGroupInput
@@ -271,14 +272,14 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
                     onError={onError}
                   />
                 ) : (
-                  <button type="button" className="todo-chip ghost" data-tip={tr("New group")} onClick={() => setAdding(true)}>
+                  <Chip square aria-label={tr("New group")} data-tip={tr("New group")} onClick={() => setAdding(true)}>
                     <I.plus />
-                  </button>
+                  </Chip>
                 )}
                 {groups.length > 0 && (
-                  <button type="button" className="todo-chip ghost" data-tip={tr("Rename, recolour or remove groups")} onClick={() => setManage(true)}>
+                  <Chip square aria-label={tr("Rename, recolour or remove groups")} data-tip={tr("Rename, recolour or remove groups")} onClick={() => setManage(true)}>
                     <I.more />
-                  </button>
+                  </Chip>
                 )}
               </div>
             )}
@@ -484,19 +485,19 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
       <div className="todo-field">
         <span>{tr("Group")}</span>
         <div className="todo-picks">
-          <button type="button" className={`todo-chip${!group && newGroup === null ? " on" : ""}`} onClick={() => (setGroup(""), setNewGroup(null))}>
+          <Chip on={!group && newGroup === null} onClick={() => (setGroup(""), setNewGroup(null))}>
             {tr("None")}
-          </button>
+          </Chip>
           {groups.map((g) => (
-            <button type="button" key={g.id} className={`todo-chip${group === g.id && newGroup === null ? " on" : ""}`} onClick={() => (setGroup(g.id), setNewGroup(null))}>
+            <Chip on={group === g.id && newGroup === null} key={g.id} onClick={() => (setGroup(g.id), setNewGroup(null))}>
               <i style={{ background: g.color }} />
               {g.name}
-            </button>
+            </Chip>
           ))}
           {newGroup === null ? (
-            <button type="button" className="todo-chip ghost" onClick={() => setNewGroup("")}>
+            <Chip onClick={() => setNewGroup("")}>
               <I.plus /> {tr("New group")}
-            </button>
+            </Chip>
           ) : (
             <input className="todo-group-input" autoFocus placeholder={tr("Group name")} value={newGroup} onChange={(e) => setNewGroup(e.target.value)} />
           )}
@@ -508,14 +509,14 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
           <DatePick value={day} onChange={(d) => (setDay(d), d || setTime(""))} ariaLabel="Due day" placeholder={tr("No date")} />
           <TimePick value={time} disabled={!day} onChange={setTime} ariaLabel="Due time" empty={tr("9:00 (default)")} />
           {quick.map(([label, d]) => (
-            <button type="button" key={label} className={`todo-chip${day === d() ? " on" : ""}`} onClick={() => setDay(d())}>
+            <Chip on={day === d()} key={label} onClick={() => setDay(d())}>
               {tr(label)}
-            </button>
+            </Chip>
           ))}
           {day && (
-            <button type="button" className="todo-chip ghost" onClick={() => (setDay(""), setTime(""))}>
+            <Chip onClick={() => (setDay(""), setTime(""))}>
               {tr("No date")}
-            </button>
+            </Chip>
           )}
         </div>
         {preview && <span className={`todo-preview todo-due ${preview.tone}`}>{preview.text}</span>}
@@ -524,18 +525,16 @@ function TodoEditor({ row, groups, defaultGroup, onGroups, onOpenTask, onAgent, 
         <span>{tr("Remind me")}</span>
         <div className="todo-picks">
           {REMIND_STEPS.map((s) => (
-            <button
-              type="button"
+            <Chip on={remind.includes(s.min)}
               key={s.min}
               disabled={!day}
-              className={`todo-chip${remind.includes(s.min) ? " on" : ""}`}
-              onClick={() => setRemind((r) => (r.includes(s.min) ? r.filter((x) => x !== s.min) : [...r, s.min]))}
-            >
+             
+              onClick={() => setRemind((r) => (r.includes(s.min) ? r.filter((x) => x !== s.min) : [...r, s.min]))}>
               {tr("{step} before", { step: tr(s.label) })}
-            </button>
+            </Chip>
           ))}
           {remind.filter((m) => !REMIND_STEPS.some((s) => s.min === m)).map((m) => (
-            <span key={m} className="todo-chip on">
+            <span key={m} className={chipClass(true)}>
               {tr("{step} before", { step: remindLabel(m, tr) })}
             </span>
           ))}

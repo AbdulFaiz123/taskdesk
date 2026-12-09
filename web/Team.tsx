@@ -8,7 +8,7 @@ import { api, type AddFlow, type TeamAccount } from './api.ts';
 import { I } from './icons.tsx';
 import { getMe, initial, myId, personColor, personName } from './team.ts';
 import { isTyping } from './typing.ts';
-import { Notice } from "./ui.tsx";
+import { Notice, Chip } from "./ui.tsx";
 import { useT } from './i18n.ts';
 
 /** A small round badge with the person's initial in their colour. */
@@ -66,23 +66,23 @@ export function Sharing({ a, onSaved, onError, onChange }: { a: TeamAccount; onS
       <div className="team-sharing-row">
         <span className="muted">{tr("Owner")}</span>
         {['company', ...people.map((p) => p.id)].map((o) => (
-          <button type="button" key={o} className={`mcp-chip ${a.owner === o ? 'on' : ''}`} onClick={() => a.owner !== o && save({ owner: o })}>
+          <Chip on={a.owner === o} key={o} onClick={() => a.owner !== o && save({ owner: o })}>
             <Avatar person={o} size={14} /> {o === 'company' ? tr('Company') : personName(o)}
-          </button>
+          </Chip>
         ))}
       </div>
       <div className="team-sharing-row">
         <span className="muted">{tr("Shared with")}</span>
-        <button type="button" className={`mcp-chip ${everyone ? 'on' : ''}`} onClick={() => save({ sharedWith: everyone ? [] : ['*'] })}>
+        <Chip on={everyone} onClick={() => save({ sharedWith: everyone ? [] : ['*'] })}>
           {tr('Everyone')}
-        </button>
+        </Chip>
         {people
           .filter((p) => p.id !== a.owner)
           .map((p) => (
-            <button type="button" key={p.id} disabled={everyone} className={`mcp-chip ${!everyone && a.sharedWith.includes(p.id) ? 'on' : ''}`}
+            <Chip on={!everyone && a.sharedWith.includes(p.id)} key={p.id} disabled={everyone}
               data-tip={everyone ? tr('Everyone may use it already') : undefined} onClick={() => toggle(p.id)}>
               <Avatar person={p.id} size={14} /> {personName(p.id)}
-            </button>
+            </Chip>
           ))}
       </div>
     </div>

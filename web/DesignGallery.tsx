@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, CloseX, Dialog, Dot, Empty, Icon, IconButton, Kbd, Notice, Progress, Segmented, Select, Spinner, Switch, type IconName } from "./ui.tsx";
+import { Badge, Button, CloseX, Chip, Dialog, Dot, Empty, Icon, IconButton, Kbd, Notice, Progress, Segmented, Select, Spinner, Switch, type IconName } from "./ui.tsx";
 import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS, DOT_TONES, NOTICE_TONES, PROGRESS_SIZES, PROGRESS_TONES } from "./ui/classes.ts";
 import { groupTokens, type TokenRow } from "./designsystem.ts";
 import { SetupRail } from "./SetupChecklist.tsx";
@@ -15,6 +15,27 @@ import { useT } from "./i18n.ts";
 
 const groups = groupTokens();
 const ICONS = Object.keys(I).filter((k) => typeof (I as Record<string, unknown>)[k] === "function").sort() as IconName[];
+
+function ChipDemo() {
+  const tr = useT();
+  const [on, setOn] = useState<string[]>(["Work"]); // i18n-ignore
+  const flip = (g: string) => setOn((l) => (l.includes(g) ? l.filter((x) => x !== g) : [...l, g]));
+  return (
+    <div className="dg-line">
+      {["Work", "Private", "Home"].map((g) => ( // i18n-ignore: sample group names
+        <Chip key={g} on={on.includes(g)} onClick={() => flip(g)}>
+          {g}
+        </Chip>
+      ))}
+      <Chip square aria-label={tr("New group")} data-tip={tr("New group")}>
+        <Icon name="plus" />
+      </Chip>
+      <Chip size="sm" on>
+        sm
+      </Chip>
+    </div>
+  );
+}
 
 function SegDemo() {
   const tr = useT();
@@ -223,9 +244,10 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           <Kbd>esc</Kbd>
         </div>
       </Section>
-      <Section id="segmented" title={tr("Segmented")} note={tr("<Segmented>: one pick out of a few (a radio group), or tabs over one view with an optional count.")}>
+      <Section id="segmented" title={tr("Segmented and chips")} note={tr("<Segmented>: one pick out of a few (a radio group), or tabs over one view with an optional count. <Chip>: a round toggle in a row of choices.")}>
         <div className="dg-stack">
           <SegDemo />
+          <ChipDemo />
         </div>
       </Section>
       <Section id="empty" title={tr("Empty states")} note={tr("<Empty>: what a list, panel or page says when it has nothing or is loading.")}>

@@ -19,7 +19,8 @@ import { getCaps } from './caps.ts';
 import { REPEAT_OFF, repeatWords, toCron, type Repeat } from './repeat.ts';
 import { RepeatPicker } from './Repeat.tsx';
 import { useT } from './i18n.ts';
-import { Notice, Empty } from "./ui.tsx";
+import { Notice, Empty, Chip } from "./ui.tsx";
+import { chipClass } from "./ui/classes.ts";
 
 /**
  * Private (⇧⌘I): the Mac app showing a server can start the task in the Mac's own Taskdesk instead, a private session
@@ -389,11 +390,11 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
   // Repeat (web/repeat.ts): a chip in both rows, folders (Developer) and projects.
   const repeatChip = !privateOn && (
                 <span className="ns-pop">
-                  <button type="button" className={`ns-chip ${repeat.kind === 'off' ? 'ns-quiet' : ''}`} aria-pressed={repeat.kind !== 'off'} onClick={() => setPicker(picker === 'repeat' ? null : 'repeat')} data-tip={repeat.kind === 'off' ? tr('Repeat: run this task again on a schedule · ⇧⌘E') : tr('Repeats: the first run is now · ⇧⌘E')}>
+                  <Chip on={repeat.kind !== 'off'} onClick={() => setPicker(picker === 'repeat' ? null : 'repeat')} data-tip={repeat.kind === 'off' ? tr('Repeat: run this task again on a schedule · ⇧⌘E') : tr('Repeats: the first run is now · ⇧⌘E')}>
                     <I.repeat />
                     <span>{repeatWords(repeat, tr)}</span>
                     <span className="caret" />
-                  </button>
+                  </Chip>
                   {picker === 'repeat' && (
                     <RepeatPicker
                       value={repeat}
@@ -456,24 +457,24 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
           {(!incognito || starters.length > 0) && (
             <div className="ns-chips" role="group" aria-label={tr('Options')}>
               {!incognito && !developer && (<>
-              <button type="button" className="ns-chip" aria-pressed={project === null} onClick={() => setProject(null)} data-tip={tr('No project: the task stays in the main list')}>
+              <Chip on={project === null} onClick={() => setProject(null)} data-tip={tr('No project: the task stays in the main list')}>
                 <I.tray />
                 <span>{tr('No project')}</span>
-              </button>
+              </Chip>
               {[...projects, ...(project && !projects.includes(project) ? [project] : [])].map((p) => (
-                <button key={p} type="button" className="ns-chip" aria-pressed={project === p} onClick={() => setProject(p)} data-tip={tr('Put the task into {project} in the sidebar', { project: p })}>
+                <Chip on={project === p} key={p} onClick={() => setProject(p)} data-tip={tr('Put the task into {project} in the sidebar', { project: p })}>
                   <I.folder />
                   <span>{p}</span>
-                </button>
+                </Chip>
               ))}
               {newProject === null ? (
-                <button type="button" className="ns-chip ns-quiet" onClick={() => setNewProject('')} data-tip={tr('A new project in the sidebar')}>
+                <Chip onClick={() => setNewProject('')} data-tip={tr('A new project in the sidebar')}>
                   <I.plus />
                   <span>{tr('New project…')}</span>
-                </button>
+                </Chip>
               ) : (
                 <input
-                  className="ns-chip ns-chip-input"
+                  className={chipClass(false, "md", false, "ns-chip-input")}
                   autoFocus
                   value={newProject}
                   maxLength={40}
@@ -497,10 +498,10 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
               </>)}
               {!incognito && repeatChip}
               {starters.map((st) => (
-                <button key={st.id} type="button" className="ns-chip ns-quiet" aria-pressed={st.on} onClick={st.run} data-tip={st.sub}>
+                <Chip on={st.on} key={st.id} onClick={st.run} data-tip={st.sub}>
                   <st.icon />
                   <span>{st.title}</span>
-                </button>
+                </Chip>
               ))}
             </div>
           )}

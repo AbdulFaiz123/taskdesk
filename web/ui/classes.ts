@@ -56,6 +56,12 @@ export function emptyClass(size: "sm" | "md" = "md", opts: { center?: boolean; b
   return join("empty", size === "sm" && "sm", opts.center && "center", opts.boxed && "boxed", opts.page && "page", extra);
 }
 
+/** `.chip-btn`: a round button for a filter, a choice in a row of choices or a small action next to them. `on` when
+ *  picked (dark), sm 22 px, `square` for an icon alone. */
+export function chipClass(on = false, size: "sm" | "md" = "md", square = false, extra?: string) {
+  return join("chip-btn", on && "on", size === "sm" && "sm", square && "square", extra);
+}
+
 /** Every variant a part has, for the gallery (#/design) and the tests. */
 export const BUTTON_VARIANTS: ButtonVariant[] = ["primary", "outline", "ghost", "danger", "danger-solid"];
 export const BUTTON_SIZES: ButtonSize[] = ["sm", "md", "lg"];

@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select, Empty, Segmented, Badge, Dot } from "./ui.tsx";
+import { Select, Empty, Segmented, Badge, Dot, Chip } from "./ui.tsx";
 import { needsYou } from "./view.ts";
 import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, WHO, addFieldsFor, byDone, byPriority, cleanWho, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
@@ -949,10 +949,10 @@ function Lbl({ name, labels }: { name: string; labels?: { name: string; color: s
 
 function GroupChip({ on, onClick, label, color, tip }: { on: boolean; onClick: () => void; label: string; color?: string; tip?: string }) {
   return (
-    <button type="button" role="tab" aria-selected={on} className={`is-chip ${on ? "on" : ""}`} onClick={onClick} data-tip={tip}>
+    <Chip on={on} tab onClick={onClick} data-tip={tip}>
       {color && <span className="is-gdot" style={{ background: color }} />}
       {label}
-    </button>
+    </Chip>
   );
 }
 
@@ -962,9 +962,9 @@ function NewGroup({ onDone, onError, multi }: { onDone: (g: IssueGroup | null) =
   const [name, setName] = useState("");
   if (!on)
     return (
-      <button type="button" className="is-chip add" onClick={() => setOn(true)} data-tip={multi ? tr("New group, shared with the team") : tr("New group")} aria-label={tr("New group")}>
+      <Chip square onClick={() => setOn(true)} data-tip={multi ? tr("New group, shared with the team") : tr("New group")} aria-label={tr("New group")}>
         <I.plus />
-      </button>
+      </Chip>
     );
   const save = () => {
     const n = name.trim();

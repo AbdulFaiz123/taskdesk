@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type InboxAuto, type ProviderStatus } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select, Notice, Empty, Button, Segmented } from "./ui.tsx";
+import { Select, Notice, Empty, Button, Segmented, Chip } from "./ui.tsx";
 import { ago, Md } from "./md.tsx";
 import {
   avatarHue,
@@ -316,14 +316,14 @@ export function InboxList(props: {
       </header>
       {view !== "channels" && sources.length > 1 && (
         <div className="ib-filter">
-          <button type="button" className={`ib-chip ${!src ? "on" : ""}`} onClick={() => setSource(null)}>
+          <Chip on={!src} onClick={() => setSource(null)}>
             {tr("All")}
-          </button>
+          </Chip>
           {sources.map((s) => (
-            <button key={s.id} type="button" className={`ib-chip ${src === s.id ? "on" : ""}`} onClick={() => setSource(src === s.id ? null : s.id)}>
+            <Chip on={src === s.id} key={s.id} onClick={() => setSource(src === s.id ? null : s.id)}>
               <SrcBadge s={s} small /> {s.label || s.account}
               {!!counts.get(s.id) && <span className="ib-n">{counts.get(s.id)}</span>}
-            </button>
+            </Chip>
           ))}
         </div>
       )}
