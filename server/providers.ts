@@ -337,6 +337,21 @@ const KEY_NAME = /^[A-Z][A-Z0-9_]{1,63}$/;
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 const kitCommand = () => `${shellQuote(process.execPath)} ${shellQuote(path.join(ROOT, 'kit/bin/taskdesk'))}`;
 
+/**
+ * The apiKeyHelper command that hands Claude Code a provider key from where this install keeps it, per platform
+ * (pure, tested in providers.test.ts): a server reads it from the service's environment (Linux /proc), a Mac from
+ * the Keychain (/usr/bin/security), Linux and Windows computers from the kit's own key store (`taskdesk secret get`).
+ * Claude Code runs the helper through the platform's shell: sh on macOS and Linux, cmd.exe on Windows (Node's
+ * `shell: true`), so Windows quotes with double quotes (a path there holds no `"`).
+ */
+export function keyHelperCommand(o: { platform: NodeJS.Platform; keychain: boolean; key: string; pid: number; node: string; kit: string }): string {
+  if (!KEY_NAME.test(o.key)) throw new Error('Bad key name.');
+  if (!o.keychain) return `tr '\\0' '\\n' < /proc/${o.pid}/environ | sed -n 's/^TASKDESK_SECRET_${o.key}=//p'`;
+  if (o.platform === 'darwin') return `/usr/bin/security find-generic-password -s taskdesk -a ${o.key} -w`;
+  const q = o.platform === 'win32' ? (v: string) => `"${v}"` : shellQuote;
+  return `${q(o.node)} ${q(o.kit)} secret get ${o.key}`;
+}
+
 export const keyCommand = (name: string) => {
   if (!KEY_NAME.test(name)) throw new Error('Bad key name.');
   // Server mode: the person adds TASKDESK_SECRET_<NAME>=… to the root-only env file and restarts the service.
@@ -664,9 +679,7 @@ export function claudeSettings(p: Provider, person?: string | null): { apiKeyHel
     // Server mode: the key is only in the service's environment (systemd EnvironmentFile); the helper reads it from
     // there, so it is not in the session's environment. Same Unix user as the service: no isolation from the agent
     // (that comes with per-task containers).
-    if (!caps.keychain) return { apiKeyHelper: `tr '\\0' '\\n' < /proc/${process.pid}/environ | sed -n 's/^TASKDESK_SECRET_${p.key}=//p'` };
-    if (process.platform !== 'darwin') return { apiKeyHelper: `${kitCommand()} secret get ${p.key}` };
-    return { apiKeyHelper: `/usr/bin/security find-generic-password -s taskdesk -a ${p.key} -w` };
+    return { apiKeyHelper: keyHelperCommand({ platform: process.platform, keychain: caps.keychain, key: p.key, pid: process.pid, node: process.execPath, kit: path.join(ROOT, 'kit/bin/taskdesk') }) };
   }
   // Local servers take any token; a helper also stops Claude Code from using the Claude login.
   return { apiKeyHelper: `echo ${p.kind}` };
