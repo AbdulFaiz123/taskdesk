@@ -10,7 +10,7 @@ import { personColor } from './team.ts';
 /** How long the open side menu stays while the pointer is on its way to it. */
 const SUB_DELAY = 300;
 
-export const DOCS_URL = 'https://github.com/linedesk/taskdesk/tree/master/docs';
+export const DOCS_URL = 'https://taskdesk.dev/docs/';
 
 export function AccountRow({ person, name, admin, connected, lang, onLanguage, onSettings, onUsage, onShortcuts, onTour, onReport, onSignOut }: {
   /** The person's id on a shared server; null for a single person (then the avatar shows the name's initial). */
