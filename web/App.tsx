@@ -37,7 +37,7 @@ import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
 import type { Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
-import { BotGlyph, I, RowMark } from "./icons.tsx";
+import { I, RowMark } from "./icons.tsx";
 import { ROW_WORD_TEXT, rowKind, rowMark, rowWord } from "./rowstatus.ts";
 import { BotFace } from "./BotFace.tsx";
 import { ago, duration, folderName } from "./md.tsx";
@@ -5490,7 +5490,7 @@ export function App() {
                     })()}
                   </span>
                   {((t.bot && anyTimerRow) || (t.busy && t.turnStartedAt && !t.placeWait)) && <span className="srow-col srow-tm">{t.busy && t.turnStartedAt && !t.placeWait && <RowTimer since={t.turnStartedAt} />}</span>}
-                  {t.bot && <span className="srow-col srow-bt"><BotGlyph title={tr("Bot")} /></span>}
+                  {t.bot && <span className="srow-col srow-bt" title={t.bot.name || tr("Bot")}><BotFace face={face || "🤖"} size={14} /></span>}
                   {t.channel === "inbox" && inboxSourceOf.get(t.id) && (
                     <span className="srow-col srow-chan">
                       <InboxBadge channel={inboxSourceOf.get(t.id)!.channel} connector={inboxSourceOf.get(t.id)!.connector} account={inboxSourceOf.get(t.id)!.account} small />

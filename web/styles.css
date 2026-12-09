@@ -3796,12 +3796,12 @@ a.ib-at:hover { text-decoration: underline; }
 
 /* A working row's run time (RowTimer in App.tsx), right of the title; the phone keeps its own layout. */
 .srow-col { flex: none; display: flex; align-items: center; justify-content: flex-end; }
-.srow-bt { width: 16px; color: #8b5cf6; }
+.srow-bt { width: 16px; font-size: var(--fs-sm); line-height: 1; }
 .srow-tm { width: 52px; }
 /* An Inbox conversation's session: its channel logo right of the time. */
 .srow-chan { width: 22px; }
 .srow-chan .ib-ch.small { width: 16px; height: 16px; }
-/* A Bot shows a robot glyph left of the time column, not its face. */
+/* A Bot shows its own face (emoji or drawn glyph) left of the time column, not a robot. */
 .srow-face { display: none; }
 .srow-run { font-size: var(--fs-2xs); font-variant-numeric: tabular-nums; color: var(--ink-faint); white-space: nowrap; }
 
