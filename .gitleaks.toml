@@ -1,7 +1,10 @@
-# gitleaks (CI "Secret scan"): the default rules, plus the one file whose values are public on purpose.
+# gitleaks (CI "Secret scan"): the default rules, plus one file of the history.
 [extend]
 useDefault = true
 
 [[allowlists]]
-description = "Taskdesk's own Google OAuth clients: installed-app client IDs and secret, public by design (kit/lib/googleclient.mjs)"
+# kit/google-client.json was in the repository from #852 until Taskdesk's Google clients became Taskdesk Cloud only
+# (Google's API terms allow no client in open source projects). Its Desktop client secret was replaced and deleted
+# in the Google Cloud console at that time, so the old value in the history opens nothing.
+description = "kit/google-client.json in the history: a Google Desktop client secret that was deleted (rotated)"
 paths = ['''^kit/google-client\.json$''']

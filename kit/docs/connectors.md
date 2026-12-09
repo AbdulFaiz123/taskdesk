@@ -80,7 +80,7 @@ After setting a key, `apply` connects everything that was waiting for it. Your c
 |---|---|---|
 | `linear` | `LINEAR_API_KEY` | Linear → Settings → Security & access → Personal API keys. Runs on Linear's own server, with the key instead of the browser login |
 | `slack` | `SLACK_USER_TOKEN` | api.slack.com/apps → Create New App → **From a manifest** → paste [`assets/slack-app-manifest.json`](../assets/slack-app-manifest.json) → Install to Workspace → copy the User OAuth Token (`xoxp-…`). One app per workspace; more workspaces with `--account`. Details: [Slack](#slack) |
-| `google` | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (until Taskdesk's own client is verified) | see [Google](#google) |
+| `google` | `GOOGLE_OAUTH_CLIENT_ID`, `GOOGLE_OAUTH_CLIENT_SECRET` (not needed on Taskdesk Cloud) | see [Google](#google) |
 | `hubspot` | `HUBSPOT_PRIVATE_APP_TOKEN` | HubSpot → Settings → Integrations → **Service keys** (they replace private apps). Scopes: see [HubSpot](#hubspot) |
 | `calcom` | `CAL_API_KEY` | cal.com → Settings → Developer → API Keys |
 | `qonto` | none | Qonto's official server with a browser login; one connector per Qonto organisation (`--account`) |
@@ -115,7 +115,7 @@ The *sensitive* and *highly sensitive* variants only unlock properties marked as
 
 One local server (`workspace-mcp`) covers Gmail, Calendar, Drive, Docs, Sheets and Slides, for as many Google accounts as you like. It needs `uv` (`brew install uv`) and, for now, one OAuth client per team (below).
 
-**Taskdesk's own client (coming).** Taskdesk ships its own OAuth clients in `kit/google-client.json` (a Desktop client for this connector, an iPhone client for the phone app's protected Google connectors, `server/vault.ts`), so later no install needs a Google Cloud project. Google is still verifying them; until the file says `"live": true` they are off and every install uses a client of its own, as below. `TASKDESK_GOOGLE_CLIENT=on` uses them anyway (for testing: Google shows "unverified app" and counts every sign-in against a cap of 100 people for all installs together).
+**Taskdesk Cloud has its own client; a self-hosted install uses one of its own.** Google's API terms ([developers.google.com/terms](https://developers.google.com/terms), 4(b)(1)) say a developer's OAuth credentials identify that developer's API client, must not be used by other API clients and may not be embedded in open source projects. So Taskdesk's own clients (a Desktop client for this connector, an iPhone client for the phone app's protected Google connectors, `server/vault.ts`) are not in this repository: only Taskdesk Cloud servers have them, as the operator's file `/etc/taskdesk/oauth/google.json` ([docs/cloud-clients.md](../../docs/cloud-clients.md); `TASKDESK_GOOGLE_CLIENT=off` turns it off). Every other install makes its own client, as below; the person's own client always wins.
 
 It runs with the full tool set (`--tool-tier complete`), so Claude can do what you do in Gmail: archive, label, mark read, draft, read threads and attachments, manage filters. The same goes for Calendar, Drive and the rest.
 

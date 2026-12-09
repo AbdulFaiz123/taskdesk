@@ -1,32 +1,33 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { builtinSecret, googleClient, GOOGLE_KEYS } from '../lib/googleclient.mjs'
 
-const shipped = JSON.parse(fs.readFileSync(new URL('../google-client.json', import.meta.url), 'utf8'))
+// A Taskdesk Cloud server's file (made up values).
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gclient-'))
+const file = path.join(dir, 'google.json')
+const cloud = { phone: '100-phone.apps.googleusercontent.com', desktop: { id: '100-desk.apps.googleusercontent.com', secret: 'GOCSPX-example' } }
+fs.writeFileSync(file, JSON.stringify(cloud))
+const on = { TASKDESK_OAUTH_DIR: dir }
 const none = () => null
-const on = { TASKDESK_GOOGLE_CLIENT: 'on' }
 
-test('google-client.json: an iOS client for the phone app and a Desktop client with its secret', () => {
-  assert.match(shipped.phone, /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/)
-  assert.match(shipped.desktop.id, /^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/)
-  assert.notEqual(shipped.phone, shipped.desktop.id)
-  assert.match(shipped.desktop.secret, /^GOCSPX-/)
+test('no Google client of Taskdesk in the repository (Google APIs terms 4(b)(1): none in open source projects)', () => {
+  assert.equal(fs.existsSync(new URL('../google-client.json', import.meta.url)), false)
 })
 
-test("builtinSecret: Taskdesk's Desktop client while the person stored neither key", () => {
-  assert.equal(builtinSecret('GOOGLE_OAUTH_CLIENT_ID', none, on), shipped.desktop.id)
-  assert.equal(builtinSecret('GOOGLE_OAUTH_CLIENT_SECRET', none, on), shipped.desktop.secret)
+test('a self-hosted install (no operator file) has no built-in client', () => {
+  const missing = { TASKDESK_OAUTH_DIR: path.join(dir, 'nope') }
+  assert.equal(googleClient(missing), null)
+  assert.equal(builtinSecret('GOOGLE_OAUTH_CLIENT_ID', none, missing), null)
+})
+
+test("builtinSecret: the Cloud's Desktop client while the person stored neither key", () => {
+  assert.equal(builtinSecret('GOOGLE_OAUTH_CLIENT_ID', none, on), cloud.desktop.id)
+  assert.equal(builtinSecret('GOOGLE_OAUTH_CLIENT_SECRET', none, on), cloud.desktop.secret)
   assert.equal(builtinSecret('LINEAR_API_KEY', none, on), null)
-})
-
-test('until Google verified the clients (live: false) nobody gets them unless TASKDESK_GOOGLE_CLIENT=on', () => {
-  assert.equal(typeof shipped.live, 'boolean')
-  if (shipped.live) return
-  assert.equal(googleClient({}), null)
-  assert.equal(builtinSecret('GOOGLE_OAUTH_CLIENT_ID', none, {}), null)
-  assert.equal(builtinSecret('GOOGLE_OAUTH_CLIENT_SECRET', none, {}), null)
-  assert.equal(googleClient(on).phone, shipped.phone)
+  assert.equal(googleClient(on).phone, cloud.phone)
 })
 
 test('builtinSecret: never half of each client', () => {
@@ -36,8 +37,7 @@ test('builtinSecret: never half of each client', () => {
   }
 })
 
-test('TASKDESK_GOOGLE_CLIENT=off turns the defaults off', () => {
-  assert.equal(googleClient({ TASKDESK_GOOGLE_CLIENT: 'off' }), null)
-  assert.equal(builtinSecret('GOOGLE_OAUTH_CLIENT_ID', none, { TASKDESK_GOOGLE_CLIENT: 'OFF' }), null)
-  assert.equal(googleClient(on).phone, shipped.phone)
+test('TASKDESK_GOOGLE_CLIENT=off turns the file off', () => {
+  assert.equal(googleClient({ ...on, TASKDESK_GOOGLE_CLIENT: 'off' }), null)
+  assert.equal(builtinSecret('GOOGLE_OAUTH_CLIENT_ID', none, { ...on, TASKDESK_GOOGLE_CLIENT: 'OFF' }), null)
 })

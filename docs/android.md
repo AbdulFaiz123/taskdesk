@@ -79,8 +79,8 @@ in the default browser. Android has fixed redirect schemes, so `GET /api/vault?p
   `TASKDESK_VAULT_MICROSOFT_ANDROID_REDIRECT`); add it to the Entra app as a mobile redirect.
 - Google: the reversed id of an iOS-type client (`TASKDESK_VAULT_GOOGLE_ANDROID_CLIENT_ID`, default the iPhone's
   client; Google's Android client type has no custom-scheme redirect), built into the app with the Gradle property
-  `taskdesk.vault.googleClientId`. Once Google has verified Taskdesk's own client (`kit/google-client.json` says
-  `"live": true`), that file's `phone` is the default of both; until then each server and build names its own. A build
+  `taskdesk.vault.googleClientId`. Each server and build names its own (Taskdesk Cloud and the Play build use the
+  Cloud's client, which is not in the repository: Google's API terms allow no client in open source projects). A build
   whose client differs from the server's says so instead of signing in.
 
 The refresh token never leaves the phone; each approval mints one access token for that mode, as on the iPhone.
