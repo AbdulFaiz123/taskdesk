@@ -18,6 +18,7 @@ import type { Task } from './store.ts';
 import { availableMb } from './places.ts';
 import { getPerson, isMultiplayer } from './people.ts';
 import { runAs } from './runas.ts';
+import { prepareMacFolder } from './macplace.ts';
 
 import { type UseMac, useMacOf } from './settings.ts';
 export { type UseMac, useMacOf };
@@ -216,7 +217,12 @@ export async function folderState(person: string | null, cwd: string): Promise<F
 }
 
 /** What the runner reads (tests put their own in). */
-export const placementDeps = { load: () => serverLoad(), folder: (person: string | null, cwd: string) => folderState(person, cwd) };
+export const placementDeps = {
+  load: () => serverLoad(),
+  folder: (person: string | null, cwd: string) => folderState(person, cwd),
+  /** The task's folder on the computer (cloned there when missing): a turn goes there only once this worked. */
+  macFolder: (person: string | null, taskId: string, cwd: string, log: (text: string) => void) => prepareMacFolder(person, taskId, cwd, log),
+};
 
 /** The line in the chat while a task waits. */
 export const waitText = (reason: string, cap = placeWaitMs()) =>
