@@ -2821,15 +2821,23 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .apps-act:hover { background: var(--surface-hover); box-shadow: inset 0 0 0 1px var(--line); }
 .apps-act kbd { font-size: var(--fs-2xs); opacity: 0.6; }
 
-/* Previews (Previews.tsx): the pages agents opened in the preview, at the top of the details panel. */
-.pv-icon { display: inline-flex; color: var(--ink-muted); flex: none; }
-.pv-icon svg { width: 13px; height: 13px; }
-.pv-name { font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pv-ago { font-size: var(--fs-2xs); color: var(--ink-disabled, var(--ink-muted)); flex: none; font-variant-numeric: tabular-nums; }
-.pv-prow { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; background: none; color: var(--ink); text-align: left; border-radius: var(--radius-sm); cursor: pointer; }
-.pv-prow:hover { background: var(--surface-hover); }
-.pv-prow .pv-name { flex: 1; min-width: 0; }
-.pv-open { font-size: var(--fs-xs); font-weight: 600; padding: 2px 8px; border-radius: 6px; background: var(--surface-strong); flex: none; }
+/* Artifacts (Artifacts.tsx): tiles of what the session made, at the top of the details panel, like Conductor's tab. */
+.art-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.art-tile { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 6px; border-radius: var(--radius-sm); }
+.art-tile:hover, .art-tile:focus-visible { background: var(--surface-hover); }
+.art-tile:focus-visible { outline: 2px solid var(--focus, #2f80ed); outline-offset: -2px; }
+.art-thumb { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; margin-bottom: 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface-strong); overflow: hidden; color: var(--ink-muted); }
+.art-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.art-thumb-frame { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background: var(--surface); }
+.art-thumb-frame iframe { border: 0; transform-origin: 0 0; pointer-events: none; }
+.art-icon { display: inline-flex; }
+.art-icon svg { width: 20px; height: 20px; }
+.art-pr { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-sm); font-weight: 600; font-variant-numeric: tabular-nums; }
+.art-pr svg { width: 14px; height: 14px; }
+.art-title { font-size: var(--fs-sm); font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.art-meta { font-size: var(--fs-2xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.art-more { all: unset; cursor: pointer; margin-top: 4px; padding: 3px 6px; border-radius: 6px; font-size: var(--fs-xs); color: var(--ink-muted); }
+.art-more:hover { background: var(--surface-hover); color: var(--ink); }
 
 /* Sidebar Bots: no scrollbars from the head row's overlay buttons; the list scrolls only when it is open and long. */
 .bots-side { overflow-x: hidden; }

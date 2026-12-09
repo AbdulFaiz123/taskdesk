@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { WIDGET_CSP, commentsText, embedAspect, fileName, isPage, readWidgetMsg, widgetDoc } from './widget.ts';
+import { WIDGET_CSP, commentsText, embedAspect, fileName, isPage, readWidgetMsg, widgetDoc, widgetVersions } from './widget.ts';
 
 const t = { ink: '#111', muted: '#555', line: '#ddd', surface: '#fff', soft: '#eee', accent: '#46a', add: '#0a0', del: '#a00', font: 'Inter', dark: false };
 
@@ -8,7 +8,10 @@ test('the frame blocks the network and carries the theme and the bridge', () => 
   const doc = widgetDoc('<b>Hi</b>', 'w1', t);
   assert.ok(doc.includes(WIDGET_CSP));
   assert.match(WIDGET_CSP, /default-src 'none'/);
-  assert.ok(!/connect-src|https?:/.test(WIDGET_CSP));
+  assert.ok(!/connect-src/.test(WIDGET_CSP));
+  // The only hosts: Google Fonts (styles and font files), nothing for scripts, images or fetch.
+  assert.deepEqual([...WIDGET_CSP.matchAll(/https:\/\/[^ ;]+/g)].map((m) => m[0]).sort(), ['https://fonts.googleapis.com', 'https://fonts.gstatic.com']);
+  assert.match(WIDGET_CSP, /script-src 'unsafe-inline';/);
   assert.ok(doc.includes('--ink:#111'));
   assert.ok(doc.includes('"w1"'));
   assert.ok(doc.endsWith('<body><b>Hi</b></body></html>'));
@@ -53,4 +56,11 @@ test('comments: a picked element from the frame, and the text for the reply box'
   assert.equal(commentsText('Entwürfe', [{ n: 1, label: 'div "Retry payment"', text: ' make it amber ' }, { n: 2, label: 'button "OK"', text: '  ' }]), 'Comments on "Entwürfe":\n1. div "Retry payment": make it amber');
   assert.equal(fileName('Felix-Hinweis (nur Admins): vier Entwürfe'), 'felix-hinweis-nur-admins-vier-entwurfe.html');
   assert.equal(fileName('***'), 'visual.html');
+});
+
+test('versions: the widgets with the same title, oldest first, without rewound ones', () => {
+  const ev = (id: string, at: number, title: string, extra: Record<string, unknown> = {}) => ({ id, at, kind: 'activity', act: 'widget', title, html: `<b>${id}</b>`, ...extra });
+  const events = [ev('a', 1, 'Designs'), { id: 'm', at: 2, kind: 'assistant' }, ev('b', 3, 'Other'), ev('c', 4, 'Designs', { aspect: '4:3' }), ev('d', 5, 'Designs', { hidden: 'rewound' })];
+  assert.deepEqual(widgetVersions(events, 'Designs').map((v) => v.id), ['a', 'c']);
+  assert.equal(widgetVersions(events, 'Designs')[1].aspect, '4:3');
 });

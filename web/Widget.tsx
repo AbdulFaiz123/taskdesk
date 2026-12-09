@@ -5,7 +5,8 @@
 // A button in the HTML that calls taskdesk.prompt() puts its text into the reply box too. Never sent by itself.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { I } from "./icons.tsx";
-import { commentsText, embedAspect, fileName, readWidgetMsg, widgetDoc, type Picked, type WidgetComment, type WidgetTheme } from "./widget.ts";
+import { ago } from "./md.tsx";
+import { commentsText, embedAspect, fileName, readWidgetMsg, widgetDoc, type Picked, type WidgetComment, type WidgetTheme, type WidgetVersion } from "./widget.ts";
 import { isTyping } from "./typing.ts";
 
 function theme(): WidgetTheme {
@@ -76,7 +77,12 @@ function download(title: string, html: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function FullView({ id, taskId, title, html, onClose }: { id: string; taskId: string; title: string; html: string; onClose: () => void }) {
+export function FullView({ id: startId, taskId, title, versions, onClose }: { id: string; taskId: string; title: string; versions: WidgetVersion[]; onClose: () => void }) {
+  // Like Conductor's top bar: the title, which version ("Latest" or vN, oldest is v1) and when it was made.
+  const [id, setId] = useState(startId);
+  const cur = versions.find((v) => v.id === id) ?? versions[versions.length - 1];
+  const html = cur.html;
+  const latest = cur === versions[versions.length - 1];
   const [picking, setPicking] = useState(false);
   const [comments, setComments] = useState<WidgetComment[]>([]);
   const [open, setOpen] = useState<{ n: number; label: string; x: number; y: number } | null>(null);
@@ -122,10 +128,20 @@ function FullView({ id, taskId, title, html, onClose }: { id: string; taskId: st
   return (
     <div className="wdg-full" role="dialog" aria-label={title}>
       <div className="wdg-full-head">
-        <I.artifact />
-        <span className="wdg-title">{title}</span>
-        <button type="button" className={`btn sm${picking ? " on" : ""}`} onClick={() => setPicking((p) => !p)} aria-pressed={picking} data-tip="Click an element to comment on it · C">
-          <I.message /> {picking ? "Commenting" : "Comment"}
+        <span className="wdg-full-title">{title}</span>
+        {versions.length > 1 ? (
+          <select className="wdg-ver" value={cur.id} onChange={(e) => { tell({ unpinAll: true }); setComments([]); setOpen(null); setId(e.target.value); }} aria-label="Version">
+            {versions.map((v, i) => (
+              <option key={v.id} value={v.id}>{i === versions.length - 1 ? "Latest" : `v${i + 1}`}</option>
+            ))}
+          </select>
+        ) : (
+          <span className="wdg-ver-one">Latest</span>
+        )}
+        <span className="wdg-made">{latest ? "Created" : "Made"} {ago(cur.at) === "now" ? "just now" : `${ago(cur.at)} ago`}</span>
+        <span className="wdg-spacer" />
+        <button type="button" className={`icon-btn${picking ? " on" : ""}`} onClick={() => setPicking((p) => !p)} aria-pressed={picking} data-tip={picking ? "Commenting: click an element · C" : "Comment on an element · C"} aria-label="Comment">
+          <I.message />
         </button>
         <button type="button" className="icon-btn" onClick={() => download(title, html)} data-tip="Download" aria-label="Download">
           <I.download />
@@ -136,8 +152,9 @@ function FullView({ id, taskId, title, html, onClose }: { id: string; taskId: st
       </div>
       <div className="wdg-full-body">
         <Frame
+          key={cur.id}
           html={html}
-          id={id}
+          id={cur.id}
           taskId={taskId}
           fill
           picking={picking}
@@ -186,7 +203,9 @@ function FullView({ id, taskId, title, html, onClose }: { id: string; taskId: st
   );
 }
 
-export function WidgetCard({ id, taskId, title, html, folded, aspect }: { id: string; taskId: string; title: string; html: string; folded?: boolean; aspect?: string }) {
+export function WidgetCard({ id, taskId, title, html, folded, aspect, at, versions }: { id: string; taskId: string; title: string; html: string; folded?: boolean; aspect?: string; at?: number; versions?: WidgetVersion[] }) {
+  const all = versions?.some((v) => v.id === id) ? versions : [...(versions ?? []), { id, at: at ?? Date.now(), html }];
+  const n = all.findIndex((v) => v.id === id);
   const [open, setOpen] = useState(!folded);
   const [full, setFull] = useState(false);
   const shape = embedAspect(html, aspect);
@@ -194,8 +213,11 @@ export function WidgetCard({ id, taskId, title, html, folded, aspect }: { id: st
     <div className={`wdg${shape ? " wdg-page" : ""}`}>
       <div className="wdg-card">
         <div className="wdg-head">
-          <I.artifact />
-          <span className="wdg-title">{title}</span>
+          <button type="button" className="wdg-open" onClick={() => setFull(true)} data-tip="Open full screen">
+            <I.artifact />
+            <span className="wdg-title">{title}</span>
+            {all.length > 1 && <span className="wdg-vtag">{n === all.length - 1 ? "Latest" : `v${n + 1}`}</span>}
+          </button>
           <button type="button" className="icon-btn sm" onClick={() => download(title, html)} data-tip="Download" aria-label="Download">
             <I.download />
           </button>
@@ -212,7 +234,27 @@ export function WidgetCard({ id, taskId, title, html, folded, aspect }: { id: st
           </div>
         )}
       </div>
-      {full && <FullView id={id} taskId={taskId} title={title} html={html} onClose={() => setFull(false)} />}
+      {full && <FullView id={id} taskId={taskId} title={title} versions={all} onClose={() => setFull(false)} />}
+    </div>
+  );
+}
+
+/** A small, still picture of a widget page for the Artifacts tab: the page drawn at 1280 px wide and scaled down
+ *  to the tile. Not clickable inside (the tile opens it full screen). */
+export function WidgetThumb({ id, html }: { id: string; html: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0.2);
+  const doc = useMemo(() => widgetDoc(html, `${id}-thumb`, theme()), [html, id]);
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setScale(el.clientWidth / 1280));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div className="art-thumb-frame" ref={box}>
+      <iframe title="" tabIndex={-1} aria-hidden sandbox="allow-scripts" srcDoc={doc} referrerPolicy="no-referrer" loading="lazy" style={{ width: 1280, height: 800, transform: `scale(${scale})` }} />
     </div>
   );
 }

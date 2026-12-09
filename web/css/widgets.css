@@ -4,8 +4,11 @@
 .wdg { margin: 10px 0; }
 .wdg-card { border-radius: calc(var(--radius) + 2px); box-shadow: 0 0 0 1px var(--line); background: var(--surface); overflow: hidden; }
 .wdg-head { display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--line); color: var(--ink); font-size: var(--fs-sm); font-weight: 500; }
-.wdg-head > svg { width: 15px; height: 15px; flex: none; margin-right: 8px; color: var(--ink-muted); }
-.wdg-title { flex: 1; min-width: 0; margin-right: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wdg-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; border: 0; background: none; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.wdg-open > svg { width: 15px; height: 15px; flex: none; color: var(--ink-muted); }
+.wdg-open:hover .wdg-title { text-decoration: underline; text-underline-offset: 3px; }
+.wdg-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wdg-vtag { flex: none; color: var(--ink-muted); font-weight: 400; }
 .wdg-head .icon-btn { width: 28px; height: 28px; color: var(--ink-muted); }
 .wdg-head .icon-btn:hover { color: var(--ink); }
 .wdg-head .icon-btn svg { width: 15px; height: 15px; }
@@ -19,10 +22,12 @@
 /* Full screen: the page over the whole window, Comment (C) pins notes to elements, "Add to reply" sends them to the reply box. */
 .wdg-full { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; background: var(--surface); }
 .wdg-full-head { display: flex; align-items: center; gap: 8px; height: 48px; flex: none; padding: 0 10px 0 18px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); font-weight: 600; }
-.wdg-full-head > svg { width: 16px; height: 16px; color: var(--ink-muted); }
-.wdg-full-head .wdg-title { flex: 1; }
-.wdg-full-head .btn.on { background: color-mix(in srgb, #2f80ed 14%, var(--surface)); box-shadow: 0 0 0 1px #2f80ed; color: #1d64c4; }
-.wdg-full-head .btn svg { width: 14px; height: 14px; }
+.wdg-full-title { font-weight: 600; font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wdg-ver { border: 0; background: transparent; color: var(--ink-muted); font: inherit; font-weight: 400; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+.wdg-ver:hover { background: var(--surface-hover); color: var(--ink); }
+.wdg-ver-one, .wdg-made { color: var(--ink-muted); font-weight: 400; white-space: nowrap; }
+.wdg-spacer { flex: 1; }
+.wdg-full-head .icon-btn.on { background: color-mix(in srgb, #2f80ed 14%, var(--surface)); color: #1d64c4; }
 .wdg-full-body { position: relative; flex: 1; display: flex; min-height: 0; }
 .wdg-full-body .wdg-frame { flex: 1; height: auto; }
 .wdg-note { position: fixed; z-index: 81; width: 320px; padding: 10px; border-radius: var(--radius); background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(0,0,0,.16); display: flex; flex-direction: column; gap: 6px; }

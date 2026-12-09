@@ -34,7 +34,7 @@ export type Task = {
   /** One sentence on what the task is, for the details panel. */
   brief?: string;
   /** Pages the agent opened in the preview next to the chat (`ui` open_artifact), newest first, at most 8: the
-   *  top of the details panel opens them again (web/Previews.tsx). */
+   *  Artifacts tab at the top of the details panel opens them again (web/Artifacts.tsx). */
   previews?: TaskPreview[];
   cwd: string;
   model: string;

@@ -1,4 +1,4 @@
-// Pure parts of the Previews rows (web/Previews.tsx), tested in server/previews.test.ts.
+// Pure parts of the Previews rows (web/artifacts.ts, the Artifacts tab), tested in server/previews.test.ts.
 
 /** What a preview row says: the agent's label, else the page's host and path. */
 export function previewName(p: { url: string; label: string }): string {

@@ -14,8 +14,9 @@ export type Aspect = (typeof ASPECTS)[number];
 
 export type WidgetTheme = { ink: string; muted: string; line: string; surface: string; soft: string; accent: string; add: string; del: string; font: string; dark: boolean };
 
-/** Nothing leaves the frame: no fetch, no external script, style, image, font or form target. */
-export const WIDGET_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
+/** Nothing leaves the frame: no fetch, no external script, image or form target. Only Google Fonts load (like
+ *  Conductor's artifacts), so a design can use its product's real font. */
+export const WIDGET_CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline' https://fonts.googleapis.com; img-src data: blob:; font-src data: https://fonts.gstatic.com; media-src data: blob:; form-action 'none'; base-uri 'none'";
 
 /** A whole HTML page rather than a fragment. */
 export function isPage(html: string): boolean {
@@ -100,4 +101,14 @@ export function commentsText(title: string, comments: WidgetComment[]): string {
 export function fileName(title: string): string {
   const s = title.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
   return `${s || 'visual'}.html`;
+}
+
+export type WidgetVersion = { id: string; at: number; html: string; aspect?: string };
+
+/** Every version of a widget: the widgets of the task with the same title, oldest first (like Conductor's
+ *  "Latest ⌄": calling widget again with the same title makes the next version). */
+export function widgetVersions(events: { id: string; at: number; kind: string; act?: string; title?: string; html?: string; aspect?: string; hidden?: unknown }[], title: string): WidgetVersion[] {
+  return events
+    .filter((e) => e.kind === 'activity' && e.act === 'widget' && !e.hidden && e.html && (e.title ?? 'Visual') === title)
+    .map((e) => ({ id: e.id, at: e.at, html: e.html as string, ...(e.aspect ? { aspect: e.aspect } : {}) }));
 }
