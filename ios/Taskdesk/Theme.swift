@@ -95,7 +95,7 @@ struct DockFoldButton: View {
                     .contentShape(Rectangle().inset(by: -8))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Fold the card away")
+            .accessibilityLabel(tr("Fold the card away"))
         }
     }
 }
@@ -255,14 +255,14 @@ struct OwnerBadge: View {
             if showName { Text(person.name).font(.caption.weight(.medium)).foregroundStyle(Palette.inkMuted).lineLimit(1) }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(person.name)'s task")
+        .accessibilityLabel(tr("{name}'s task", ["name": person.name]))
     }
 }
 
 /// No connection to the server: what shows is the last copy, and nothing can be sent or changed until it is back.
 struct OfflineNote: View {
     var body: some View {
-        Label("Offline · view only. Showing the last copy; sending works again when \(Host.name) is reachable.", systemImage: "wifi.slash")
+        Label(tr("Offline · view only. Showing the last copy; sending works again when {host} is reachable.", ["host": Host.name]), systemImage: "wifi.slash")
             .font(.footnote).foregroundStyle(Palette.inkMuted)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 12).padding(.vertical, 8)

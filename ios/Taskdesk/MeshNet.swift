@@ -81,7 +81,7 @@ enum MeshNet {
                 var err: NSError?
                 let json = MobileStart(server.control, key, dir.path, hostname, server.target, &err)
                 if let err { return c.resume(throwing: APIError.mesh(err.localizedDescription)) }
-                guard let e = endpoint(from: json) else { return c.resume(throwing: APIError.mesh("unexpected answer from the network")) }
+                guard let e = endpoint(from: json) else { return c.resume(throwing: APIError.mesh(tr("unexpected answer from the network"))) }
                 lock.withLock { running = e; runningFor = server }
                 if !key.isEmpty { deleteKey() }
                 watchNetwork()

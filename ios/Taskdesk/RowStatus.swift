@@ -107,18 +107,18 @@ extension TaskItem {
     /// The status line's text.
     var rowText: String {
         switch RowStatus.word(rowInput) {
-        case .room: return "Waiting for room"
-        case .now: return now?.text ?? "Working"
-        case .passkey: return "Passkey"
-        case .back: return remindAt.map { "Back \(RemindTime.text($0))" } ?? "Later"
-        case .later: return "Later"
-        case .nextRun: return nextRunAt.map { "Next run \(RemindTime.text($0))" } ?? "Workflow"
-        case .workflow: return "Workflow"
-        case .loginExpired: return "Login expired"
-        case .limit: return "Limit"
-        case .error: return "Error"
-        case .done: return "Done"
-        case .yourTurn: return "Your turn"
+        case .room: return tr("Waiting for room")
+        case .now: return now?.text ?? tr("Working")
+        case .passkey: return tr("Passkey")
+        case .back: return remindAt.map { tr("Back {when}", ["when": RemindTime.text($0)]) } ?? tr("Later")
+        case .later: return tr("Later")
+        case .nextRun: return nextRunAt.map { tr("Next run {when}", ["when": RemindTime.text($0)]) } ?? tr("Workflow")
+        case .workflow: return tr("Workflow")
+        case .loginExpired: return tr("Login expired")
+        case .limit: return tr("Limit")
+        case .error: return tr("Error")
+        case .done: return tr("Done")
+        case .yourTurn: return tr("Your turn")
         case .none: return ""
         }
     }

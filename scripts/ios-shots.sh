@@ -16,8 +16,10 @@ OUT="$ROOT/ios-shots"; DATA="$(mktemp -d)"; IP="${SHOTS_IP:-100.64.0.11}"; PORT=
 # SHOTS_ONLY=imagerefs for a sent message whose "[image #n]" labels show as chips with thumbnails.
 # SHOTS_ONLY=preview for the pages an agent opened in the preview, and elements picked in it (Previews.swift).
 # SHOTS_ONLY=quote for a reply that quotes an earlier message, and a quote above the reply box.
+# SHOTS_ONLY=german for the app in German (the person's setting `language`), shots named de-*.
 mkdir -p "$OUT" "$DATA/events"
 [ "${SHOTS_ONLY:-}" = workingchip ] && echo '{"workingChip":true}' > "$DATA/settings.json"
+[ "${SHOTS_ONLY:-}" = german ] && echo '{"language":"de"}' > "$DATA/settings.json"
 # The phone listener binds to a Tailscale address only: give the loopback one.
 ifconfig | grep -q "inet $IP " || sudo ifconfig lo0 alias "$IP" up
 NOW=$(($(date +%s) * 1000))
@@ -402,6 +404,16 @@ if [ "${SHOTS_ONLY:-}" = addbutton ]; then
   shot 91-add-bar-todos 8 -demoSection todos
   kill %1 2>/dev/null || true; exit 0
 fi
+if [ "${SHOTS_ONLY:-}" = german ]; then
+  shot de-1-list 10
+  shot de-2-ask-card 10 -demoOpen demo-ask
+  shot de-3-done-card 10 -demoOpen demo-tls
+  shot de-4-todos 8 -demoSection todos
+  shot de-5-settings 8 -demoSettings 1
+  shot de-6-behavior 8 -demoSettings 1 -demoBehavior 1
+  shot de-7-bot-tiles 10 -demoOpen demo-bot
+  kill %1 2>/dev/null || true; exit 0
+fi
 if [ "${SHOTS_ONLY:-}" = workingchip ]; then
   shot 50-chips-needs-you 8
   shot 51-chips-working 8 -demoSection working
@@ -489,4 +501,6 @@ if (!ev.find((e) => e.id === "t3")?.answered) { console.error("text ask: card no
 console.log("text ask: reply sent, card answered");'
 # Last: these switch the app to its in-app demo.
 if full; then issue_shots; fi
+# End the server, so a second run (SHOTS_ONLY=german in the iOS workflow) gets its port.
+kill %1 2>/dev/null || true; wait %1 2>/dev/null || true
 cat "$OUT/server.log"

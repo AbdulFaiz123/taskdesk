@@ -16,12 +16,18 @@ object IssueRules {
     /** The board's Done lane shows the issues done in the last 14 days, unless "Show older". */
     const val RECENT_MS = 14 * 86_400_000.0
 
-    fun name(status: String) = NAMES[status] ?: status.replaceFirstChar { it.uppercase() }
-    fun priorityName(p: Int) = PRIORITIES.getOrElse(p) { PRIORITIES[0] }
+    /** A status's name in the app's language. */
+    fun name(status: String) = NAMES[status]?.let { tr(it) } ?: status.replaceFirstChar { it.uppercase() }
+    /** A priority's name in the app's language. */
+    fun priorityName(p: Int) = tr(PRIORITIES.getOrElse(p) { PRIORITIES[0] })
     fun closed(i: Issue) = i.status == "done" || i.status == "canceled"
 
     /** The board's lanes; the phone shows one at a time (segments Backlog · You · Agents · Done). */
-    enum class Lane(val label: String) { BACKLOG("Todo"), PEOPLE("I do it"), AGENTS("Agent does it"), DONE("Done") }
+    enum class Lane(private val en: String) {
+        BACKLOG("Todo"), PEOPLE("I do it"), AGENTS("Agent does it"), DONE("Done"); // i18n-ignore (English keys; `label` translates)
+
+        val label: String get() = tr(en)
+    }
 
     /** web/issues.ts laneOf: Done (also canceled), Agents (an agent does it), Backlog (nobody does it yet), else the
      *  people's lane (a person does it). */
@@ -84,7 +90,11 @@ object IssueRules {
     }
 
     /** Who: Mine (I do it or made it, like the web's Mine), Agents (an agent does it), All. */
-    enum class Who(val label: String) { MINE("Mine"), AGENTS("Agents"), ALL("All") }
+    enum class Who(private val en: String) {
+        MINE("Mine"), AGENTS("Agents"), ALL("All"); // i18n-ignore (English keys; `label` translates)
+
+        val label: String get() = tr(en)
+    }
 
     /** What shows: the who filter, the group chip (null: all) and the search. */
     fun filter(issues: List<Issue>, who: Who, group: String?, query: String, me: String): List<Issue> = issues.filter { i ->
@@ -98,7 +108,11 @@ object IssueRules {
     }
 
     /** The live state of the task an agent does an issue in, for its row. */
-    enum class AgentState(val text: String) { WORKING("Agent on it"), NEEDS("Agent needs you"), FINISHED("Agent finished"), IDLE("Agent idle") }
+    enum class AgentState(private val en: String) {
+        WORKING("Agent on it"), NEEDS("Agent needs you"), FINISHED("Agent finished"), IDLE("Agent idle"); // i18n-ignore (English keys; `text` translates)
+
+        val text: String get() = tr(en)
+    }
 
     fun agentState(task: TaskItem?): AgentState? = when {
         task == null -> null
@@ -110,9 +124,9 @@ object IssueRules {
 
     /** "You", a teammate's name, "Agent" or "Nobody yet". */
     fun assigneeName(a: String?, me: String, people: List<dev.taskdesk.mobile.api.IssuePerson>): String = when {
-        a.isNullOrEmpty() -> "Nobody yet"
-        a == "agent" -> "Agent"
-        a == me -> "You"
+        a.isNullOrEmpty() -> tr("Nobody yet")
+        a == "agent" -> tr("Agent")
+        a == me -> tr("You")
         else -> people.firstOrNull { it.id == a }?.name ?: a
     }
 

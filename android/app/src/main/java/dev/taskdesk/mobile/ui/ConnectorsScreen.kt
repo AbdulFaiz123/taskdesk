@@ -56,6 +56,7 @@ import dev.taskdesk.mobile.api.loginAgain
 import dev.taskdesk.mobile.api.logins
 import dev.taskdesk.mobile.api.replaceSecret
 import dev.taskdesk.mobile.vault.Note
+import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.launch
 
 /**
@@ -99,7 +100,7 @@ fun ConnectorsScreen(
     fun signIn(name: String) = scope.launch {
         busy = name
         runCatching { api.loginAgain(name) }
-            .onSuccess { start -> if (start.url.isBlank()) note = Note(false, "$name: no sign-in address") else openInAppTab(ctx, start.url) }
+            .onSuccess { start -> if (start.url.isBlank()) note = Note(false, tr("{name}: no sign-in address", "name" to name)) else openInAppTab(ctx, start.url) }
             .onFailure { note = Note(false, "$name: ${it.message}") }
         busy = null
     }
@@ -109,19 +110,19 @@ fun ConnectorsScreen(
         is Action.Key -> replacing = a.secret to a.add
     }
 
-    Page("Connectors", onBack) {
+    Page(tr("Connectors"), onBack) {
         note?.let { n -> item { NoteRow(n) } }
         error?.let { e -> item { Text(e, color = p.danger, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) } }
         val pg = page
         when {
             pg == null -> if (error == null) item { CircularProgressIndicator(Modifier.padding(16.dp).size(20.dp), strokeWidth = 2.dp) }
-            !pg.available -> item { Foot("Connectors are per person on a shared server. This Taskdesk uses the computer's own sign-ins.") }
+            !pg.available -> item { Foot(tr("Connectors are per person on a shared server. This Taskdesk uses the computer's own sign-ins.")) }
             else -> {
                 // Status: what needs you, each with the one button that fixes it.
-                item { Head(if (pg.broken.isEmpty()) "Status" else "Needs you") }
+                item { Head(if (pg.broken.isEmpty()) tr("Status") else tr("Needs you")) }
                 item {
                     Panel {
-                        if (pg.broken.isEmpty()) Text("Everything works", color = p.live)
+                        if (pg.broken.isEmpty()) Text(tr("Everything works"), color = p.live)
                         pg.broken.forEachIndexed { i, b ->
                             if (i > 0) HorizontalDivider(color = p.line)
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -136,7 +137,7 @@ fun ConnectorsScreen(
                         }
                     }
                 }
-                item { Foot("Connectors give your agents access to services: mail, payments, code, files. Each signs in one of the ways below.") }
+                item { Foot(tr("Connectors give your agents access to services: mail, payments, code, files. Each signs in one of the ways below.")) }
                 ConnectorRules.groups.forEach { g ->
                     val rows = pg.connectors.filter { it.group == g.id }
                     if (rows.isNotEmpty()) {
@@ -154,7 +155,7 @@ fun ConnectorsScreen(
                 }
                 val other = ConnectorRules.otherKeys(pg)
                 if (other.isNotEmpty()) {
-                    item { Head("Other keys") }
+                    item { Head(tr("Other keys")) }
                     item {
                         Panel {
                             other.forEachIndexed { i, s ->
@@ -163,7 +164,7 @@ fun ConnectorsScreen(
                             }
                         }
                     }
-                    item { Foot("Keys your agents use in scripts and deploys, not through a connector. Only names show; a new value goes straight into your key store on the server.") }
+                    item { Foot(tr("Keys your agents use in scripts and deploys, not through a connector. Only names show; a new value goes straight into your key store on the server.")) }
                 }
             }
         }
@@ -174,16 +175,16 @@ fun ConnectorsScreen(
         val close = { replacing = null }
         AlertDialog(
             onDismissRequest = close,
-            title = { Text(if (add) "Add key" else "Replace key") },
+            title = { Text(if (add) tr("Add key") else tr("Replace key")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(s.label, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = p.inkMuted)
                     OutlinedTextField(
-                        value, { value = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("New value") },
+                        value, { value = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(tr("New value")) },
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
                     )
-                    Text("Paste the new key from the service. It is stored on the server and checked; it never shows again. Agents use it from their next step.",
+                    Text(tr("Paste the new key from the service. It is stored on the server and checked; it never shows again. Agents use it from their next step."),
                         style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                 }
             },
@@ -198,9 +199,9 @@ fun ConnectorsScreen(
                             .onFailure { note = Note(false, "${s.label}: ${it.message}") }
                         busy = null
                     }
-                }) { Text("Save") }
+                }) { Text(tr("Save")) }
             },
-            dismissButton = { TextButton(onClick = close) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = close) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -224,7 +225,7 @@ private fun ConnectorRow(c: LoginConnector, page: LoginsPage, busy: Boolean, off
             if (actions.menu.isNotEmpty()) {
                 var open by remember { mutableStateOf(false) }
                 Box {
-                    IconButton(onClick = { open = true }, enabled = !offline) { Icon(Icons.Filled.MoreVert, "More for ${c.name}", tint = p.inkMuted) }
+                    IconButton(onClick = { open = true }, enabled = !offline) { Icon(Icons.Filled.MoreVert, tr("More for {name}", "name" to c.name), tint = p.inkMuted) }
                     DropdownMenu(open, { open = false }) {
                         actions.menu.forEach { a -> DropdownMenuItem(text = { Text(a.label) }, onClick = { open = false; run(a) }) }
                     }
@@ -243,11 +244,11 @@ private fun SecretRow(s: LoginSecret, page: LoginsPage, busy: Boolean, offline: 
         Dot(if (bad) p.danger else if (s.check?.ok == true) p.live else p.surfaceStrong)
         Column(Modifier.weight(1f)) {
             Text(s.label, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = p.ink)
-            Text(if (gateway) "Taskdesk's own key to your connectors" else ConnectorRules.sub(s, ago),
+            Text(if (gateway) tr("Taskdesk's own key to your connectors") else ConnectorRules.sub(s, ago),
                 style = MaterialTheme.typography.bodySmall, color = if (bad) p.danger else p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (busy) Spinner()
-        else if (!gateway) TextButton(onClick = onReplace, enabled = !offline) { Text("Replace key", fontWeight = FontWeight.SemiBold, color = p.inkMuted) }
+        else if (!gateway) TextButton(onClick = onReplace, enabled = !offline) { Text(tr("Replace key"), fontWeight = FontWeight.SemiBold, color = p.inkMuted) }
     }
 }
 

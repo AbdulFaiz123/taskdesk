@@ -176,12 +176,12 @@ struct TaskItem: Codable, Identifiable, Equatable {
 
     var pendingLabel: String? {
         switch pending {
-        case "ask": return "Question"
-        case "done": return "Done"
-        case "reply": return "Reply"
-        case "stopped": return "Stopped"
-        case "error": return "Error"
-        case "limit": return "Usage limit"
+        case "ask": return tr("Question")
+        case "done": return tr("Done")
+        case "reply": return tr("Reply")
+        case "stopped": return tr("Stopped")
+        case "error": return tr("Error")
+        case "limit": return tr("Usage limit")
         default: return nil
         }
     }
@@ -384,7 +384,7 @@ struct PlaceItem: Codable, Hashable, Identifiable {
     var subtitle: String {
         if isAuto { return "Taskdesk picks per task" }
         guard let s = status else { return "" }
-        if !s.ok { return s.error ?? "Not reachable" }
+        if !s.ok { return s.error ?? tr("Not reachable") }
         if let a = s.memAvailableMb, let t = s.memTotalMb { return String(format: "%.1f of %.0f GB free", a / 1024, t / 1024) }
         return id == "mac" ? "Runs here" : "Same account and connectors"
     }
@@ -446,6 +446,7 @@ struct Me: Codable, Equatable {
     var incognito: Bool? // this server can run incognito tasks: New task shows the switch
     var workingChip: Bool // the person's "Working as its own chip" in the task list
     var voice: Bool? // the person's voice input switch (the mic); nil from an older server: on
+    var language: String? // the person's UI language, "en" or "de" (web/i18n.ts, I18n.swift); nil from an older server
     var caps: MeCaps? // what the server has set up (server/caps.ts); nil from an older server
     /// The mic shows: voice input is on and speech to text works on the server (caps.dictation). nil fields (an older
     /// server) count as yes, as before.
@@ -501,24 +502,25 @@ struct BotStats: Codable, Identifiable, Equatable {
     var channel: String?
     var isAssistant: Bool { channel == "whatsapp" }
 
-    static let levels = ["Watch and tell", "Propose", "Merge on green", "Deploy"]
-    var levelText: String { BotStats.levels.indices.contains(bot.level) ? BotStats.levels[bot.level] : "" }
+    static let levels = ["Watch and tell", "Propose", "Merge on green", "Deploy"] // i18n-ignore (shown through tr in levelText)
+    var levelText: String { BotStats.levels.indices.contains(bot.level) ? tr(BotStats.levels[bot.level]) : "" }
     static func money(_ d: Double) -> String { d >= 100 || d == d.rounded() ? "$\(Int(d.rounded()))" : String(format: "$%.2f", d) }
     /// "$12 / $150 a month", "$12 this month", "no budget".
     var spendText: String {
-        budget > 0 ? "\(BotStats.money(spent)) / \(BotStats.money(budget)) a month" : spent > 0 ? "\(BotStats.money(spent)) this month" : "no budget"
+        budget > 0 ? tr("{spent} / {budget} a month", ["spent": BotStats.money(spent), "budget": BotStats.money(budget)]) : spent > 0 ? tr("{spent} this month", ["spent": BotStats.money(spent)]) : tr("no budget")
     }
     /// The state in a few words: what the dot means.
     var stateText: String {
-        if let s = stuck { return "Stuck: \(s.why)" }
-        if needsYou { return "Needs you" }
-        if working { return "Working" }
-        if let n = nextWake { return "Next wake-up \(BotStats.when(n))" }
-        return "Idle"
+        if let s = stuck { return tr("Stuck: {why}", ["why": s.why]) }
+        if needsYou { return tr("Needs you") }
+        if working { return tr("Working") }
+        if let n = nextWake { return tr("Next wake-up {when}", ["when": BotStats.when(n)]) }
+        return tr("Idle")
     }
     static func when(_ ms: Double) -> String {
         let d = Date(timeIntervalSince1970: ms / 1000)
         let f = DateFormatter()
+        f.locale = L10n.shared.locale
         f.dateFormat = Calendar.current.isDateInToday(d) ? "HH:mm" : "EEE HH:mm"
         return f.string(from: d)
     }
@@ -541,9 +543,9 @@ enum Host {
         set { UserDefaults.standard.set(newValue, forKey: key) }
     }
     /// "the server" or "Taskdesk", inside a sentence.
-    static var name: String { isServer ? "the server" : "Taskdesk" }
+    static var name: String { isServer ? tr("the server") : "Taskdesk" }
     /// "on the server" or "in Taskdesk".
-    static var on: String { isServer ? "on the server" : "in Taskdesk" }
+    static var on: String { isServer ? tr("on the server") : tr("in Taskdesk") }
 }
 
 /// "iPhone" or "iPad", for texts about this device.
@@ -657,11 +659,15 @@ enum APIError: LocalizedError {
     case notPaired, http(Int, String), offline(String), viewOnly, mesh(String)
     var errorDescription: String? {
         switch self {
-        case .notPaired: return "Not connected yet."
-        case let .http(code, msg): return code == 401 ? "The connection token is wrong. Connect again." : msg.isEmpty ? "Error \(code)" : msg
-        case let .offline(msg): return Pairing.load()?.mesh != nil ? "Cannot reach \(Host.name) over the Taskdesk network. (\(msg))" : "Cannot reach \(Host.name). Is Tailscale on? (\(msg))"
-        case let .mesh(msg): return "Cannot join the Taskdesk network: \(msg)"
-        case .viewOnly: return "Offline: view only. Nothing is sent until \(Host.name) is reachable again."
+        case .notPaired: return tr("Not connected yet.")
+        case let .http(code, msg): return code == 401 ? tr("The connection token is wrong. Connect again.") : msg.isEmpty ? tr("Error {code}", ["code": code]) : msg
+        case let .offline(msg):
+            if Pairing.load()?.mesh != nil {
+                return Host.isServer ? tr("Cannot reach the server over the Taskdesk network. ({error})", ["error": msg]) : tr("Cannot reach Taskdesk over the Taskdesk network. ({error})", ["error": msg])
+            }
+            return Host.isServer ? tr("Cannot reach the server. Is Tailscale on? ({error})", ["error": msg]) : tr("Cannot reach Taskdesk. Is Tailscale on? ({error})", ["error": msg])
+        case let .mesh(msg): return tr("Cannot join the Taskdesk network: {error}", ["error": msg])
+        case .viewOnly: return Host.isServer ? tr("Offline: view only. Nothing is sent until the server is reachable again.") : tr("Offline: view only. Nothing is sent until Taskdesk is reachable again.")
         }
     }
 }
@@ -736,7 +742,7 @@ struct API {
         guard let m = pairing.mesh else { return nil }
         MeshNet.noAnswer()
         if refused {
-            MeshNet.restart(m, reason: "its proxy took no connection", force: true)
+            MeshNet.restart(m, reason: "its proxy took no connection", force: true) // i18n-ignore: log line
             do { try await ready() } catch { return nil }
             return try? await API.session.data(for: fresh(r))
         }
@@ -744,7 +750,7 @@ struct API {
             guard method == "GET" else { return nil }
             try? await Task.sleep(for: .seconds(1.5))
         } else {
-            MeshNet.restart(m, reason: "a request got no answer")
+            MeshNet.restart(m, reason: "a request got no answer") // i18n-ignore: log line
         }
         guard method == "GET" else { return nil }
         do { try await ready() } catch { return nil }
@@ -1002,6 +1008,10 @@ struct API {
         let r = try JSONDecoder().decode(MacAuto.self, from: await send("/api/settings/voice", method: "POST", body: ["on": on], timeout: 15))
         return r.on
     }
+    /// The UI language, the person's own setting on the server (settings.ts), the same one the web uses.
+    func setLanguage(_ lang: String) async throws {
+        _ = try await send("/api/settings/language", method: "POST", body: ["language": lang], timeout: 15)
+    }
     func places(fresh: Bool = false) async throws -> [PlaceItem] { try JSONDecoder().decode([PlaceItem].self, from: await send(fresh ? "/api/places?fresh=1" : "/api/places", timeout: 20)) }
     /// Add an SSH place (an admin; the server checks it at once and answers with its status).
     func addPlace(name: String, ssh: String) async throws -> PlaceItem {
@@ -1051,7 +1061,7 @@ struct API {
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         guard (200 ..< 300).contains(code) else {
             let msg = body["error"] as? String ?? ""
-            throw APIError.http(code, msg == "dictation-not-installed" ? "Dictation is not set up \(Host.on) (SETUP.md §5)." : msg)
+            throw APIError.http(code, msg == "dictation-not-installed" ? (Host.isServer ? tr("Dictation is not set up on the server (SETUP.md §5).") : tr("Dictation is not set up in Taskdesk (SETUP.md §5).")) : msg)
         }
         return (body["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     }

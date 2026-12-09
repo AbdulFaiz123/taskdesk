@@ -39,15 +39,15 @@ final class Push: NSObject, ObservableObject {
 
     /// The kinds of notifications, as server/push.ts `NOTIFY_KINDS` names them. Each can be turned off on its own.
     struct Kind: Identifiable { let id: String; let title: String; let detail: String }
-    static let kinds: [Kind] = [
-        Kind(id: "question", title: "Questions", detail: "A task asks you something or waits for your reply"),
-        Kind(id: "approval", title: "Approvals", detail: "Face ID requests: protected accounts, your computer, logins, cards, SMS codes, passkeys"),
-        Kind(id: "done", title: "Done", detail: "A task finished and shows its result"),
-        Kind(id: "problem", title: "Errors and limits", detail: "A task stopped with an error or hit a usage limit"),
-        Kind(id: "reminder", title: "Back from Later", detail: "A task you put away comes back"),
-        Kind(id: "todo", title: "To-do reminders", detail: "A reminder you set on a to-do"),
-        Kind(id: "account", title: "Logins and handovers", detail: "A login or connector broke, a Bot is handed over to you"),
-    ]
+    static var kinds: [Kind] { [
+        Kind(id: "question", title: tr("Questions"), detail: tr("A task asks you something or waits for your reply")),
+        Kind(id: "approval", title: tr("Approvals"), detail: tr("Face ID requests: protected accounts, your computer, logins, cards, SMS codes, passkeys")),
+        Kind(id: "done", title: tr("Done"), detail: tr("A task finished and shows its result")),
+        Kind(id: "problem", title: tr("Errors and limits"), detail: tr("A task stopped with an error or hit a usage limit")),
+        Kind(id: "reminder", title: tr("Back from Later"), detail: tr("A task you put away comes back")),
+        Kind(id: "todo", title: tr("To-do reminders"), detail: tr("A reminder you set on a to-do")),
+        Kind(id: "account", title: tr("Logins and handovers"), detail: tr("A login or connector broke, a Bot is handed over to you")),
+    ] }
     /// The kinds this iPhone does not want (server/push.ts `off`). Empty: every kind comes.
     @Published private(set) var off: Set<String> = Set(UserDefaults.standard.stringArray(forKey: Push.offKey) ?? [])
     private static let offKey = "pushOff"
@@ -154,33 +154,33 @@ final class Push: NSObject, ObservableObject {
     /// A test notification to this person's phones. Returns what to show.
     func test() async -> String {
         await send(force: true)
-        guard let pairing = Pairing.load() else { return "Not connected." }
+        guard let pairing = Pairing.load() else { return tr("Not connected.") }
         let api = API(pairing: pairing)
         try? await api.ready()
-        guard let r = api.request("/api/push/test", method: "POST", body: [:]) else { return "Not connected." }
+        guard let r = api.request("/api/push/test", method: "POST", body: [:]) else { return tr("Not connected.") }
         guard let reply = try? await URLSession.shared.data(for: r),
-              let o = try? JSONSerialization.jsonObject(with: reply.0) as? [String: Any] else { return "Taskdesk is not reachable." }
-        if o["configured"] as? Bool == false { return "Taskdesk cannot reach this phone: no Apple push key and no push relay. On the server: sudo ./scripts/push-key.sh, or leave TASKDESK_PUSH_RELAY on." }
+              let o = try? JSONSerialization.jsonObject(with: reply.0) as? [String: Any] else { return tr("Taskdesk is not reachable.") }
+        if o["configured"] as? Bool == false { return tr("Taskdesk cannot reach this phone: no Apple push key and no push relay. On the server: sudo ./scripts/push-key.sh, or leave TASKDESK_PUSH_RELAY on.") }
         let sent = o["sent"] as? Int ?? 0
-        return sent > 0 ? "Sent. It arrives in a few seconds." : "Not sent: no device registered or Apple refused it. See the Taskdesk log."
+        return sent > 0 ? tr("Sent. It arrives in a few seconds.") : tr("Not sent: no device registered or Apple refused it. See the Taskdesk log.")
     }
 
     // MARK: Buttons on a notification (long press): answer without opening the app
 
     static let answerAction = "td.answer", replyAction = "td.reply", remindAction = "td.remind", archiveAction = "td.archive"
 
-    /// The same category names as categoryOf() in server/push.ts.
-    static let categories: Set<UNNotificationCategory> = {
-        let answer = UNNotificationAction(identifier: answerAction, title: "Send the recommended answer", options: [], icon: UNNotificationActionIcon(systemImageName: "checkmark"))
-        let reply = UNTextInputNotificationAction(identifier: replyAction, title: "Reply", options: [], icon: UNNotificationActionIcon(systemImageName: "arrowshape.turn.up.left"), textInputButtonTitle: "Send", textInputPlaceholder: "Your answer")
-        let remind = UNNotificationAction(identifier: remindAction, title: "Remind in 1 hour", options: [], icon: UNNotificationActionIcon(systemImageName: "clock"))
-        let archive = UNNotificationAction(identifier: archiveAction, title: "Archive", options: [.destructive], icon: UNNotificationActionIcon(systemImageName: "archivebox"))
+    /// The same category names as categoryOf() in server/push.ts. Made at each start, in the app's language.
+    static var categories: Set<UNNotificationCategory> {
+        let answer = UNNotificationAction(identifier: answerAction, title: tr("Send the recommended answer"), options: [], icon: UNNotificationActionIcon(systemImageName: "checkmark"))
+        let reply = UNTextInputNotificationAction(identifier: replyAction, title: tr("Reply"), options: [], icon: UNNotificationActionIcon(systemImageName: "arrowshape.turn.up.left"), textInputButtonTitle: tr("Send"), textInputPlaceholder: tr("Your answer"))
+        let remind = UNNotificationAction(identifier: remindAction, title: tr("Remind in 1 hour"), options: [], icon: UNNotificationActionIcon(systemImageName: "clock"))
+        let archive = UNNotificationAction(identifier: archiveAction, title: tr("Archive##verb"), options: [.destructive], icon: UNNotificationActionIcon(systemImageName: "archivebox"))
         return [
             UNNotificationCategory(identifier: "td-ask-option", actions: [answer, reply, remind], intentIdentifiers: []),
             UNNotificationCategory(identifier: "td-done", actions: [reply, remind, archive], intentIdentifiers: []),
             UNNotificationCategory(identifier: "td-task", actions: [reply, remind], intentIdentifiers: []),
         ]
-    }()
+    }
 
     /// Runs a notification button against the paired Taskdesk (the app may only be woken in the background for it).
     nonisolated static func perform(_ action: String, info: [AnyHashable: Any], text: String?) async {
@@ -210,8 +210,8 @@ final class Push: NSObject, ObservableObject {
             await stopNetInBackground()
             // Not sent: say so, so the answer is not silently lost (a tap opens the task).
             let c = UNMutableNotificationContent()
-            c.title = "Not sent"
-            c.body = "Taskdesk was not reachable. Open the task to answer."
+            c.title = tr("Not sent")
+            c.body = tr("Taskdesk was not reachable. Open the task to answer.")
             c.userInfo = ["taskId": id]
             try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "failed-\(id)", content: c, trigger: nil))
         }

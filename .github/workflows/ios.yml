@@ -65,6 +65,11 @@ jobs:
         env:
           SHOTS_SET: ${{ github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'ios-shots') && 'checked' || 'all' }}
         run: ./scripts/ios-shots.sh
+      - name: Screenshots in German
+        # The app in German (the person's setting `language`): a few shots named de-*.
+        env:
+          SHOTS_ONLY: german
+        run: ./scripts/ios-shots.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         # The shots are for looking at; a full artifact store must not turn a green build red.

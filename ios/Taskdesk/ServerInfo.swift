@@ -65,31 +65,32 @@ enum ServerInfo {
 
     static func updateLabel(_ s: ServerUpdate?) -> Label? {
         guard let s else { return nil }
-        if !s.installed { return Label(text: "Not set up", tone: "warn") }
-        if s.pending == true { return Label(text: "Starting…", tone: "now") }
+        if !s.installed { return Label(text: tr("Not set up"), tone: "warn") }
+        if s.pending == true { return Label(text: tr("Starting…"), tone: "now") }
         switch s.state {
-        case "updating": return Label(text: "Updating…", tone: "now")
-        case "waiting": return Label(text: "New version waits", tone: "now")
-        case "failed": return Label(text: "Last update failed", tone: "warn")
-        case "off": return Label(text: "Paused", tone: "warn")
-        default: return Label(text: "Up to date", tone: "ok")
+        case "updating": return Label(text: tr("Updating…"), tone: "now")
+        case "waiting": return Label(text: tr("New version waits"), tone: "now")
+        case "failed": return Label(text: tr("Last update failed"), tone: "warn")
+        case "off": return Label(text: tr("Paused"), tone: "warn")
+        default: return Label(text: tr("Up to date"), tone: "ok")
         }
     }
 
     static func behindLabel(_ commits: Int?) -> String? {
         let n = commits ?? 0
         if n <= 0 { return nil }
-        return "\(n) \(n == 1 ? "change" : "changes") behind"
+        return n == 1 ? tr("{n} change behind", ["n": n]) : tr("{n} changes behind", ["n": n])
     }
 
     static func summary(offline: Bool, update: ServerUpdate?, behind: VersionInfo.Behind?) -> String {
-        if offline { return "Offline" }
-        if let u = updateLabel(update), !["Up to date", "Not set up", "Paused"].contains(u.text) { return u.text }
-        if behind?.stale == true { return behindLabel(behind?.commits) ?? "Connected" }
-        return "Connected"
+        if offline { return tr("Offline") }
+        // Working or failed (not up to date, not set up, not paused): by the state, since the label is translated.
+        if let s = update, let u = updateLabel(s), s.installed, s.pending == true || ["updating", "waiting", "failed"].contains(s.state ?? "") { return u.text }
+        if behind?.stale == true { return behindLabel(behind?.commits) ?? tr("Connected") }
+        return tr("Connected")
     }
 
-    static func connectionWord(mesh: Bool) -> String { mesh ? "Taskdesk network" : "Tailscale" }
+    static func connectionWord(mesh: Bool) -> String { mesh ? tr("Taskdesk network") : "Tailscale" }
 
     /// The channel's name, as the web's channelName (web/care.ts); `trunk` is edge's old name.
     static func channelName(_ c: String?) -> String {
@@ -101,9 +102,9 @@ enum ServerInfo {
     }
 
     /// The channels with their help, as the web's CHANNEL_CHOICES (web/care.ts).
-    static let channels: [(id: String, label: String, tip: String)] = [
-        ("stable", "Stable", "Releases only, the safest choice"),
-        ("beta", "Beta", "Tested builds a few days before stable"),
-        ("edge", "Edge", "Every change as it is merged, for the people who build Taskdesk"),
-    ]
+    static var channels: [(id: String, label: String, tip: String)] { [
+        ("stable", "Stable", tr("Releases only, the safest choice")), // i18n-ignore: the channel names stay English, as on the web
+        ("beta", "Beta", tr("Tested builds a few days before stable")), // i18n-ignore
+        ("edge", "Edge", tr("Every change as it is merged, for the people who build Taskdesk")), // i18n-ignore
+    ] }
 }

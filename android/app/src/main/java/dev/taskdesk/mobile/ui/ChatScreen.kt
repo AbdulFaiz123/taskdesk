@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -266,10 +267,10 @@ fun ChatScreen(
                             Text(
                                 when {
                                     // Waiting for room (server/placement.ts): the web's chip (its reason is in the chat's status row).
-                                    waiting != null -> "Waiting for room"
-                                    v == View.WORKING -> task.now?.text ?: "Working"
+                                    waiting != null -> tr("Waiting for room")
+                                    v == View.WORKING -> task.now?.text ?: tr("Working")
                                     // A teammate's task: whose it is.
-                                    else -> owner?.let { "${it.name}'s task · ${task.folderName}" } ?: task.folderName
+                                    else -> owner?.let { tr("{name}'s task · {folder}", "name" to it.name, "folder" to task.folderName) } ?: task.folderName
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (waiting != null) p.inkMuted else if (v == View.WORKING) p.live else p.inkFaint,
@@ -281,44 +282,44 @@ fun ChatScreen(
                 },
                 navigationIcon = {
                     if (wide != null) IconButton(onClick = wide.toggle) { Icon(wide.icon, wide.label) }
-                    else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                    else IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, tr("Back")) }
                 },
                 actions = {
                     if (task != null && openPreview != null) PreviewsButton(task.previews.orEmpty(), fresh != null) { pv -> fresh = null; openPreview(pv) }
-                    openBrowser?.let { IconButton(onClick = it) { Icon(Glyphs.Globe, "Server browser") } }
+                    openBrowser?.let { IconButton(onClick = it) { Icon(Glyphs.Globe, tr("Server browser")) } }
                     if (task != null) {
-                        if (task.placeWait != null && !archived) TextButton(onClick = actions.startNow, enabled = !offline) { Text("Start now") }
-                        if (archived) TextButton(onClick = actions.unarchive) { Text("Unarchive") } else IconButton(onClick = actions.archive) { Icon(Glyphs.Archive, "Archive") }
+                        if (task.placeWait != null && !archived) TextButton(onClick = actions.startNow, enabled = !offline) { Text(tr("Start now")) }
+                        if (archived) TextButton(onClick = actions.unarchive) { Text(tr("Unarchive")) } else IconButton(onClick = actions.archive) { Icon(Glyphs.Archive, tr("Archive##verb")) }
                         Box {
-                            IconButton(onClick = { menu = true; actions.loadPlaces() }) { Icon(Icons.Filled.MoreVert, "More") }
+                            IconButton(onClick = { menu = true; actions.loadPlaces() }) { Icon(Icons.Filled.MoreVert, tr("More")) }
                             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                 if (!archived) RemindTimes.presets().forEach { pr ->
-                                    DropdownMenuItem(text = { Text("Later: ${pr.label}") }, onClick = { menu = false; actions.later(pr.at) })
+                                    DropdownMenuItem(text = { Text(tr("Later: {when}", "when" to tr(pr.label))) }, onClick = { menu = false; actions.later(pr.at) })
                                 }
-                                if (!archived) DropdownMenuItem(text = { Text("Later: At…") }, onClick = { menu = false; remindAt = true })
+                                if (!archived) DropdownMenuItem(text = { Text(tr("Later: At…")) }, onClick = { menu = false; remindAt = true })
                                 if ((task.remindAt ?: 0.0) > System.currentTimeMillis()) DropdownMenuItem(
-                                    text = { Text("Unremind") },
+                                    text = { Text(tr("Unremind")) },
                                     onClick = { menu = false; actions.act("unremind", emptyMap()) {} },
                                 )
                                 // Priority: pinned at the top, its cards push as urgent (Priority.kt).
                                 if (task.isPriority()) DropdownMenuItem(
-                                    text = { Text("Priority off") },
+                                    text = { Text(tr("Priority off")) },
                                     leadingIcon = { Icon(Glyphs.Bolt, null, tint = p.amber) },
                                     onClick = { menu = false; actions.priority(false, null) },
                                 ) else if (!archived) Priority.CHOICES.forEach { c ->
                                     DropdownMenuItem(
-                                        text = { Text("Make priority: ${c.label.replaceFirstChar { it.lowercase() }}") },
+                                        text = { Text(tr("Make priority: {how}", "how" to tr(c.label).replaceFirstChar { it.lowercase() })) },
                                         leadingIcon = { Icon(Glyphs.Bolt, null, tint = p.amber) },
                                         onClick = { menu = false; actions.priority(true, c.minutes.takeIf { it > 0 }) },
                                     )
                                 }
-                                if (task.busy) DropdownMenuItem(text = { Text("Stop") }, onClick = { menu = false; actions.stop() })
-                                else if (task.pending in setOf("stopped", "error", "limit")) DropdownMenuItem(text = { Text("Resume") }, onClick = { menu = false; actions.resume() })
-                                if (task.isBot && botSheet != null) DropdownMenuItem(text = { Text("Bot") }, onClick = { menu = false; working = true })
-                                DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; renaming = true })
+                                if (task.busy) DropdownMenuItem(text = { Text(tr("Stop")) }, onClick = { menu = false; actions.stop() })
+                                else if (task.pending in setOf("stopped", "error", "limit")) DropdownMenuItem(text = { Text(tr("Resume")) }, onClick = { menu = false; actions.resume() })
+                                if (task.isBot && botSheet != null) DropdownMenuItem(text = { Text(tr("Bot")) }, onClick = { menu = false; working = true })
+                                DropdownMenuItem(text = { Text(tr("Rename")) }, onClick = { menu = false; renaming = true })
                                 // Compact the session now (Claude Code's /compact), only while the agent is idle.
                                 if (ChatMenu.compacts(task)) DropdownMenuItem(
-                                    text = { Text("Compact session") },
+                                    text = { Text(tr("Compact session")) },
                                     enabled = !offline,
                                     onClick = { menu = false; actions.act("compact", emptyMap()) {} },
                                 )
@@ -326,20 +327,20 @@ fun ChatScreen(
                                 val runsOn = ChatMenu.placesFor(task, places)
                                 if (runsOn.isNotEmpty()) {
                                     HorizontalDivider()
-                                    Text("Runs on", style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                                    Text(tr("Runs on"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
                                     runsOn.forEach { pl ->
                                         val here = pl.id == ChatMenu.current(task)
                                         DropdownMenuItem(
                                             text = { Text(pl.name) },
-                                            leadingIcon = { if (here) Icon(Icons.Filled.Check, "Current") else Spacer(Modifier.size(24.dp)) },
+                                            leadingIcon = { if (here) Icon(Icons.Filled.Check, tr("Current")) else Spacer(Modifier.size(24.dp)) },
                                             enabled = !offline,
                                             onClick = { menu = false; if (!here) actions.act("place", mapOf("place" to pl.id)) {} },
                                         )
                                     }
                                     HorizontalDivider()
                                 }
-                                if (!archived && task.incognito != true) DropdownMenuItem(text = { Text("Model…") }, onClick = { menu = false; actions.loadModels(); picking = true })
-                                DropdownMenuItem(text = { Text("Report a bug") }, onClick = { menu = false; actions.reportBug() })
+                                if (!archived && task.incognito != true) DropdownMenuItem(text = { Text(tr("Model…")) }, onClick = { menu = false; actions.loadModels(); picking = true })
+                                DropdownMenuItem(text = { Text(tr("Report a bug")) }, onClick = { menu = false; actions.reportBug() })
                             }
                         }
                     }
@@ -350,7 +351,7 @@ fun ChatScreen(
         bottomBar = {
             Column(Modifier.background(p.bg).navigationBarsPadding().imePadding().fillMaxWidth().wrapContentWidth().widthIn(max = dev.taskdesk.mobile.Wide.READABLE.dp).fillMaxWidth()) {
                 if (error != null) Text(error, color = p.danger, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
-                if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+                if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                 // The agent's steps (Claude Code's own list, PlanRules.kt), from two on, while one is open.
                 // Only while the agent works, like the web (web/Chat.tsx): an idle task has no step in progress to show.
                 if (task != null && (task.busy || task.status == "working") && PlanRules.shows(steps)) StepStrip(steps!!, Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
@@ -358,7 +359,7 @@ fun ChatScreen(
                     QuoteBlock(q, onClick = { showQuoted(q, quoteId) }, onRemove = { setQuote(null) }, modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp))
                 }
                 ReplyBox(
-                    placeholder = dock.ask?.let { a -> a.input?.placeholder ?: "Answer" } ?: "Reply",
+                    placeholder = dock.ask?.let { a -> a.input?.placeholder ?: tr("Answer") } ?: tr("Reply"),
                     text = draft,
                     onText = { draft = it },
                     files = files,
@@ -427,7 +428,7 @@ fun ChatScreen(
                         },
                     )
                 }
-                if (e.id == archiveUnder) TextButton(onClick = actions.archive) { Text("Archive") }
+                if (e.id == archiveUnder) TextButton(onClick = actions.archive) { Text(tr("Archive##verb")) }
             }
             // The agent stopped (the person's Stop, or an error it could not get past after its own tries): the web's
             // "The agent stopped · Resume" line; Resume lets it go on where it was (POST /api/tasks/:id/resume).
@@ -435,10 +436,10 @@ fun ChatScreen(
                 item(key = "resume") {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (task.pending == "error") "The agent stopped after an error" else "The agent stopped",
+                            if (task.pending == "error") tr("The agent stopped after an error") else tr("The agent stopped"),
                             style = MaterialTheme.typography.bodySmall, color = p.inkMuted, modifier = Modifier.weight(1f),
                         )
-                        OutlinedButton(onClick = actions.resume, enabled = !offline) { Text("Resume") }
+                        OutlinedButton(onClick = actions.resume, enabled = !offline) { Text(tr("Resume")) }
                     }
                 }
             }
@@ -451,8 +452,8 @@ fun ChatScreen(
                         Modifier.fillMaxWidth().background(p.danger.copy(alpha = 0.08f), RoundedCornerShape(12.dp)).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(text, style = MaterialTheme.typography.bodySmall, color = p.ink)
-                        androidx.compose.material3.Button(onClick = { onAccounts(login) }, enabled = !offline) { Text(button) }
+                        Text(tr(text), style = MaterialTheme.typography.bodySmall, color = p.ink)
+                        androidx.compose.material3.Button(onClick = { onAccounts(login) }, enabled = !offline) { Text(tr(button)) }
                     }
                 }
             }
@@ -482,10 +483,10 @@ fun ChatScreen(
         var title by rememberSaveable(task.id) { mutableStateOf(task.title) }
         AlertDialog(
             onDismissRequest = { renaming = false },
-            title = { Text("Rename") },
+            title = { Text(tr("Rename")) },
             text = { OutlinedTextField(value = title, onValueChange = { title = it }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { renaming = false; actions.rename(title) }) { Text("Rename") } },
-            dismissButton = { TextButton(onClick = { renaming = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = { renaming = false; actions.rename(title) }) { Text(tr("Rename")) } },
+            dismissButton = { TextButton(onClick = { renaming = false }) { Text(tr("Cancel")) } },
         )
     }
 }
@@ -499,15 +500,15 @@ fun QuoteBlock(quote: Quote, onClick: (() -> Unit)?, onRemove: (() -> Unit)? = n
         modifier
             .height(IntrinsicSize.Min)
             .background(p.surfaceStrong.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
-            .then(if (onClick != null) Modifier.clickable(onClickLabel = "Show this message", onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.clickable(onClickLabel = tr("Show this message"), onClick = onClick) else Modifier),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.width(3.dp).fillMaxHeight().background(p.inkFaint, RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)))
         Column(Modifier.weight(1f, fill = onRemove != null).padding(horizontal = 8.dp, vertical = 5.dp)) {
-            Text(quote.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.inkMuted, maxLines = 1)
+            Text(quoteLabel(quote), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = p.inkMuted, maxLines = 1)
             Text(quote.excerpt, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
-        if (onRemove != null) IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) { Icon(Icons.Filled.Close, "Remove the quote", Modifier.size(16.dp)) }
+        if (onRemove != null) IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) { Icon(Icons.Filled.Close, tr("Remove the quote"), Modifier.size(16.dp)) }
     }
 }
 
@@ -521,8 +522,8 @@ private fun ReplyMenu(text: String, onReply: (() -> Unit)?, content: @Composable
     Box(Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { haptic.performHapticFeedback(HapticFeedbackType.LongPress); open = true }) }) {
         content()
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text("Reply") }, leadingIcon = { Icon(Glyphs.Reply, null) }, onClick = { open = false; onReply() })
-            DropdownMenuItem(text = { Text("Copy") }, onClick = { open = false; clipboard.setText(AnnotatedString(text)) })
+            DropdownMenuItem(text = { Text(tr("Reply")) }, leadingIcon = { Icon(Glyphs.Reply, null) }, onClick = { open = false; onReply() })
+            DropdownMenuItem(text = { Text(tr("Copy")) }, onClick = { open = false; clipboard.setText(AnnotatedString(text)) })
         }
     }
 }
@@ -546,9 +547,9 @@ private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> U
                     quote?.let { q -> QuoteBlock(q, onClick = { onQuote(q) }) }
                     e.voice?.let { v ->
                         if (v.id != null) VoicePlay(v.id, v.seconds)
-                        if (v.state == "pending") Text("Transcribing…", style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+                        if (v.state == "pending") Text(tr("Transcribing…"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
                     }
-                    if (v0(e) == "failed") Text("Could not transcribe", style = MaterialTheme.typography.labelSmall, color = p.danger)
+                    if (v0(e) == "failed") Text(tr("Could not transcribe"), style = MaterialTheme.typography.labelSmall, color = p.danger)
                     if (body.isNotBlank()) {
                         if (refs.isEmpty()) Text(body, color = p.ink) else RefText(body, refs, attached.filter(Media::isMedia), p.ink)
                     }
@@ -571,7 +572,7 @@ private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> U
             overflow = TextOverflow.Ellipsis,
         )
         "error" -> Text(e.text.orEmpty(), color = p.danger, style = MaterialTheme.typography.bodyMedium)
-        "command" -> Text("$ ${e.label ?: e.command.orEmpty()}${e.exitCode?.let { " · exit $it" } ?: ""}", style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
+        "command" -> Text("$ " + (e.label ?: e.command.orEmpty()) + (e.exitCode?.let { " · " + tr("exit {code}", "code" to it) } ?: ""), style = MaterialTheme.typography.labelMedium, color = p.inkFaint)
         else -> {
             val text = e.text ?: e.summary ?: return
             Text(text, style = MaterialTheme.typography.labelMedium, color = p.inkFaint, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -586,20 +587,20 @@ fun ModelDialog(task: TaskItem, models: List<Model>, names: Map<String, String>,
     val auto = task.route != null
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Model") },
+        title = { Text(tr("Model")) },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                item { ModelRow("Automatic", "Taskdesk picks per turn", auto) { onPick("auto", null) } }
+                item { ModelRow(tr("Automatic"), tr("Taskdesk picks per turn"), auto) { onPick("auto", null) } }
                 models.groupBy { it.provider }.forEach { (prov, list) ->
                     item { Text(names[prov] ?: prov, style = MaterialTheme.typography.labelSmall, color = p.inkFaint, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)) }
                     items(list, key = { prov + "/" + it.id }) { m ->
                         ModelRow(m.label.ifBlank { m.id }, null, !auto && (task.provider ?: "claude") == prov && task.model == m.id) { onPick(prov, m.id) }
                     }
                 }
-                if (models.isEmpty()) item { Text("Loading…", color = p.inkFaint, modifier = Modifier.padding(top = 12.dp)) }
+                if (models.isEmpty()) item { Text(tr("Loading…"), color = p.inkFaint, modifier = Modifier.padding(top = 12.dp)) }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(tr("Close")) } },
     )
 }
 
@@ -617,6 +618,13 @@ private fun ModelRow(label: String, sub: String?, selected: Boolean, onClick: ()
 
 private fun v0(e: ChatEvent) = e.voice?.state
 
+/** The name above a quote block in the app's language: "Agent" and "You" translated, a person's name as it is. */
+private fun quoteLabel(q: Quote): String = when (q.who) {
+    "the agent's message" -> tr("Agent") // i18n-ignore
+    "my message" -> tr("You") // i18n-ignore
+    else -> q.label
+}
+
 /** The elements a message picked in the desktop app's preview (web/Chat.tsx `PickedList`): one row each. */
 @Composable
 private fun PickedList(picks: List<Picks.Shown>) {
@@ -624,10 +632,10 @@ private fun PickedList(picks: List<Picks.Shown>) {
     Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         picks.forEach { pk ->
             Row(Modifier.background(p.surface, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 5.dp), verticalAlignment = Alignment.Top) {
-                androidx.compose.material3.Icon(Glyphs.Picked, "Picked element", tint = p.inkMuted, modifier = Modifier.padding(end = 6.dp).size(16.dp))
+                androidx.compose.material3.Icon(Glyphs.Picked, tr("Picked element"), tint = p.inkMuted, modifier = Modifier.padding(end = 6.dp).size(16.dp))
                 Column {
                     Text(
-                        (if (pk.n > 0) "image #${pk.n} · " else "") + pk.what,
+                        (if (pk.n > 0) tr("image #{n}", "n" to pk.n) + " · " else "") + pk.what,
                         style = MaterialTheme.typography.labelMedium, color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     if (pk.source.isNotBlank()) Text(

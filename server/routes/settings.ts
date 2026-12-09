@@ -28,6 +28,12 @@ export function register(router: Router) {
       if (typeof body.on !== 'boolean') return json(res, 400, { error: 'on must be true or false' });
       return json(res, 200, { on: saveSettings({ voice: body.on }).voice });
     }
+    // The UI language from the phone apps (mobile.ts allows it): each person's own, the same one the web uses.
+    if (parts[1] === 'settings' && parts[2] === 'language' && parts.length === 3 && method === 'POST') {
+      const body = await readBody(req);
+      if (body.language !== 'en' && body.language !== 'de') return json(res, 400, { error: 'language must be en or de' });
+      return json(res, 200, { language: saveSettings({ language: languageOf(body.language) }).language });
+    }
     // The GitHub star prompt (web/StarPrompt.tsx). Only the person's own click: an agent never stars or dismisses.
     if (parts[1] === 'github-star' && parts.length === 2) {
       if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person can do this.' });

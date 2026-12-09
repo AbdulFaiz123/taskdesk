@@ -75,7 +75,7 @@ object MeshNode {
         val r = json.decodeFromString(Running.serializer(), text)
         val port = r.listen.removePrefix("127.0.0.1:").toIntOrNull()
         if (!r.listen.startsWith("127.0.0.1:") || port == null || port !in 1..65535 || r.secret.length < 16) {
-            throw IOException("The Taskdesk network answered an address that is not this phone's own")
+            throw IOException(tr("The Taskdesk network answered an address that is not this phone's own"))
         }
         return r
     }
@@ -108,17 +108,17 @@ object MeshNode {
      */
     suspend fun ensure(link: MeshLink, key: String?): Running = lock.withLock {
         val r = running?.takeIf { runningFor == link } ?: withContext(Dispatchers.IO) {
-            val home = root ?: throw IOException("The app has not started yet")
+            val home = root ?: throw IOException(tr("The app has not started yet"))
             if (running != null) stopLocked()
             val dir = stateDir(home, link)
             // Without a key the node can only come back with its saved keys; never wait for a login that cannot come.
-            if (key.isNullOrEmpty() && dir.list().isNullOrEmpty()) throw IOException("This phone has left the Taskdesk network. Connect it again.")
+            if (key.isNullOrEmpty() && dir.list().isNullOrEmpty()) throw IOException(tr("This phone has left the Taskdesk network. Connect it again."))
             dir.mkdirs()
             val text = try {
                 engine.start(link.control, key.orEmpty(), dir.path, hostname(), link.target)
             } catch (e: Exception) {
                 // gomobile turns a Go error into an Exception; its text names no secret.
-                throw IOException("Cannot join the Taskdesk network: ${e.message}")
+                throw IOException(tr("Cannot join the Taskdesk network: {error}", "error" to e.message))
             }
             parseAnswer(text).also { running = it; runningFor = link }
         }

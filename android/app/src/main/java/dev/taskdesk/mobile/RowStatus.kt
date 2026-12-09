@@ -76,22 +76,22 @@ object RowStatus {
     )
 
     /** A Bot's row always carries the Bot's name. */
-    fun title(t: TaskItem): String = t.bot?.name?.trim()?.takeIf { it.isNotEmpty() } ?: t.title.ifBlank { "New task" }
+    fun title(t: TaskItem): String = t.bot?.name?.trim()?.takeIf { it.isNotEmpty() } ?: t.title.ifBlank { tr("New task") }
 
-    /** The status line's text. */
+    /** The status line's text, in the app's language (the agent's own Now line stays as it wrote it). */
     fun text(t: TaskItem, v: View): String = when (word(input(t, v))) {
-        Word.ROOM -> "Waiting for room"
-        Word.NOW -> t.now?.text?.takeIf { it.isNotBlank() } ?: "Working"
+        Word.ROOM -> tr("Waiting for room")
+        Word.NOW -> t.now?.text?.takeIf { it.isNotBlank() } ?: tr("Working")
         Word.PASSKEY -> "Passkey"
-        Word.BACK -> t.remindAt?.let { "Back " + RemindTimes.text(it.toLong()) } ?: "Later"
-        Word.LATER -> "Later"
-        Word.NEXT_RUN -> nextRun(t)?.let { "Next run " + RemindTimes.text(it.toLong()) } ?: "Workflow"
+        Word.BACK -> t.remindAt?.let { tr("Back {when}", "when" to RemindTimes.text(it.toLong())) } ?: tr("Later")
+        Word.LATER -> tr("Later")
+        Word.NEXT_RUN -> nextRun(t)?.let { tr("Next run {when}", "when" to RemindTimes.text(it.toLong())) } ?: "Workflow"
         Word.WORKFLOW -> "Workflow"
-        Word.LOGIN_EXPIRED -> "Login expired"
+        Word.LOGIN_EXPIRED -> tr("Login expired")
         Word.LIMIT -> "Limit"
-        Word.ERROR -> "Error"
-        Word.DONE -> "Done"
-        Word.YOUR_TURN -> "Your turn"
+        Word.ERROR -> tr("Error")
+        Word.DONE -> tr("Done")
+        Word.YOUR_TURN -> tr("Your turn")
         Word.NONE -> ""
     }
 }

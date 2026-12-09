@@ -371,7 +371,7 @@ struct TaskDetailView: View {
                             cardFold = nil; cardOpened = id; cardOpenedAt = sentAfterCard
                             cardJump += 1
                         }
-                        .accessibilityHint("Shows the whole card")
+                        .accessibilityHint(tr("Shows the whole card"))
                         .id("card")
                         .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { dockHeight = $0 }
                         .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .scrollView).minY }) { cardTop = $0 }
@@ -509,7 +509,7 @@ struct TaskDetailView: View {
         // The visible chat: this height less the reply box (the keyboard makes it smaller).
         .onChange(of: geo.size.height, initial: true) { _, h in viewHeight = h }
         }
-        .navigationTitle(task?.title ?? "Task")
+        .navigationTitle(task?.title ?? tr("Task"))
         .navigationBarTitleDisplayMode(.inline)
         // The topic bar's background covers the bar's area; no second material of the bar's own on top.
         .toolbarBackground(.hidden, for: .navigationBar)
@@ -528,10 +528,10 @@ struct TaskDetailView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     // ⌃⌘A on a keyboard, as Archive in Mail.
                     if t.status == "archived" {
-                        Button { Task { await store.run(taskId, "unarchive") } } label: { Label("Unarchive", systemImage: "tray.and.arrow.up") }
+                        Button { Task { await store.run(taskId, "unarchive") } } label: { Label(tr("Unarchive"), systemImage: "tray.and.arrow.up") }
                             .keyboardShortcut("a", modifiers: [.control, .command])
                     } else {
-                        Button { archive() } label: { Label(t.archiveLabel, systemImage: "archivebox") }
+                        Button { archive() } label: { Label(ArchiveWord.shown(t.archiveLabel), systemImage: "archivebox") }
                             .keyboardShortcut("a", modifiers: [.control, .command])
                     }
                 }
@@ -539,7 +539,7 @@ struct TaskDetailView: View {
             // The pages the agent opened in the preview (on the web: the pane next to the chat).
             if let p = task?.previews, !p.isEmpty {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { openPreview(nil) } label: { Label(p.count == 1 ? "Preview" : "Previews (\(p.count))", systemImage: "macwindow") }
+                    Button { openPreview(nil) } label: { Label(p.count == 1 ? tr("Preview") : tr("Previews ({n})", ["n": p.count]), systemImage: "macwindow") }
                         .keyboardShortcut("v", modifiers: [.command, .shift])
                         // Lit while a page the agent just opened waits for a look.
                         .tint(freshPreview == nil ? nil : Palette.info)
@@ -547,7 +547,7 @@ struct TaskDetailView: View {
             }
             if store.hasBrowser {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { if let browserBeside { browserBeside(nil) } else { showBrowser = true } } label: { Label("Server browser", systemImage: "globe") }
+                    Button { if let browserBeside { browserBeside(nil) } else { showBrowser = true } } label: { Label(tr("Server browser"), systemImage: "globe") }
                 }
             }
             // The ⋯ menu is the system's own overflow (secondaryAction), not a Menu of ours: where the bar has no room
@@ -570,10 +570,10 @@ struct TaskDetailView: View {
                 }
             }
         }
-        .alert("Rename", isPresented: $renaming) {
-            TextField("Title", text: $newTitle)
-            Button("Cancel", role: .cancel) {}
-            Button("Rename") { rename(newTitle) }
+        .alert(tr("Rename"), isPresented: $renaming) {
+            TextField(tr("Title"), text: $newTitle)
+            Button(tr("Cancel"), role: .cancel) {}
+            Button(tr("Rename")) { rename(newTitle) }
         }
         // "Remind at…": any day and time.
         .sheet(isPresented: $showRemindPicker) {
@@ -714,32 +714,32 @@ struct TaskDetailView: View {
             let busy = task?.busy == true || outbox.contains { $0.accepted }
             if let wait = task?.placeWait, task?.busy != true {
                 // Waiting for room (server/placement.ts): the web's chip and its Start now.
-                Text(wait.reason.isEmpty ? "Waiting for room" : "Waiting for room: \(wait.reason)").font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(2)
+                Text(wait.reason.isEmpty ? tr("Waiting for room") : tr("Waiting for room: {reason}", ["reason": wait.reason])).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(2)
             } else if busy, let now = task?.now {
                 Text(now.text).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)
                 if let step = now.stepText { Text("· \(step)").font(.caption).foregroundStyle(Palette.inkFaint).fixedSize() }
             } else {
-                Text(busy ? "Working…" : "Waiting for the orchestrator…").font(.footnote).foregroundStyle(Palette.inkMuted)
+                Text(busy ? tr("Working…") : tr("Waiting for the orchestrator…")).font(.footnote).foregroundStyle(Palette.inkMuted)
             }
             Spacer(minLength: 6)
             if task?.placeWait != nil, task?.busy != true {
                 Button { Task { await store.run(taskId, "start-now") } } label: {
-                    Label("Start now", systemImage: "play.fill").font(.caption.weight(.semibold))
+                    Label(tr("Start now"), systemImage: "play.fill").font(.caption.weight(.semibold))
                         .padding(.horizontal, 10).frame(height: 26)
                         .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
                         .foregroundStyle(Palette.ink)
                 }
                 .buttonStyle(PressStyle())
-                .accessibilityHint("Starts the task on the server now")
+                .accessibilityHint(tr("Starts the task on the server now"))
             } else if task?.busy == true {
                 Button { Task { await store.run(taskId, "stop") } } label: {
-                    Label("Stop", systemImage: "stop.fill").font(.caption.weight(.semibold))
+                    Label(tr("Stop"), systemImage: "stop.fill").font(.caption.weight(.semibold))
                         .padding(.horizontal, 10).frame(height: 26)
                         .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
                         .foregroundStyle(Palette.ink)
                 }
                 .buttonStyle(PressStyle())
-                .accessibilityHint("Stops the agent")
+                .accessibilityHint(tr("Stops the agent"))
             }
         }
     }
@@ -748,28 +748,28 @@ struct TaskDetailView: View {
     /// on where it was (POST /api/tasks/:id/resume), the web's "The agent stopped · Resume X" line.
     private func resumeLine(error: Bool) -> some View {
         HStack(spacing: 8) {
-            Text(error ? "The agent stopped after an error" : "The agent stopped").font(.footnote).foregroundStyle(Palette.inkMuted)
+            Text(error ? tr("The agent stopped after an error") : tr("The agent stopped")).font(.footnote).foregroundStyle(Palette.inkMuted)
             Spacer(minLength: 6)
             Button { Task { await store.run(taskId, "resume") } } label: {
-                Label("Resume", systemImage: "play.fill").font(.caption.weight(.semibold))
+                Label(tr("Resume"), systemImage: "play.fill").font(.caption.weight(.semibold))
                     .padding(.horizontal, 10).frame(height: 26)
                     .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
                     .foregroundStyle(Palette.ink)
             }
             .buttonStyle(PressStyle())
-            .accessibilityHint("Lets the agent go on where it stopped")
+            .accessibilityHint(tr("Lets the agent go on where it stopped"))
         }
     }
 
     /// The task waits for a usage limit or an expired Claude login: the same row as the web's, with the account switch.
     private func limitRow(login: Bool) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(login ? "The Claude login expired. Sign in again (or switch the account), then reply to go on."
-                        : "The Claude account hit its usage limit. Switch the account and the task goes on.",
+            Label(login ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
+                        : tr("The Claude account hit its usage limit. Switch the account and the task goes on."),
                   systemImage: login ? "person.crop.circle.badge.exclamationmark" : "gauge.with.dots.needle.100percent")
                 .font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
             Button { showAccounts = true } label: {
-                Text(login ? "Sign in again" : "Switch account").font(.subheadline.weight(.semibold))
+                Text(login ? tr("Sign in again") : tr("Switch account")).font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 14).frame(height: 34)
                     .background(Palette.ink, in: Capsule())
                     .foregroundStyle(Palette.onInk)
@@ -784,7 +784,7 @@ struct TaskDetailView: View {
     /// The small Archive under a plain reply: quiet, not a card.
     private var replyArchiveRow: some View {
         Button { archive() } label: {
-            Label(task?.archiveLabel ?? "Archive", systemImage: "archivebox").font(.footnote.weight(.medium))
+            Label(ArchiveWord.shown(task?.archiveLabel ?? "Archive"), systemImage: "archivebox").font(.footnote.weight(.medium))
                 .padding(.horizontal, 12).frame(height: 30)
                 .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
                 .foregroundStyle(Palette.inkMuted)
@@ -835,10 +835,10 @@ struct TaskDetailView: View {
 
     /// What the line back to the card says.
     private var dockLineText: String {
-        if let a = focusedAsk { return a.question ?? "Needs you" }
-        if let p = dockProposal { return "Taskdesk suggests · " + (p.question ?? "") }
-        if let d = dockDone { return "Done · " + (d.summary ?? "").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "") }
-        return "Needs you"
+        if let a = focusedAsk { return a.question ?? tr("Needs you") }
+        if let p = dockProposal { return tr("Taskdesk suggests") + " · " + (p.question ?? "") }
+        if let d = dockDone { return tr("Done") + " · " + (d.summary ?? "").replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "") }
+        return tr("Needs you")
     }
 
     @ViewBuilder private var dockContent: some View {
@@ -869,13 +869,13 @@ struct TaskDetailView: View {
         guard let next else { return }
         guard store.autoNext else {
             let n = store.nextNeedsYou(after: taskId)
-            store.show(n != nil ? text : text + " · nothing else needs you", undo: undo, reopen: nil, next: n?.id, icon: "checkmark")
+            store.show(n != nil ? text : tr("{what} · Nothing else needs you", ["what": text]), undo: undo, reopen: nil, next: n?.id, icon: "checkmark")
             return
         }
         focused = false
         moved = true
         let more = store.nextNeedsYou(after: taskId) != nil
-        store.show(more ? text : text + " · nothing else needs you", undo: undo, reopen: undo == nil ? nil : taskId, icon: "checkmark")
+        store.show(more ? text : tr("{what} · Nothing else needs you", ["what": text]), undo: undo, reopen: undo == nil ? nil : taskId, icon: "checkmark")
         next()
     }
 
@@ -886,7 +886,7 @@ struct TaskDetailView: View {
     private func pickOption(_ a: ChatEvent, _ i: Int) {
         guard let o = a.options?[safe: i] else { return }
         let note = noteText
-        if send(o.reply ?? o.label, askId: a.id, note: note) { decided("Sent") }
+        if send(o.reply ?? o.label, askId: a.id, note: note) { decided(tr("Sent")) }
     }
 
     /// Several options of a `multi` card, as one answer.
@@ -895,7 +895,7 @@ struct TaskDetailView: View {
         let replies = idx.filter { $0 < opts.count && !opts[$0].isRemind }.map { opts[$0].reply ?? opts[$0].label }
         guard !replies.isEmpty else { return }
         let note = noteText
-        if send(Picks.combine(replies), askId: a.id, note: note) { decided("Sent") }
+        if send(Picks.combine(replies), askId: a.id, note: note) { decided(tr("Sent")) }
     }
 
     /// A button of a "Taskdesk suggests" bar: only its buttons answer it.
@@ -987,7 +987,7 @@ struct TaskDetailView: View {
         let data = try await api.send("/api/tasks/\(taskId)/card-command", method: "POST", body: ["askId": a.id, "index": i])
         let body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         Task { try? await Task.sleep(for: .seconds(2)); await load() }
-        return body["mac"] != nil ? "Approved · runs on your computer" : "Running \(Host.on)"
+        return body["mac"] != nil ? tr("Approved · runs on your computer") : tr("Running {where}", ["where": Host.on])
     }
 
     /// The task's topic below the top bar: one line with "…", a tap shows all of it.
@@ -1015,7 +1015,7 @@ struct TaskDetailView: View {
             Palette.bg.ignoresSafeArea(edges: .top)
                 .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 0.5) }
         }
-        .accessibilityLabel(task?.title ?? "Task")
+        .accessibilityLabel(task?.title ?? tr("Task"))
         .accessibilityAddTraits(.isHeader)
     }
 
@@ -1048,7 +1048,7 @@ struct TaskDetailView: View {
                     .padding(.horizontal, 14).padding(.vertical, 8)
                     .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line, lineWidth: 1))
-                    .accessibilityLabel("Typed text, sent with the voice reply")
+                    .accessibilityLabel(tr("Typed text, sent with the voice reply"))
                     .transition(.opacity)
             }
             HStack(alignment: .bottom, spacing: 8) {
@@ -1100,7 +1100,7 @@ struct TaskDetailView: View {
                     // ⌘↵ on a keyboard (↵ alone adds a line).
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(sending || dictation.busy || files.uploading)
-                    .accessibilityLabel("Send")
+                    .accessibilityLabel(tr("Send"))
                 }
             }
             .animation(.easeOut(duration: 0.18), value: voice.phase)
@@ -1110,11 +1110,11 @@ struct TaskDetailView: View {
 
     private var placeholder: String {
         if let a = focusedAsk {
-            if answerMode { return a.input?.placeholder?.isEmpty == false ? a.input!.placeholder! : "Your answer…" }
-            return "Note or own answer…"
+            if answerMode { return a.input?.placeholder?.isEmpty == false ? a.input!.placeholder! : tr("Your answer…") }
+            return tr("Note or own answer…")
         }
-        if dockDone != nil { return "Reply to keep going…" }
-        return "Reply…"
+        if dockDone != nil { return tr("Reply to keep going…") }
+        return tr("Reply…")
     }
 
     /// The overflow menu's items. Labels with text everywhere in the bar: a button that moves into the overflow shows
@@ -1123,24 +1123,24 @@ struct TaskDetailView: View {
         if let t = task {
             Section {
                 if t.busy || t.status == "working" {
-                    Button("Stop", systemImage: "stop.circle") { Task { await store.run(taskId, "stop") } }
+                    Button(tr("Stop"), systemImage: "stop.circle") { Task { await store.run(taskId, "stop") } }
                 } else {
-                    Button("Resume", systemImage: "play.circle") { Task { await store.run(taskId, "resume") } }
+                    Button(tr("Resume"), systemImage: "play.circle") { Task { await store.run(taskId, "resume") } }
                 }
                 // A Claude session that got long: summarize it now and go on from the summary (/compact in Claude Code).
                 if (t.provider ?? "claude") == "claude", t.incognito != true, !t.busy, t.status != "working" {
-                    Button("Compact session", systemImage: "arrow.down.right.and.arrow.up.left") { Task { await store.run(taskId, "compact") } }
+                    Button(tr("Compact session"), systemImage: "arrow.down.right.and.arrow.up.left") { Task { await store.run(taskId, "compact") } }
                 }
                 if store.me?.caps?.bots == true, own, let b = store.bot(taskId), !b.isAssistant {
-                    Button("Bot settings and routines", systemImage: "person.crop.circle.badge.clock") { showBot = true }
+                    Button(tr("Bot settings and routines"), systemImage: "person.crop.circle.badge.clock") { showBot = true }
                 }
             }
             if own { ownerActions(t) }
             Section {
-                Button("Report a bug", systemImage: "ladybug") { openReport() }
+                Button(tr("Report a bug"), systemImage: "ladybug") { openReport() }
             }
             Section {
-                if let who = teammate { Text("\(who.name)'s task") }
+                if let who = teammate { Text(tr("{name}'s task", ["name": who.name])) }
                 Text(t.cwd)
             }
         }
@@ -1149,15 +1149,15 @@ struct TaskDetailView: View {
     /// The clock in the top bar: Later (remind) with its times, or Unremind.
     @ViewBuilder private func laterButton(_ t: TaskItem) -> some View {
         if t.isReminded {
-            Button { Task { await store.run(taskId, "unremind") } } label: { Label("Unremind", systemImage: "bell.slash") }
+            Button { Task { await store.run(taskId, "unremind") } } label: { Label(tr("Unremind"), systemImage: "bell.slash") }
         } else {
             Menu {
-                Button("In 1 hour", systemImage: "clock") { setReminder(remindIn(hours: 1)) }
-                Button("In 3 hours", systemImage: "clock") { setReminder(remindIn(hours: 3)) }
-                Button("Tomorrow 9:00", systemImage: "sunrise") { setReminder(tomorrowMorning()) }
-                Button("Monday 9:00", systemImage: "calendar") { setReminder(RemindTime.nextMonday()) }
-                Button("At…", systemImage: "calendar.badge.clock") { showRemindPicker = true }
-            } label: { Label("Later", systemImage: "clock") }
+                Button(tr("In 1 hour"), systemImage: "clock") { setReminder(remindIn(hours: 1)) }
+                Button(tr("In 3 hours"), systemImage: "clock") { setReminder(remindIn(hours: 3)) }
+                Button(tr("Tomorrow 9:00"), systemImage: "sunrise") { setReminder(tomorrowMorning()) }
+                Button(tr("Monday 9:00"), systemImage: "calendar") { setReminder(RemindTime.nextMonday()) }
+                Button(tr("At…"), systemImage: "calendar.badge.clock") { showRemindPicker = true }
+            } label: { Label(tr("Later"), systemImage: "clock") }
         }
     }
 
@@ -1166,23 +1166,23 @@ struct TaskDetailView: View {
     @ViewBuilder private func ownerActions(_ t: TaskItem) -> some View {
         // Rename and the model: the task action `rename` / `model` (server routes/tasks.ts), as Android's chat menu.
         Section {
-            Button("Rename", systemImage: "pencil") { newTitle = t.title; renaming = true }
+            Button(tr("Rename"), systemImage: "pencil") { newTitle = t.title; renaming = true }
             if t.status != "archived", t.incognito != true {
-                Button("Model…", systemImage: "cpu") { showModels = true }
+                Button(tr("Model…"), systemImage: "cpu") { showModels = true }
             }
         }
         // Priority: pinned on top of its list with an amber ⚡, its cards push as time-sensitive (server routes/tasks.ts).
         // The same choices as the web (web/priority.ts PRIORITY_CHOICES).
         Section {
             if t.isPriority {
-                Button("Priority off", systemImage: "bolt.slash") { setPriority(nil) }
+                Button(tr("Priority off"), systemImage: "bolt.slash") { setPriority(nil) }
             } else {
                 Menu {
-                    Button("Until I turn it off", systemImage: "bolt.fill") { setPriority(0) }
-                    Button("For 1 hour", systemImage: "clock") { setPriority(60) }
-                    Button("For 2 hours", systemImage: "clock") { setPriority(120) }
-                    Button("For 4 hours", systemImage: "clock") { setPriority(240) }
-                } label: { Label("Make priority", systemImage: "bolt.fill") }
+                    Button(tr("Until I turn it off"), systemImage: "bolt.fill") { setPriority(0) }
+                    Button(tr("For 1 hour"), systemImage: "clock") { setPriority(60) }
+                    Button(tr("For 2 hours"), systemImage: "clock") { setPriority(120) }
+                    Button(tr("For 4 hours"), systemImage: "clock") { setPriority(240) }
+                } label: { Label(tr("Make priority"), systemImage: "bolt.fill") }
             }
         }
         let places = store.places.filter { !$0.isAuto }
@@ -1196,7 +1196,7 @@ struct TaskDetailView: View {
                         if p.id == (t.place ?? "mac") { Label(p.name, systemImage: "checkmark") } else { Text(p.name) }
                     }
                 }
-            } header: { Text("Runs on") }
+            } header: { Text(tr("Runs on")) }
         }
     }
 
@@ -1207,7 +1207,7 @@ struct TaskDetailView: View {
         let body: [String: Any] = provider == "auto" ? ["provider": "auto"] : ["provider": provider, "model": model ?? ""]
         Task {
             if await st.run(id, "model", body: body) {
-                st.show("Model changed", undo: nil, reopen: nil, icon: "cpu")
+                st.show(tr("Model changed"), undo: nil, reopen: nil, icon: "cpu")
                 await load()
             }
         }
@@ -1229,7 +1229,7 @@ struct TaskDetailView: View {
         if let minutes, minutes > 0 { body["minutes"] = minutes }
         Task {
             if await st.run(id, "priority", body: body) {
-                st.show(minutes == nil ? "Priority off" : "Priority on", undo: nil, reopen: nil, icon: minutes == nil ? "bolt.slash" : "bolt.fill")
+                st.show(minutes == nil ? tr("Priority off") : tr("Priority on"), undo: nil, reopen: nil, icon: minutes == nil ? "bolt.slash" : "bolt.fill")
             }
         }
     }
@@ -1261,10 +1261,10 @@ struct TaskDetailView: View {
         guard let until else { Task { await st.run(id, "unremind") }; return }
         Task { await st.run(id, "remind", body: ["until": until]) }
         if next != nil {
-            decided("Reminder set · back \(RemindTime.text(until))") { Task { await st.run(id, "unremind") } }
+            decided(tr("Reminder set · back {when}", ["when": RemindTime.text(until)])) { Task { await st.run(id, "unremind") } }
             return
         }
-        st.show("Reminder set · back \(RemindTime.text(until))", undoTask: id)
+        st.show(tr("Reminder set · back {when}", ["when": RemindTime.text(until)]), undoTask: id)
         close()
     }
 
@@ -1277,14 +1277,14 @@ struct TaskDetailView: View {
         body["until"] = until ?? 0
         if next != nil {
             Task { await st.run(id, "remind", body: body, patch: until.map { TaskPatch.remind($0, archived: false) } ?? TaskPatch()) }
-            decided(until.map { "Reminder set · back \(RemindTime.text($0))" } ?? "Reminder set") { Task { await st.run(id, "unremind") } }
+            decided(until.map { tr("Reminder set · back {when}", ["when": RemindTime.text($0)]) } ?? tr("Reminder set")) { Task { await st.run(id, "unremind") } }
             return
         }
-        st.show(until.map { "Reminder set · back \(RemindTime.text($0))" } ?? "Reminder set", undoTask: id)
+        st.show(until.map { tr("Reminder set · back {when}", ["when": RemindTime.text($0)]) } ?? tr("Reminder set"), undoTask: id)
         Task {
             await st.run(id, "remind", body: body, patch: until.map { TaskPatch.remind($0, archived: false) } ?? TaskPatch())
             // A time only the Mac reads ("mon 9:00"): the note gets it once the Mac has set the reminder.
-            if until == nil, let r = st.task(id)?.remindAt, st.flash?.reopen == id { st.show("Reminder set · back \(RemindTime.text(r))", undoTask: id) }
+            if until == nil, let r = st.task(id)?.remindAt, st.flash?.reopen == id { st.show(tr("Reminder set · back {when}", ["when": RemindTime.text(r)]), undoTask: id) }
         }
         close()
     }
@@ -1311,7 +1311,7 @@ struct TaskDetailView: View {
             }
             await load()
         }
-        if next != nil { decided(s.kind == "new" ? "Started as a new task" : "Sent") } else if s.kind == "new" { close() }
+        if next != nil { decided(s.kind == "new" ? tr("Started as a new task") : tr("Sent")) } else if s.kind == "new" { close() }
     }
 
     /// Several next steps at once: the "here" ones go on in this task as one message; each "new" one starts its own task.
@@ -1336,7 +1336,7 @@ struct TaskDetailView: View {
             }
             await load()
         }
-        if next != nil { decided("Sent") } else if allNew { close() }
+        if next != nil { decided(tr("Sent")) } else if allNew { close() }
     }
 
     /// Ticks or unticks a to-do of the done card. Archive shows only when none is open.
@@ -1353,7 +1353,7 @@ struct TaskDetailView: View {
     private func archive() {
         let id = taskId
         let s = store
-        let note = task?.isWorkflow == true ? "Back in Workflows" : "Archived"
+        let note = task?.isWorkflow == true ? tr("Back in Workflows") : tr("Archived")
         Task { await s.run(id, "archive") }
         if next != nil {
             decided(note) { Task { await s.run(id, "unarchive") } }
@@ -1442,9 +1442,9 @@ struct TaskDetailView: View {
         repliedCards.formUnion(answers)
         voiceOutbox.send(taskId: taskId, file: file, typed: text, askId: askId, store: store) { message in
             repliedCards.subtract(answers)
-            self.error = "Voice message not sent: \(message)"
+            self.error = tr("Voice message not sent: {error}", ["error": message])
         }
-        if askId != nil { decided("Sent") }
+        if askId != nil { decided(tr("Sent")) }
     }
 
     /// Send while you dictate: first the full transcription and clean-up, then that text goes out (never the raw live text).
@@ -1509,12 +1509,12 @@ struct TaskDetailView: View {
                 // Its quote comes back above the box too, unless another one is there by now.
                 if let sentQuote, quote == nil { quote = sentQuote; QuoteDrafts.set(id, sentQuote) }
                 self.error = error.localizedDescription
-                if st.task(id) != nil, moved { st.notice = "Not sent: \(error.localizedDescription)" }
+                if st.task(id) != nil, moved { st.notice = tr("Not sent: {error}", ["error": error.localizedDescription]) }
             }
         }
         // A card was answered and the agent goes on: on to the next task that waits (inbox style). The option
         // buttons do it themselves; a typed answer to a card does it here.
-        if note == nil, attach, askId != nil { decided("Sent") }
+        if note == nil, attach, askId != nil { decided(tr("Sent")) }
         return true
     }
 }
@@ -1550,7 +1550,7 @@ struct ActivityRow: View {
     }
 
     private var time: String {
-        Calendar.current.isDateInToday(event.date) ? event.date.formatted(date: .omitted, time: .shortened) : event.date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+        Calendar.current.isDateInToday(event.date) ? event.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(L10n.shared.locale)) : event.date.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(L10n.shared.locale))
     }
 
     private var line: AttributedString {
@@ -1578,7 +1578,7 @@ struct ActivityRow: View {
         .padding(.horizontal, 10).padding(.vertical, 4)
         .background(Palette.surfaceHover, in: Capsule())
         if let ref = event.ref {
-            Button { Push.shared.openTask = ref.id } label: { row }.buttonStyle(.plain).accessibilityHint("Opens \(ref.title)")
+            Button { Push.shared.openTask = ref.id } label: { row }.buttonStyle(.plain).accessibilityHint(tr("Opens {title}", ["title": ref.title]))
         } else {
             row
         }
@@ -1599,8 +1599,8 @@ struct CompactRow: View {
     private var line: some View {
         HStack(spacing: 6) {
             Image(systemName: "arrow.down.right.and.arrow.up.left").font(.system(size: 10, weight: .medium))
-            Text(event.trigger == "manual" ? "Compacted" : "Auto-compacted").font(.caption)
-            Text(event.after == nil ? "\(size(event.before)) tokens" : "\(size(event.before)) → \(size(event.after)) tokens").font(.caption).foregroundStyle(Palette.inkFaint)
+            Text(event.trigger == "manual" ? tr("Compacted") : tr("Auto-compacted")).font(.caption)
+            Text(event.after == nil ? tr("{n} tokens", ["n": size(event.before)]) : tr("{before} → {after} tokens", ["before": size(event.before), "after": size(event.after)])).font(.caption).foregroundStyle(Palette.inkFaint)
         }
     }
 
@@ -1675,8 +1675,8 @@ struct EventView: View {
                 Spacer(minLength: 48)
                 if sending { Image(systemName: "clock").font(.caption2).foregroundStyle(Palette.inkFaint).padding(.bottom, 10) }
                 VStack(alignment: .trailing, spacing: 3) {
-                    if event.by == "orchestrator" { Text("Orchestrator").font(.caption2).foregroundStyle(Palette.inkFaint) }
-                    if event.by == "coordinator" { Label("from Coordinator", systemImage: "safari").font(.caption2.weight(.semibold)).foregroundStyle(Palette.info) }
+                    if event.by == "orchestrator" { Text(tr("Orchestrator")).font(.caption2).foregroundStyle(Palette.inkFaint) }
+                    if event.by == "coordinator" { Label(tr("from Coordinator"), systemImage: "safari").font(.caption2.weight(.semibold)).foregroundStyle(Palette.info) }
                     if let author { Text(author).font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkMuted) }
                     let whole = Attachments.split(event.text ?? "")
                     // A reply to an earlier message (Quote.swift): the quote shows as a block above the text.
@@ -1710,7 +1710,7 @@ struct EventView: View {
                     ForEach(msg.files.filter { !Media.isMedia($0) }, id: \.self) { f in
                         Label((f as NSString).lastPathComponent, systemImage: "doc").font(.caption).foregroundStyle(Palette.inkMuted)
                     }
-                    if event.mode == "wait" { Text("Agent waits").font(.caption2).foregroundStyle(Palette.inkFaint) }
+                    if event.mode == "wait" { Text(tr("Agent waits")).font(.caption2).foregroundStyle(Palette.inkFaint) }
                     if let notSent { VoiceNotSent(message: notSent, retry: retry, discard: discard) }
                     if event.queued == true, !sending { QueuedBar(sendingNow: sendingNow || event.sendingNow == true, sendNow: sendNow, cancel: cancelQueued) }
                 }
@@ -1737,11 +1737,11 @@ struct EventView: View {
         case "orchestrator":
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: "arrow.triangle.branch").font(.caption2)
-                Text("Orchestrator · \(event.text ?? "")").font(.caption).lineLimit(3)
+                Text(tr("Orchestrator") + " · " + (event.text ?? "")).font(.caption).lineLimit(3)
             }
             .foregroundStyle(Palette.inkFaint)
         case "command":
-            Label("\(event.label ?? "Command") · exit \(event.exitCode.map(String.init) ?? "…")", systemImage: "terminal")
+            Label((event.label ?? tr("Command")) + " · " + tr("exit {code}", ["code": event.exitCode.map(String.init) ?? "…"]), systemImage: "terminal")
                 .font(.caption).foregroundStyle(event.exitCode.map { $0 != 0 } ?? false ? Palette.danger : Palette.inkFaint)
         case "error":
             Label(event.text ?? "", systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Palette.danger)
@@ -1790,7 +1790,7 @@ struct ToolGroup: View {
 
     private var title: String {
         let last = tools.last?.summary ?? tools.last?.name ?? ""
-        return tools.count == 1 ? last : "\(tools.count) steps · \(last)"
+        return tools.count == 1 ? last : tr("{n} steps · {last}", ["n": tools.count, "last": last])
     }
 }
 
@@ -1807,19 +1807,19 @@ struct AskCard: View {
     /// Folds it back to its line in the chat.
     var fold: (() -> Void)? = nil
 
-    private var title: String { event.closed != nil ? "No longer needed" : "Asked \(owner ?? "you")" }
+    private var title: String { event.closed != nil ? tr("No longer needed") : (owner.map { tr("Asked {name}", ["name": $0]) } ?? tr("Asked you")) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 CardHead(icon: "questionmark", title: title, strong: false)
                 Spacer(minLength: 8)
-                if let answeredBy, event.closed == nil { Text("Answered by \(answeredBy)").font(.caption).foregroundStyle(Palette.inkFaint) }
+                if let answeredBy, event.closed == nil { Text(tr("Answered by {name}", ["name": answeredBy])).font(.caption).foregroundStyle(Palette.inkFaint) }
                 if let fold {
                     Button(action: fold) {
                         Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).foregroundStyle(Palette.inkFaint)
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Fold the card")
+                    .buttonStyle(.plain).accessibilityLabel(tr("Fold the card"))
                 }
             }
             Markdown(text: event.question ?? "").font(.body.weight(.medium))
@@ -1844,7 +1844,7 @@ struct AskCard: View {
                 }
             }
             if event.closed == nil, event.approval?.done != nil {
-                Label("Approved with your passkey", systemImage: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
+                Label(tr("Approved with your passkey"), systemImage: "checkmark").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
             } else if event.closed == nil, let a = answer {
                 if !a.picked.isEmpty {
                     if !a.note.isEmpty {
@@ -1852,7 +1852,7 @@ struct AskCard: View {
                             .padding(.leading, 10).overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 2) }
                     }
                 } else {
-                    Text("Answered in your message below").font(.footnote).foregroundStyle(Palette.inkMuted)
+                    Text(tr("Answered in your message below")).font(.footnote).foregroundStyle(Palette.inkMuted)
                 }
             }
             // Video, links and commands stay after the answer, as on the Mac; only the answer buttons go.
@@ -1892,13 +1892,13 @@ struct DoneCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            CardHead(icon: "checkmark", title: "Done", strong: false)
+            CardHead(icon: "checkmark", title: tr("Done"), strong: false)
             Markdown(text: event.summary ?? "").font(.callout)
             MediaList(paths: event.mediaPaths)
             LinkChips(links: event.plainLinks)
             if !todos.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(openTodos > 0 ? "Your to-dos · \(openTodos) open" : "Your to-dos · all done")
+                    Text(openTodos > 0 ? tr("Your to-dos · {n} open", ["n": openTodos]) : tr("Your to-dos · all done"))
                         .font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
                     ForEach(Array(todos.enumerated()), id: \.offset) { _, t in
                         let done = t.done == true
@@ -1917,13 +1917,13 @@ struct DoneCard: View {
             // The next steps as they were offered, not tappable; the picked one(s) ticked (as AskCard's options).
             if !steps.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Next steps").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                    Text(tr("Next steps")).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
                     ForEach(Array(steps.enumerated()), id: \.offset) { i, c in
                         let on = picked.contains(i)
                         HStack(spacing: 8) {
                             Image(systemName: on ? "checkmark" : "circle.fill").font(.system(size: on ? 11 : 5, weight: .bold))
                                 .frame(width: 14).foregroundStyle(on ? Palette.ink : Palette.line)
-                            Text(c.label + (c.kind == "new" ? " · new task" : c.kind == "remind" ? " · reminder" : ""))
+                            Text(c.label + (c.kind == "new" ? " · " + tr("new task") : c.kind == "remind" ? " · " + tr("reminder") : ""))
                                 .font(.subheadline.weight(on ? .semibold : .regular)).foregroundStyle(on ? Palette.ink : Palette.inkFaint)
                         }
                     }
@@ -1949,17 +1949,17 @@ struct CommandList: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(commands, id: \.self) { c in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(c.where == "mac" ? "On your computer · \(c.label)" : c.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                    Text(c.where == "mac" ? tr("On your computer · {label}", ["label": c.label]) : c.label).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
                     Text(c.command).font(.caption.monospaced()).textSelection(.enabled)
                         .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                         .background(Palette.surfaceHover, in: RoundedRectangle(cornerRadius: 8))
                 }
             }
             if commands.contains(where: { $0.where == "mac" }) {
-                Text("Runs on your computer after your OK (the card's buttons, or Run on computer on the web). Approved while the computer is offline, it runs when the computer is back.").font(.caption2).foregroundStyle(Palette.inkFaint)
+                Text(tr("Runs on your computer after your OK (the card's buttons, or Run on computer on the web). Approved while the computer is offline, it runs when the computer is back.")).font(.caption2).foregroundStyle(Palette.inkFaint)
             }
             if commands.contains(where: { $0.where != "mac" }) {
-                Text("Commands run \(Host.on), not on this device.").font(.caption2).foregroundStyle(Palette.inkFaint)
+                Text(tr("Commands run {where}, not on this device.", ["where": Host.on])).font(.caption2).foregroundStyle(Palette.inkFaint)
             }
         }
     }
@@ -2099,7 +2099,7 @@ struct RefText: View {
                 }
                 .frame(width: 18, height: 14)
                 .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-                Text("image #\(n)").font(.subheadline.weight(.medium))
+                Text(tr("image #{n}", ["n": n])).font(.subheadline.weight(.medium))
             }
             .padding(.horizontal, 5).padding(.vertical, 2)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
@@ -2107,8 +2107,8 @@ struct RefText: View {
             .padding(.horizontal, 1)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Image \(n)")
-        .accessibilityHint("Opens the image full screen")
+        .accessibilityLabel(tr("Image {n}", ["n": n]))
+        .accessibilityHint(tr("Opens the image full screen"))
     }
     private struct Opened: Identifiable { let id: Int }
 }
@@ -2220,7 +2220,7 @@ struct MediaView: View {
                                         .foregroundStyle(.white).frame(width: 32, height: 32).background(.black.opacity(0.45), in: Circle())
                                 }
                                 .padding(8)
-                                .accessibilityLabel("Full screen")
+                                .accessibilityLabel(tr("Full screen"))
                             }
                     } else {
                         Palette.surfaceHover.aspectRatio(aspect, contentMode: .fit).overlay { ProgressView() }
@@ -2230,7 +2230,7 @@ struct MediaView: View {
                         .contentShape(Rectangle())
                         .onTapGesture { onOpen() }
                         .accessibilityAddTraits(.isButton)
-                        .accessibilityHint("Opens the image full screen")
+                        .accessibilityHint(tr("Opens the image full screen"))
                 } else {
                     Palette.surfaceHover.aspectRatio(aspect, contentMode: .fit).overlay { failed ? AnyView(Image(systemName: "photo").foregroundStyle(Palette.inkFaint)) : AnyView(ProgressView()) }
                 }
@@ -2273,8 +2273,8 @@ private struct ReplyMenu: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if let reply {
             content.contextMenu {
-                Button("Reply", systemImage: "arrowshape.turn.up.left", action: reply)
-                Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = copy }
+                Button(tr("Reply"), systemImage: "arrowshape.turn.up.left", action: reply)
+                Button(tr("Copy"), systemImage: "doc.on.doc") { UIPasteboard.general.string = copy }
             }
         } else {
             content
@@ -2314,7 +2314,7 @@ enum RemindTime {
         let tomorrow = cal.date(bySettingHour: 9, minute: 0, second: 0, of: cal.date(byAdding: .day, value: 1, to: now)!)!
         var monday = cal.nextDate(after: now, matching: DateComponents(weekday: 2), matchingPolicy: .nextTime)!
         monday = cal.date(bySettingHour: 9, minute: 0, second: 0, of: monday)!
-        return [("In 1 h", ms + 3_600_000), ("In 3 h", ms + 3 * 3_600_000), ("Tomorrow 9:00", tomorrow.timeIntervalSince1970 * 1000), ("Monday 9:00", monday.timeIntervalSince1970 * 1000)]
+        return [(tr("In 1 h"), ms + 3_600_000), (tr("In 3 h"), ms + 3 * 3_600_000), (tr("Tomorrow 9:00"), tomorrow.timeIntervalSince1970 * 1000), (tr("Monday 9:00"), monday.timeIntervalSince1970 * 1000)]
     }
 
     /// Next Monday 9:00 in ms (the Later menu's preset; on a Monday the one a week on, as Android's RemindTimes).
@@ -2339,10 +2339,11 @@ enum RemindTime {
     static func text(_ ms: Double) -> String {
         let d = Date(timeIntervalSince1970: ms / 1000)
         let cal = Calendar.current
-        let time = d.formatted(date: .omitted, time: .shortened)
-        if cal.isDateInToday(d) { return "today \(time)" }
-        if cal.isDateInTomorrow(d) { return "tomorrow \(time)" }
-        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute())
+        let locale = L10n.shared.locale
+        let time = d.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(locale))
+        if cal.isDateInToday(d) { return tr("today {time}", ["time": time]) }
+        if cal.isDateInTomorrow(d) { return tr("tomorrow {time}", ["time": time]) }
+        return d.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute().locale(locale))
     }
 
     /// The tag on an agent's remind button: its time, or what the agent wrote.
@@ -2361,30 +2362,30 @@ struct QueuedBar: View {
         if sendingNow {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.mini)
-                Text("Sending now…").font(.caption.weight(.medium)).foregroundStyle(Palette.inkMuted)
+                Text(tr("Sending now…")).font(.caption.weight(.medium)).foregroundStyle(Palette.inkMuted)
             }
             .padding(.vertical, 5)
-            .accessibilityLabel("Sending now: the agent's current step is being stopped")
+            .accessibilityLabel(tr("Sending now: the agent's current step is being stopped"))
         } else { buttons }
     }
 
     private var buttons: some View {
         HStack(spacing: 6) {
-            Text("Queued").font(.caption2.weight(.medium)).foregroundStyle(Palette.inkFaint)
+            Text(tr("Queued")).font(.caption2.weight(.medium)).foregroundStyle(Palette.inkFaint)
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .overlay(Capsule().strokeBorder(Palette.line, lineWidth: 1))
             if let sendNow {
-                Button("Send now", action: sendNow)
+                Button(tr("Send now"), action: sendNow)
                     .font(.caption.weight(.semibold)).foregroundStyle(Palette.ink)
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Palette.surfaceStrong, in: Capsule())
-                    .accessibilityHint("Stops the agent's current step and sends this now")
+                    .accessibilityHint(tr("Stops the agent's current step and sends this now"))
             }
             if let cancel {
-                Button("Cancel", action: cancel)
+                Button(tr("Cancel"), action: cancel)
                     .font(.caption).foregroundStyle(Palette.inkMuted)
                     .padding(.horizontal, 8).padding(.vertical, 5)
-                    .accessibilityHint("Takes this message back before the agent reads it")
+                    .accessibilityHint(tr("Takes this message back before the agent reads it"))
             }
         }
         .buttonStyle(.plain)
@@ -2401,16 +2402,17 @@ struct RemindPicker: View {
     var body: some View {
         NavigationStack {
             Form {
-                DatePicker("Remind me", selection: $date, in: Date()..., displayedComponents: [.date, .hourAndMinute])
+                DatePicker(tr("Remind me"), selection: $date, in: Date()..., displayedComponents: [.date, .hourAndMinute])
                     .datePickerStyle(.graphical)
-                Text("The task leaves your list until then, then comes back.").font(.footnote).foregroundStyle(Palette.inkMuted)
+                    .environment(\.locale, L10n.shared.locale)
+                Text(tr("The task leaves your list until then, then comes back.")).font(.footnote).foregroundStyle(Palette.inkMuted)
             }
-            .navigationTitle("Remind at")
+            .navigationTitle(tr("Remind at"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Set") { set(date); dismiss() }.disabled(date <= Date())
+                    Button(tr("Set")) { set(date); dismiss() }.disabled(date <= Date())
                 }
             }
         }
@@ -2424,10 +2426,10 @@ struct BotTiles: View {
     var more = false
     var body: some View {
         HStack(spacing: 8) {
-            tile("Outcome", b.bot.metric?.text ?? b.stateText)
-            tile("Shipped", "\(b.shipped) PR\(b.shipped == 1 ? "" : "s")")
-            tile("Spend", b.budget > 0 ? "\(BotStats.money(b.spent)) / \(BotStats.money(b.budget))" : BotStats.money(b.spent), warn: b.budgetState != "ok" && b.budget > 0)
-            tile("Next", b.working ? "now" : b.nextWake.map(BotStats.when) ?? "none")
+            tile(tr("Outcome"), b.bot.metric?.text ?? b.stateText)
+            tile(tr("Shipped"), b.shipped == 1 ? tr("{n} PR", ["n": b.shipped]) : tr("{n} PRs", ["n": b.shipped]))
+            tile(tr("Spend"), b.budget > 0 ? "\(BotStats.money(b.spent)) / \(BotStats.money(b.budget))" : BotStats.money(b.spent), warn: b.budgetState != "ok" && b.budget > 0)
+            tile(tr("Next"), b.working ? tr("now") : b.nextWake.map(BotStats.when) ?? tr("none"))
             if more { Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkFaint) }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
@@ -2470,7 +2472,7 @@ struct ModelPicker: View {
         NavigationStack {
             List {
                 Section {
-                    row("Automatic", sub: "Taskdesk picks per turn", on: task.route != nil) { onPick("auto", nil) }
+                    row(tr("Automatic"), sub: tr("Taskdesk picks per turn"), on: task.route != nil) { onPick("auto", nil) }
                 }
                 if let models {
                     ForEach(groups(models), id: \.0) { prov, list in
@@ -2483,16 +2485,16 @@ struct ModelPicker: View {
                 } else if let failed {
                     Text(failed).foregroundStyle(.secondary)
                 } else {
-                    HStack { ProgressView(); Text("Loading…").foregroundStyle(.secondary) }
+                    HStack { ProgressView(); Text(tr("Loading…")).foregroundStyle(.secondary) }
                 }
             }
-            .navigationTitle("Model")
+            .navigationTitle(tr("Model"))
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(tr("Close")) { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
         .task {
-            do { models = try await api.models() } catch { failed = "Could not load the models: \(error.localizedDescription)" }
+            do { models = try await api.models() } catch { failed = tr("Could not load the models: {error}", ["error": error.localizedDescription]) }
             // The providers' names for the headings ("OpenRouter", "Google Antigravity"); the ids when they do not load.
             if let p = try? await api.providers() { names = Dictionary(p.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }) }
         }

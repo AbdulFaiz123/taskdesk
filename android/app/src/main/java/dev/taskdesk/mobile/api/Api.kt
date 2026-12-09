@@ -3,6 +3,7 @@ package dev.taskdesk.mobile.api
 import dev.taskdesk.mobile.ErrorLog
 import dev.taskdesk.mobile.MeshNode
 import dev.taskdesk.mobile.Pairing
+import dev.taskdesk.mobile.tr
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.ListSerializer
@@ -136,14 +137,14 @@ class Api(private val pairing: Pairing) {
                 if (!r.isSuccessful) {
                     val msg = runCatching { json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content }.getOrNull()
                     ErrorLog.add("$method ${path.substringBefore('?')}: HTTP ${r.code}${msg?.let { " $it" } ?: ""}")
-                    throw ApiException(r.code, if (r.code == 401) "The connection token is wrong. Connect again." else msg ?: "Error ${r.code}")
+                    throw ApiException(r.code, if (r.code == 401) tr("The connection token is wrong. Connect again.") else msg ?: tr("Error {code}", "code" to r.code))
                 }
                 text
             }
         } catch (e: IOException) {
             // Not the message: it can name the host.
             ErrorLog.add("$method ${path.substringBefore('?')}: no answer (${e.javaClass.simpleName})")
-            throw ApiException(0, if (pairing.mesh != null) "Cannot reach your Taskdesk over the Taskdesk network. (${e.message})" else "Cannot reach your Taskdesk. Is Tailscale on? (${e.message})")
+            throw ApiException(0, if (pairing.mesh != null) tr("Cannot reach your Taskdesk over the Taskdesk network. ({error})", "error" to e.message) else tr("Cannot reach your Taskdesk. Is Tailscale on? ({error})", "error" to e.message))
         }
     }
 
@@ -245,6 +246,8 @@ class Api(private val pairing: Pairing) {
 
     suspend fun setWorkingChip(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/working-chip", "POST", mapOf("on" to on))).on
     suspend fun setVoice(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/voice", "POST", mapOf("on" to on))).on
+    /** The UI language, the person's own setting on the server (settings.ts), the same one the web uses. */
+    suspend fun setLanguage(code: String) { send("/api/settings/language", "POST", mapOf("language" to code)) }
 
     /** Bug reports to the Taskdesk team (docs/bug-reports.md). */
     suspend fun bugReports(): BugReportsPage = json.decodeFromString(BugReportsPage.serializer(), send("/api/bug-reports"))
@@ -270,7 +273,7 @@ class Api(private val pairing: Pairing) {
     /** Speech to text for the reply box (dictation). Empty when nothing was said. */
     suspend fun dictate(wav: ByteArray): String {
         val text = try { sendRaw("/api/dictate?lang=auto", "POST", wav.toRequestBody(WAV), slow = true) } catch (e: ApiException) {
-            throw if (e.message == "dictation-not-installed") ApiException(e.code, "Dictation is not set up on your Taskdesk.") else e
+            throw if (e.message == "dictation-not-installed") ApiException(e.code, tr("Dictation is not set up on your Taskdesk.")) else e
         }
         return runCatching { json.parseToJsonElement(text).jsonObject["text"]?.jsonPrimitive?.content }.getOrNull().orEmpty().trim()
     }
@@ -306,7 +309,7 @@ class Api(private val pairing: Pairing) {
     /** A one-time ticket for my server browser's live view (its WebSocket path); `url` opens in a new tab there. */
     suspend fun browserTicket(url: String?): String {
         val o = json.parseToJsonElement(sendRaw("/api/browser/ticket", "POST", encode(buildMap { put("profile", "default"); if (url != null) put("url", url) }).toString().toRequestBody(JSON_TYPE), slow = true)).jsonObject
-        return o["path"]?.jsonPrimitive?.content ?: throw ApiException(0, "No live view ticket")
+        return o["path"]?.jsonPrimitive?.content ?: throw ApiException(0, tr("No live view ticket"))
     }
 
     /** The live view's WebSocket for a ticket path, with the pairing token (the listener checks it like every call). */

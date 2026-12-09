@@ -108,7 +108,7 @@ final class Store: ObservableObject {
     }
 
     /// The name of a task's place (the default place without one).
-    func placeName(_ id: String?) -> String { places.first { $0.id == (id ?? "mac") }?.name ?? (id == nil || id == "mac" ? "Default" : id!) }
+    func placeName(_ id: String?) -> String { places.first { $0.id == (id ?? "mac") }?.name ?? (id == nil || id == "mac" ? tr("Default") : id!) }
 
     func pair(_ p: Pairing) {
         p.save()
@@ -157,6 +157,7 @@ final class Store: ObservableObject {
         do {
             let m = try await api.me()
             me = m
+            if let l = m.language, let lang = Lang(rawValue: l) { L10n.shared.set(lang) }
             Host.isServer = m.multiplayer
             if m.multiplayer, let list = try? await api.people() { people = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
             if m.multiplayer { await loadLogins() }
@@ -346,7 +347,7 @@ final class Store: ObservableObject {
     /// Pin or unpin a task for me (anyone who can read it may; it changes only my own pin).
     func setPin(_ t: TaskItem, _ on: Bool) async {
         let patch = TaskPatch(setPins: true, pins: Pins.after(t, pinWho, on: on, now: Date().timeIntervalSince1970 * 1000), pinWho: pinWho)
-        if await run(t.id, "pin", body: ["on": on], patch: patch) { show(on ? "Pinned" : "Unpinned", icon: on ? "pin.fill" : "pin.slash") }
+        if await run(t.id, "pin", body: ["on": on], patch: patch) { show(on ? tr("Pinned") : tr("Unpinned"), icon: on ? "pin.fill" : "pin.slash") }
     }
 
     func isUnread(_ t: TaskItem) -> Bool { Unread.isUnread(t, pinWho) }
@@ -475,7 +476,7 @@ final class Store: ObservableObject {
             await refresh()
             return true
         } catch let APIError.http(403, msg) {
-            notice = msg.isEmpty ? "Only the owner can do this." : msg
+            notice = msg.isEmpty ? tr("Only the owner can do this.") : msg
         } catch APIError.viewOnly {
             notice = APIError.viewOnly.errorDescription
         } catch {

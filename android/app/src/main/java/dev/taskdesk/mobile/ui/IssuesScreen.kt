@@ -1,5 +1,6 @@
 package dev.taskdesk.mobile.ui
 
+import dev.taskdesk.mobile.tr
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -130,30 +131,30 @@ fun IssuesScreen(
         containerColor = p.bg,
         topBar = {
             TopAppBar(
-                title = { Text("To-dos", fontWeight = FontWeight.SemiBold) },
+                title = { Text(tr("To-dos"), fontWeight = FontWeight.SemiBold) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
                 actions = {
                     IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
-                        Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, if (searching) "Close the search" else "Search to-dos")
+                        Icon(if (searching) Icons.Filled.Close else Icons.Filled.Search, if (searching) tr("Close the search") else tr("Search to-dos"))
                     }
                     TextButton(onClick = { actions.view(view.copy(list = !view.list)) }) {
                         if (!view.list) { Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)) }
-                        Text(if (view.list) "Board" else "List", color = p.ink)
+                        Text(if (view.list) tr("Board") else tr("List"), color = p.ink)
                     }
                 },
             )
         },
         floatingActionButton = {
-            if (!offline) FloatingActionButton(onClick = { adding = true }, containerColor = p.ink, contentColor = p.onInk) { Icon(Icons.Filled.Add, "New to-do") }
+            if (!offline) FloatingActionButton(onClick = { adding = true }, containerColor = p.ink, contentColor = p.onInk) { Icon(Icons.Filled.Add, tr("New to-do")) }
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
             if (searching) {
                 TextField(
                     value = query, onValueChange = { query = it }, singleLine = true,
-                    placeholder = { Text("Search to-dos") },
+                    placeholder = { Text(tr("Search to-dos")) },
                     leadingIcon = { Icon(Icons.Filled.Search, null) },
-                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Clear, "Clear") } },
+                    trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Filled.Clear, tr("Clear")) } },
                     shape = RoundedCornerShape(12.dp),
                     colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent, focusedContainerColor = p.surfaceStrong, unfocusedContainerColor = p.surfaceStrong),
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
@@ -190,7 +191,7 @@ fun IssuesScreen(
                     }
                 }
             }
-            if (offline) Text("Offline · view only", color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            if (offline) Text(tr("Offline · view only"), color = p.inkFaint, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
 
             val row: @Composable (Issue) -> Unit = { i ->
                 IssueSwipeRow(i, list, taskOf(i.agentTask), enabled = !offline, onDone = { actions.done(i) }, onReopen = { actions.edit(i, mapOf("status" to "todo")) }) { editing = i.id }
@@ -203,10 +204,10 @@ fun IssuesScreen(
                     if (items.isEmpty()) item("empty") { Empty(emptyText(view, query, all.isNotEmpty())) }
                     items(items, key = { it.id }) { row(it) }
                     if (view.lane == IssueRules.Lane.DONE && all.size > items.size) item("older") {
-                        TextButton(onClick = { showOlder = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Show ${all.size - items.size} older", color = p.inkMuted) }
+                        TextButton(onClick = { showOlder = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Show {n} older", "n" to all.size - items.size), color = p.inkMuted) }
                     }
                     if (view.lane == IssueRules.Lane.DONE && showOlder && all.any { !IssueRules.recentDone(it) }) item("recent") {
-                        TextButton(onClick = { showOlder = false }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Only the last 14 days", color = p.inkMuted) }
+                        TextButton(onClick = { showOlder = false }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("Only the last 14 days"), color = p.inkMuted) }
                     }
                     item("end") { Spacer(Modifier.height(88.dp)) }
                 }
@@ -214,7 +215,7 @@ fun IssuesScreen(
                 val sections = IssueRules.sections(shown)
                 LazyColumn(Modifier.fillMaxSize()) {
                     if (sections.none { (s, _) -> s != "done" && s != "canceled" }) item("empty") {
-                        Empty(if (query.isNotBlank()) "No to-do matches." else when (view.who) { IssueRules.Who.MINE -> "Nothing for you to do."; IssueRules.Who.AGENTS -> "No agent works on a to-do."; else -> "Nothing to do." })
+                        Empty(if (query.isNotBlank()) tr("No to-do matches.") else when (view.who) { IssueRules.Who.MINE -> tr("Nothing for you to do."); IssueRules.Who.AGENTS -> tr("No agent works on a to-do."); else -> tr("Nothing to do.") })
                     }
                     sections.forEach { (s, rows) ->
                         val folds = s == "done" || s == "canceled"
@@ -226,7 +227,7 @@ fun IssuesScreen(
                                 StatusGlyph(s)
                                 Text(IssueRules.name(s), style = MaterialTheme.typography.labelLarge, color = p.ink, fontWeight = FontWeight.SemiBold)
                                 Text("${rows.size}", style = MaterialTheme.typography.labelLarge, color = p.inkFaint)
-                                if (folds) Icon(if (openDone) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight, if (openDone) "Hide done to-dos" else "Show done to-dos", tint = p.inkFaint, modifier = Modifier.size(18.dp))
+                                if (folds) Icon(if (openDone) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowRight, if (openDone) tr("Hide done to-dos") else tr("Show done to-dos"), tint = p.inkFaint, modifier = Modifier.size(18.dp))
                             }
                         }
                         if (!folds || openDone) items(rows.take(if (folds) 50 else rows.size), key = { it.id }) { row(it) }
@@ -265,12 +266,12 @@ fun IssuesScreen(
 }
 
 private fun emptyText(view: Store.IssueView, query: String, hasOlder: Boolean): String = when {
-    query.isNotBlank() -> "No to-do matches."
-    view.lane == IssueRules.Lane.BACKLOG -> "Nothing waiting."
-    view.lane == IssueRules.Lane.PEOPLE -> "Nothing for you to do."
-    view.lane == IssueRules.Lane.AGENTS -> "No agent works on a to-do."
-    hasOlder -> "Nothing done in the last 14 days."
-    else -> "Nothing done lately."
+    query.isNotBlank() -> tr("No to-do matches.")
+    view.lane == IssueRules.Lane.BACKLOG -> tr("Nothing waiting.")
+    view.lane == IssueRules.Lane.PEOPLE -> tr("Nothing for you to do.")
+    view.lane == IssueRules.Lane.AGENTS -> tr("No agent works on a to-do.")
+    hasOlder -> tr("Nothing done in the last 14 days.")
+    else -> tr("Nothing done lately.")
 }
 
 @Composable
@@ -296,7 +297,7 @@ private fun IssueSwipeRow(i: Issue, list: IssueList, agentTask: TaskItem?, enabl
         backgroundContent = {
             Row(Modifier.fillMaxSize().background(if (closed) p.surfaceStrong else p.live).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(if (closed) Icons.Filled.Refresh else Icons.Filled.Check, null, tint = if (closed) p.ink else Color.White)
-                Text(if (closed) "Open again" else "Done", color = if (closed) p.ink else Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+                Text(if (closed) tr("Open again") else tr("Done"), color = if (closed) p.ink else Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
             }
         },
     ) {
@@ -333,7 +334,7 @@ fun IssueRow(i: Issue, list: IssueList, agentTask: TaskItem?, onClick: () -> Uni
                 if (!closed) i.due?.let { d ->
                     val (text, tone) = TodoRules.label(d)
                     Text(text, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = toneColor(tone))
-                    if (!i.remind.isNullOrEmpty()) Icon(Icons.Filled.Notifications, "Reminders", tint = toneColor(tone), modifier = Modifier.size(12.dp))
+                    if (!i.remind.isNullOrEmpty()) Icon(Icons.Filled.Notifications, tr("Reminders"), tint = toneColor(tone), modifier = Modifier.size(12.dp))
                 }
                 i.labels.take(3).forEach { l ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -478,11 +479,11 @@ private fun IssueEditor(
             containerColor = p.bg,
             topBar = {
                 TopAppBar(
-                    title = { Text(if (issue == null) "New to-do" else "To-do", fontWeight = FontWeight.SemiBold) },
-                    navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Cancel") } },
+                    title = { Text(if (issue == null) tr("New to-do") else tr("To-do"), fontWeight = FontWeight.SemiBold) },
+                    navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, tr("Cancel")) } },
                     actions = {
                         TextButton(enabled = text.isNotBlank() && !offline && !starting, onClick = ::save) {
-                            Text(if (issue == null) "Add" else "Save", fontWeight = FontWeight.SemiBold)
+                            Text(if (issue == null) tr("Add") else tr("Save"), fontWeight = FontWeight.SemiBold)
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = p.bg),
@@ -491,29 +492,29 @@ private fun IssueEditor(
         ) { pad ->
             Column(Modifier.padding(pad).fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
-                    value = text, onValueChange = { text = it.replace("\n", " ") }, label = { Text(if (issue == null) "What needs doing" else "Title") },
+                    value = text, onValueChange = { text = it.replace("\n", " ") }, label = { Text(if (issue == null) tr("What needs doing") else tr("Title")) },
                     modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                 )
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("Notes") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
-                if (issue == null && group == null && labels.isEmpty()) Text("Without a group or tags, we sort and tag it for you.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text(tr("Notes")) }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                if (issue == null && group == null && labels.isEmpty()) Text(tr("Without a group or tags, we sort and tag it for you."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
 
-                Picker("Status", IssueRules.name(status), { StatusGlyph(status) }, IssueRules.STATUSES.map { s -> Choice(IssueRules.name(s), { StatusGlyph(s) }) { status = s } })
-                Picker("Priority", IssueRules.priorityName(priority), { PriorityGlyph(priority) }, (0..4).map { n -> Choice(IssueRules.priorityName(n), { PriorityGlyph(n) }) { priority = n } })
+                Picker(tr("Status"), IssueRules.name(status), { StatusGlyph(status) }, IssueRules.STATUSES.map { s -> Choice(IssueRules.name(s), { StatusGlyph(s) }) { status = s } })
+                Picker(tr("Priority"), IssueRules.priorityName(priority), { PriorityGlyph(priority) }, (0..4).map { n -> Choice(IssueRules.priorityName(n), { PriorityGlyph(n) }) { priority = n } })
                 val who = buildList {
-                    add(Choice("Nobody yet") { assignee = null })
-                    add(Choice("You") { assignee = list.me; if (status == "backlog") status = "todo" })
+                    add(Choice(tr("Nobody yet")) { assignee = null })
+                    add(Choice(tr("You")) { assignee = list.me; if (status == "backlog") status = "todo" })
                     list.people.filter { it.id != list.me }.forEach { person -> add(Choice(person.name) { assignee = person.id }) }
-                    if (issue == null || !IssueRules.closed(issue)) add(Choice("An agent") { assignee = "agent" })
+                    if (issue == null || !IssueRules.closed(issue)) add(Choice(tr("An agent")) { assignee = "agent" })
                 }
-                Picker("Who does it", IssueRules.assigneeName(assignee, list.me, list.people), null, who)
-                if (startsAgent) Text("An agent works on it in a new chat. The to-do moves to Doing and you see here what the agent is doing.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
-                Picker("Group", list.groups.firstOrNull { it.id == group }?.name ?: "None", null,
-                    listOf(Choice("None") { group = null }) + list.groups.map { g -> Choice(g.name, { Box(Modifier.size(8.dp).background(groupColor(g.color, p.inkFaint), CircleShape)) }) { group = g.id } })
+                Picker(tr("Who does it"), IssueRules.assigneeName(assignee, list.me, list.people), null, who)
+                if (startsAgent) Text(tr("An agent works on it in a new chat. The to-do moves to Doing and you see here what the agent is doing."), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                Picker(tr("Group"), list.groups.firstOrNull { it.id == group }?.name ?: tr("None"), null,
+                    listOf(Choice(tr("None")) { group = null }) + list.groups.map { g -> Choice(g.name, { Box(Modifier.size(8.dp).background(groupColor(g.color, p.inkFaint), CircleShape)) }) { group = g.id } })
                 DueAndReminders(due, { due = it }, remind) { remind = it }
 
                 val allLabels = (list.labels.map { it.name } + labels).distinct()
                 if (allLabels.isNotEmpty()) {
-                    Text("Tags", style = MaterialTheme.typography.labelLarge, color = p.inkMuted)
+                    Text(tr("Tags"), style = MaterialTheme.typography.labelLarge, color = p.inkMuted)
                     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         allLabels.forEach { l ->
                             val on = l in labels
@@ -528,14 +529,14 @@ private fun IssueEditor(
                 if (issue != null) {
                     HorizontalDivider(color = p.line)
                     when {
-                        agentTask != null -> TextButton(onClick = { onOpenTask(agentTask.id) }) { Text("Open the agent's task") }
+                        agentTask != null -> TextButton(onClick = { onOpenTask(agentTask.id) }) { Text(tr("Open the agent's task")) }
                         !IssueRules.closed(issue) -> TextButton(enabled = !offline && !starting, onClick = onStartAgent) {
                             Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (starting) "Starting…" else "Start with an agent")
+                            Text(if (starting) tr("Starting…") else tr("Start with an agent"))
                         }
                     }
-                    if (from != null) TextButton(onClick = { onOpenTask(from.id) }) { Text("Open the task it came from") }
+                    if (from != null) TextButton(onClick = { onOpenTask(from.id) }) { Text(tr("Open the task it came from")) }
                 }
                 Spacer(Modifier.height(24.dp))
             }

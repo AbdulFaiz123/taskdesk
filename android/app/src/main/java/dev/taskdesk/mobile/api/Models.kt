@@ -88,12 +88,12 @@ data class TaskItem(
     val listTime: Double get() = viewAt ?: updatedAt
     val archivedTime: Double get() = archivedAt ?: updatedAt
     fun isPriority(now: Double = System.currentTimeMillis().toDouble()): Boolean = dev.taskdesk.mobile.Priority.isOn(priority, now)
-    val folderName: String get() = if (incognito == true) "Incognito" else cwd.trimEnd('/').substringAfterLast('/')
+    val folderName: String get() = if (incognito == true) dev.taskdesk.mobile.tr("Incognito") else cwd.trimEnd('/').substringAfterLast('/')
 
     val pendingLabel: String?
         get() = when (pending) {
-            "ask" -> "Question"; "done" -> "Done"; "reply" -> "Reply"; "stopped" -> "Stopped"
-            "error" -> "Error"; "limit" -> "Usage limit"; else -> null
+            "ask" -> "Question"; "done" -> "Done"; "reply" -> "Reply"; "stopped" -> "Stopped" // i18n-ignore (English; the screens translate it)
+            "error" -> "Error"; "limit" -> "Usage limit"; else -> null // i18n-ignore
         }
 }
 
@@ -196,8 +196,8 @@ data class ChatEvent(
     /** The line under its name: how much memory is free there, or why it cannot be reached. */
     val subtitle: String get() {
         val s = status ?: return ""
-        if (!s.ok) return s.error ?: "Not reachable"
-        if (s.memAvailableMb != null && s.memTotalMb != null) return "%.1f of %.0f GB free".format(s.memAvailableMb / 1024, s.memTotalMb / 1024)
+        if (!s.ok) return s.error ?: dev.taskdesk.mobile.tr("Not reachable")
+        if (s.memAvailableMb != null && s.memTotalMb != null) return dev.taskdesk.mobile.tr("{free} of {total} GB free", "free" to "%.1f".format(dev.taskdesk.mobile.I18n.locale, s.memAvailableMb / 1024), "total" to "%.0f".format(s.memTotalMb / 1024))
         return ""
     }
 }
@@ -220,6 +220,8 @@ data class ChatEvent(
     val workingChip: Boolean = false,
     /** Voice input (the mic); null from an older server: on. */
     val voice: Boolean? = null,
+    /** The person's UI language, "en" or "de" (web/i18n.ts, I18n.kt); null from an older server. */
+    val language: String? = null,
     val caps: Caps? = null,
     /** This server has the incognito box (server/incognito.ts): New task offers the Incognito switch. */
     val incognito: Boolean? = null,

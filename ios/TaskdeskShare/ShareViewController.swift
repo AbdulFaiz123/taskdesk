@@ -12,7 +12,7 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .systemBackground
-        label.text = "Adding to Taskdesk…"
+        label.text = tr("Adding to Taskdesk…")
         label.textAlignment = .center
         label.numberOfLines = 0
         label.font = .preferredFont(forTextStyle: .body)
@@ -57,15 +57,15 @@ final class ShareViewController: UIViewController {
             }
         }
         let text = ShareInbox.text(texts)
-        guard !text.isEmpty || !files.isEmpty else { return finish("Nothing to add here.") }
+        guard !text.isEmpty || !files.isEmpty else { return finish(tr("Nothing to add here.")) }
         let id: String
         do { id = try ShareInbox.put(text: text, files: files) } catch {
-            return finish("Taskdesk could not keep this share (this build has no shared folder for it).")
+            return finish(tr("Taskdesk could not keep this share (this build has no shared folder for it)."))
         }
         if open(URL(string: "taskdesk://share?id=\(id)")!) {
             extensionContext?.completeRequest(returningItems: nil)
         } else {
-            finish("Added. Open Taskdesk to start the task.")
+            finish(tr("Added. Open Taskdesk to start the task."))
         }
     }
 
@@ -137,7 +137,7 @@ final class ShareViewController: UIViewController {
     /// opens a URL (called by its selector, since the method is marked unavailable in extensions).
     private func open(_ url: URL) -> Bool {
         typealias OpenFn = @convention(c) (NSObject, Selector, NSURL, NSDictionary, AnyObject?) -> Void
-        let sel = NSSelectorFromString("openURL:options:completionHandler:")
+        let sel = NSSelectorFromString("openURL:options:completionHandler:") // i18n-ignore: a selector
         var r: UIResponder? = self
         while let x = r {
             if let app = x as? UIApplication, app.responds(to: sel) {

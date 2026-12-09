@@ -182,8 +182,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 failedKey = j.key
                 MeshNode.forget(link)
-                joinError.value = (e.message ?: "Could not join").trimEnd().let { if (it.endsWith('.')) it else "$it." } +
-                    " Join codes work once and for 30 minutes: make a new one in Settings › Taskdesk network › Add a phone."
+                joinError.value = tr("{error} Join codes work once and for 30 minutes: make a new one in Settings › Taskdesk network › Add a phone.",
+                    "error" to (e.message ?: tr("Could not join")).trimEnd().let { if (it.endsWith('.')) it else "$it." })
             } finally {
                 joining.value = false
             }
@@ -357,8 +357,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
         }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
         val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cr.openInputStream(uri)?.use { it.readBytes() } }
-            ?: throw IllegalStateException("Could not read $name.")
-        if (bytes.size > MAX_UPLOAD) throw IllegalStateException("$name is larger than 50 MB.")
+            ?: throw IllegalStateException(tr("Could not read {name}.", "name" to name))
+        if (bytes.size > MAX_UPLOAD) throw IllegalStateException(tr("{name} is larger than 50 MB.", "name" to name))
         return api.upload(bytes, name).path
     }
 
@@ -378,7 +378,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** The model of a task: a model of a provider, or Automatic (`provider` "auto"). */
     fun setModel(id: String, provider: String, model: String?) {
         val body: Map<String, Any?> = if (provider == "auto") mapOf("provider" to "auto") else mapOf("provider" to provider, "model" to model)
-        action(id, "model", body) { toast.value = Toast("Model changed") }
+        action(id, "model", body) { toast.value = Toast(tr("Model changed")) }
     }
 
     fun loadModels() {
@@ -418,7 +418,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (refresh) usageRefreshing.value = true
         viewModelScope.launch {
             try {
-                val a = launch { runCatching { Api(p).accounts(refresh) }.onSuccess { accounts.value = it }.onFailure { if (refresh) toast.value = Toast("Could not check the accounts: ${it.message}") } }
+                val a = launch { runCatching { Api(p).accounts(refresh) }.onSuccess { accounts.value = it }.onFailure { if (refresh) toast.value = Toast(tr("Could not check the accounts: {error}", "error" to it.message)) } }
                 runCatching { providers.value = Api(p).providers() }
                 a.join()
             } finally {
@@ -429,6 +429,8 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun setWorkingChip(on: Boolean) = setting { me.value = me.value?.copy(workingChip = it.setWorkingChip(on)) }
     fun setVoice(on: Boolean) = setting { me.value = me.value?.copy(voice = it.setVoice(on)) }
+    /** The UI language (I18n.kt): at once here, then saved on the server for every device. */
+    fun setLanguage(ctx: android.content.Context, code: String) { I18n.set(ctx, code); setting { it.setLanguage(code); me.value = me.value?.copy(language = code) } }
     private fun setting(block: suspend (Api) -> Unit) {
         val p = pairing.value ?: return
         viewModelScope.launch { try { block(Api(p)) } catch (e: Exception) { error.value = e.message } }
@@ -544,7 +546,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
         viewModelScope.launch {
             val api = Api(p)
-            try { api.editIssue(i.key, fields); then?.invoke() } catch (e: Exception) { toast.value = Toast(e.message ?: "Not saved") }
+            try { api.editIssue(i.key, fields); then?.invoke() } catch (e: Exception) { toast.value = Toast(e.message ?: tr("Not saved")) }
             readIssues(api)
         }
     }
@@ -553,7 +555,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun issueDone(i: Issue) {
         val was = i.status
         editIssue(i, mapOf("status" to "done"))
-        toast.value = Toast("${i.key} done", undo = { editIssue(i.copy(status = "done"), mapOf("status" to was)) })
+        toast.value = Toast(tr("{key} done", "key" to i.key), undo = { editIssue(i.copy(status = "done"), mapOf("status" to was)) })
     }
 
     /** A new issue (the + button); `agent`: an agent starts on it right away. */
@@ -566,9 +568,9 @@ class Store(app: Application) : AndroidViewModel(app) {
                 val i = api.addIssue(body)
                 readIssues(api)
                 if (agent) startAgent(i)
-                else toast.value = Toast(if (body["tidy"] == true) "${i.key} added: an agent files and labels it" else "${i.key} added")
+                else toast.value = Toast(if (body["tidy"] == true) tr("{key} added: an agent files and labels it", "key" to i.key) else tr("{key} added", "key" to i.key))
             } catch (e: Exception) {
-                toast.value = Toast(e.message ?: "Not added")
+                toast.value = Toast(e.message ?: tr("Not added"))
             }
         }
     }
@@ -590,11 +592,11 @@ class Store(app: Application) : AndroidViewModel(app) {
             try {
                 val t = api.todoTask(mapOf("id" to i.id), note)
                 readIssues(api)
-                toast.value = Toast("${i.key}: an agent started on it")
+                toast.value = Toast(tr("{key}: an agent started on it", "key" to i.key))
                 setTab(Tab.TASKS)
                 open(t.id)
             } catch (e: Exception) {
-                toast.value = Toast(e.message ?: "The agent did not start")
+                toast.value = Toast(e.message ?: tr("The agent did not start"))
                 readIssues(api)
             } finally {
                 startingAgent.value = null
@@ -619,7 +621,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             refreshNow()
             true
         } catch (e: ApiException) {
-            error.value = if (e.code == 403) e.message.takeUnless { it.isNullOrBlank() } ?: "Only the owner can do this." else e.message
+            error.value = if (e.code == 403) e.message.takeUnless { it.isNullOrBlank() } ?: tr("Only the owner can do this.") else e.message
             false
         } catch (e: Exception) {
             ErrorLog.add("Call failed", e)
@@ -665,7 +667,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (replies.isEmpty()) return
         if (card.proposal?.kind == "bug") { pickBug(id, card, replies.first()); return }
         viewModelScope.launch {
-            if (call { it.reply(id, Cards.combine(replies), askId = card.id) }) decided(id, "Sent")
+            if (call { it.reply(id, Cards.combine(replies), askId = card.id) }) decided(id, tr("Sent"))
         }
     }
 
@@ -688,8 +690,8 @@ class Store(app: Application) : AndroidViewModel(app) {
                     val status = runCatching { (r?.get("status") as? kotlinx.serialization.json.JsonPrimitive)?.content }.getOrNull()
                     toast.value = Toast(BugReports.toast(status))
                 }
-                "bug-never" -> toast.value = Toast("No more bug report offers")
-                else -> toast.value = Toast("Not sent")
+                "bug-never" -> toast.value = Toast(tr("No more bug report offers"))
+                else -> toast.value = Toast(tr("Not sent"))
             }
         }
     }
@@ -762,7 +764,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun sendBug(form: BugReports.Form) {
         val p = pairing.value ?: return
         val sheet = bugSheet.value ?: return
-        if (offline.value) { error.value = "Offline: try again when your Taskdesk answers."; return }
+        if (offline.value) { error.value = tr("Offline: try again when your Taskdesk answers."); return }
         sending.value = true
         viewModelScope.launch {
             try {
@@ -785,7 +787,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun bugToGithub(form: BugReports.Form) {
         val p = pairing.value ?: return
         val sheet = bugSheet.value ?: return
-        if (offline.value) { error.value = "Offline: try again when your Taskdesk answers."; return }
+        if (offline.value) { error.value = tr("Offline: try again when your Taskdesk answers."); return }
         sending.value = true
         viewModelScope.launch {
             try {
@@ -827,7 +829,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         if (picks.isEmpty()) return
         val allNew = picks.all { steps[it].kind == "new" }
         val body: Map<String, Any?> = if (picks.size == 1) mapOf("index" to picks[0]) else mapOf("indices" to picks)
-        action(id, "next", body) { decided(id, if (allNew) "Started as a new task" else "Sent", leave = allNew) }
+        action(id, "next", body) { decided(id, if (allNew) tr("Started as a new task") else tr("Sent"), leave = allNew) }
     }
 
     fun todo(index: Int, done: Boolean) {
@@ -838,26 +840,26 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** A command of a question card (never free text; secret commands stay on the web). */
     fun runCommand(card: ChatEvent, index: Int) {
         val id = openTask.value ?: return
-        action(id, "card-command", mapOf("askId" to card.id, "index" to index)) { toast.value = Toast("Command sent") }
+        action(id, "card-command", mapOf("askId" to card.id, "index" to index)) { toast.value = Toast(tr("Command sent")) }
     }
 
     fun archive(id: String) {
         val wf = tasks.value.firstOrNull { it.id == id }?.hasWorkflow == true
-        action(id, "archive") { decided(id, if (wf) "Back in Workflows" else "Archived", undo = { action(id, "unarchive") }, leave = true) }
+        action(id, "archive") { decided(id, if (wf) tr("Back in Workflows") else tr("Archived"), undo = { action(id, "unarchive") }, leave = true) }
     }
 
-    fun unarchive(id: String) = action(id, "unarchive") { toast.value = Toast("Back in Active") }
+    fun unarchive(id: String) = action(id, "unarchive") { toast.value = Toast(tr("Back in Active")) }
 
     /** Hides the task until `until` (ms). */
     fun remind(id: String, until: Long) =
-        action(id, "remind", mapOf("until" to until)) { decided(id, "Reminder set · back ${RemindTimes.text(until)}", undo = { action(id, "unremind") }, leave = true) }
+        action(id, "remind", mapOf("until" to until)) { decided(id, tr("Reminder set · back {when}", "when" to RemindTimes.text(until)), undo = { action(id, "unremind") }, leave = true) }
 
     /** The agent's own reminder: a remind option of a card (`askId`, `option`) or a remind step of the done card (`step`).
      *  The server reads its time and keeps its follow-up. */
     fun remindFrom(id: String, from: Map<String, Any?>) =
         action(id, "remind", from) {
             val until = tasks.value.firstOrNull { it.id == id }?.remindAt?.toLong()
-            decided(id, until?.let { "Reminder set · back ${RemindTimes.text(it)}" } ?: "Reminder set", undo = { action(id, "unremind") }, leave = true)
+            decided(id, until?.let { tr("Reminder set · back {when}", "when" to RemindTimes.text(it)) } ?: tr("Reminder set"), undo = { action(id, "unremind") }, leave = true)
         }
 
     /** Priority on for `minutes` (null: until turned off), or off (POST /api/tasks/<id>/priority). */
@@ -876,7 +878,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     fun stop(id: String) = action(id, "stop")
     fun resume(id: String) = action(id, "resume")
     /** A task that waits for room (Task.placeWait, server/placement.ts) starts on the server now, as the web's Start now. */
-    fun startNow(id: String) = action(id, "start-now") { toast.value = Toast("Started on the server.") }
+    fun startNow(id: String) = action(id, "start-now") { toast.value = Toast(tr("Started on the server.")) }
     fun rename(id: String, title: String) { if (title.isNotBlank()) action(id, "rename", mapOf("title" to title.trim())) }
 
     /** The folders, places and models for a new task. */
@@ -959,7 +961,7 @@ class Store(app: Application) : AndroidViewModel(app) {
                 starting.remove(id)
                 tasks.value = tasks.value.filter { it.id != id }
                 if (openTask.value == id) open(null)
-                notStarted.value = NotStarted("The task did not start: " + (e.message ?: "no answer."), Shared(prompt, files))
+                notStarted.value = NotStarted(tr("The task did not start: {error}", "error" to (e.message ?: tr("no answer."))), Shared(prompt, files))
             }
         }
     }
@@ -996,8 +998,8 @@ class Store(app: Application) : AndroidViewModel(app) {
             hidden.value = hidden.value - id
             if (!ok) return@launch
             when (name) {
-                "archive" -> toast.value = Toast(if (t.hasWorkflow) "Back in Workflows" else "Archived", undo = { action(id, "unarchive") })
-                "remind" -> toast.value = Toast("Reminder set · back ${RemindTimes.text(until)}", undo = { action(id, "unremind") })
+                "archive" -> toast.value = Toast(if (t.hasWorkflow) tr("Back in Workflows") else tr("Archived"), undo = { action(id, "unarchive") })
+                "remind" -> toast.value = Toast(tr("Reminder set · back {when}", "when" to RemindTimes.text(until)), undo = { action(id, "unremind") })
             }
         }
     }
@@ -1007,7 +1009,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         val who = viewer.person ?: ""
         val pins = Pins.after(t, who, on, System.currentTimeMillis().toDouble())
         tasks.value = tasks.value.map { if (it.id == t.id) it.copy(pins = pins, pinned = null) else it }
-        act(t.id, "pin", mapOf("on" to on)) { ok -> if (ok) toast.value = Toast(if (on) "Pinned" else "Unpinned") else refresh() }
+        act(t.id, "pin", mapOf("on" to on)) { ok -> if (ok) toast.value = Toast(if (on) tr("Pinned") else tr("Unpinned")) else refresh() }
     }
 
     /** Mark a task read (looked at) or unread for me (POST /api/tasks/<id>/seen {unread}); the title turns bold or plain at once. */
@@ -1046,7 +1048,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             VoiceOutbox.send(ctx, id, voice, Attachments.compose(prompt, paths), null, VoiceOutbox.NewTask(cwd, place, provider, model)) { err ->
                 sending.value = false
                 if (err == null) { shared.value = null; done(); openNew(id) }
-                else error.value = "The task did not start: $err Your recording is kept in New task."
+                else error.value = tr("The task did not start: {error} Your recording is kept in New task.", "error" to err)
             }
         }
     }
