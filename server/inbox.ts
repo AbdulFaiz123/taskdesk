@@ -57,6 +57,19 @@ function save(person: string | null, data: InboxData) {
 }
 
 const str = (v: unknown, max = 400): string | undefined => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
+/** The choices of a `waits` (the agent's buttons in the thread): at most 6, each with a short label. */
+export function cleanOptions(v: unknown): { label: string; reply?: string }[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const out: { label: string; reply?: string }[] = [];
+  for (const o of v) {
+    const label = str(typeof o === 'string' ? o : (o as { label?: unknown })?.label, 80);
+    if (!label || out.some((x) => x.label === label)) continue;
+    const reply = typeof o === 'object' && o ? str((o as { reply?: unknown }).reply, 600) : undefined;
+    out.push(reply && reply !== label ? { label, reply } : { label });
+    if (out.length === 6) break;
+  }
+  return out.length ? out : undefined;
+}
 const num = (v: unknown): number | undefined => {
   if (typeof v === 'number' && Number.isFinite(v)) return v < 1e12 ? v * 1000 : v; // seconds (Slack, Telegram) or ms
   if (typeof v === 'string' && v.trim()) {
@@ -149,6 +162,7 @@ export function markResearching(person: string | null, id: string, on: boolean) 
   if (on) {
     t.researching = Date.now();
     t.waits = undefined;
+    t.waitOptions = undefined;
   } else t.researching = undefined;
   save(person, data);
 }
@@ -354,12 +368,14 @@ export function updateThread(person: string | null, id: string, body: Record<str
   if (body.snoozeUntil !== undefined) t.snoozeUntil = num(body.snoozeUntil) ?? undefined;
   if (body.draft !== undefined) setDraftOn(t, body.draft, by);
   // The session's result: a draft, or what it needs from the person (it cannot answer alone).
+  // With it, up to 6 choices the person picks with one click (`options`; each a label and the reply its agent gets).
   if (body.waits !== undefined) {
-    t.waits = str(body.waits, 600);
+    t.waits = str(body.waits, 1500);
+    t.waitOptions = t.waits ? cleanOptions(body.options) : undefined;
     if (t.waits && t.state !== 'done') t.state = 'needs';
   }
   if (by === 'agent' && (body.draft !== undefined || body.waits !== undefined || body.researching === false)) t.researching = undefined;
-  if (by === 'agent' && body.draft) t.waits = undefined;
+  if (by === 'agent' && body.draft) (t.waits = undefined), (t.waitOptions = undefined);
   t.updatedAt = Date.now();
   save(person, data);
   return t;
@@ -400,6 +416,7 @@ export function markSent(person: string | null, id: string, body: Record<string,
     if (!t.messages.some((m) => m.id === id)) t.messages = [...t.messages, { id, from: 'Me', fromMe: true, at, text, url: str(body.url, 1000) }].slice(-MAX_MESSAGES);
     t.state = body.state !== undefined ? cleanState(body.state) : 'handled';
     t.waits = undefined;
+    t.waitOptions = undefined;
     t.lastAt = at;
     t.updatedAt = at;
     save(person, data);
@@ -456,6 +473,7 @@ export function answeredToDone(person: string | null, now = Date.now()): InboxTh
     if (!t.messages.at(-1)?.fromMe) continue;
     t.state = 'done';
     t.waits = undefined;
+    t.waitOptions = undefined;
     t.unread = false;
     t.updatedAt = now;
     out.push(t);

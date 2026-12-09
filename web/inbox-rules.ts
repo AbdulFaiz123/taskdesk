@@ -61,6 +61,8 @@ export type InboxThread = {
   researching?: number;
   /** The session could not answer alone: what it needs from the person (one or two lines). */
   waits?: string;
+  /** Choices for what it needs: buttons in the thread; a click sends `reply` (else the label) to its agent. */
+  waitOptions?: { label: string; reply?: string }[];
 };
 
 export type StyleProfile = { text: string; samples: number; at: number; by: "agent" | "person" };

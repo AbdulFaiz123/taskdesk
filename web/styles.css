@@ -3715,6 +3715,11 @@ a.ib-at:hover { text-decoration: underline; }
 .ib-waits { display: flex; flex-direction: column; gap: 2px; margin: 0 0 10px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, #d97706 10%, transparent); color: var(--ink); font-size: var(--fs-sm); line-height: 19px; }
 .ib-waits b { color: #a16207; font-size: var(--fs-xs); font-weight: 600; }
 @media (prefers-color-scheme: dark) { .ib-waits b { color: #f2c46b; } }
+.ib-waits > span { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ib-waits-opts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ib-waits-opts .btn { background: var(--surface); }
+.ib-waits-opts .btn.picked, .ib-waits-opts .btn.picked:disabled { opacity: 1; border-color: var(--action); color: var(--action); }
+.ib-waits-opts .btn:disabled:not(.picked) { opacity: 0.5; }
 .ib-nosession { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 8px; padding: 32px 28px; }
 .ib-nosession h3 { margin: 0; font-size: var(--fs-lg, 16px); font-weight: 600; }
 .ib-nosession p { margin: 0 0 6px; max-width: 340px; line-height: 20px; font-size: var(--fs-sm); }
