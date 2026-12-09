@@ -15,6 +15,7 @@ import { RowMenu } from "./RowMenu.tsx";
 import { moveInOrder } from "./team.ts";
 import { record } from "./undo.ts";
 import { useT } from "./i18n.ts";
+import { Segmented } from "./ui.tsx";
 
 export const FALLBACK_INFO: Record<
   Fallback["by"],
@@ -128,25 +129,13 @@ export const SubscriptionOrder = forwardRef<
           <div className="mrow-main mrow-mode">
             <span className="mrow-name muted">{tr("Next one")}</span>
             <span className="mrow-fill" />
-            <span
-              className="seg"
-              role="radiogroup"
-              aria-label={tr("Which subscription goes next")}
-            >
-              {(Object.keys(FALLBACK_INFO) as Fallback["by"][]).map((by) => (
-                <button
-                  key={by}
-                  type="button"
-                  role="radio"
-                  aria-checked={fb.by === by}
-                  className={fb.by === by ? "on" : ""}
-                  data-tip={tr(FALLBACK_INFO[by].tip)}
-                  onClick={() => pick(by)}
-                >
-                  {tr(FALLBACK_INFO[by].label)}
-                </button>
-              ))}
-            </span>
+            <Segmented
+              as="span"
+              label={tr("Which subscription goes next")}
+              value={fb.by}
+              onChange={pick}
+              options={(Object.keys(FALLBACK_INFO) as Fallback["by"][]).map((by) => ({ value: by, label: tr(FALLBACK_INFO[by].label), tip: tr(FALLBACK_INFO[by].tip) }))}
+            />
           </div>
         </div>
         {ready.map((id, i) => {

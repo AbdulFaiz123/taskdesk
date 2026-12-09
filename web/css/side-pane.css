@@ -50,10 +50,7 @@
 .sp-list svg { width: 14px; height: 14px; color: var(--ink-muted); flex: none; }
 .sp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-size { font-size: var(--fs-xs); color: var(--ink-faint); }
-.sp-modes { display: inline-flex; padding: 2px; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); }
-.sp-modes button { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 0; border-radius: var(--radius-2xs); background: none; color: var(--ink-muted); font: inherit; font-size: var(--fs-xs); }
-.sp-modes button svg { width: 12px; height: 12px; }
-.sp-modes button.on { background: var(--sidebar-sel); color: var(--ink); }
+.sp-modes { margin: 0; }
 .sp-save { font-size: var(--fs-xs); color: var(--ink-muted); }
 .sp-save.error { color: var(--danger); }
 .sp-file { display: flex; flex-direction: column; min-height: 100%; }

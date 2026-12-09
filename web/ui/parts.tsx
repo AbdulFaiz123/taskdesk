@@ -105,6 +105,26 @@ export function Empty({ size = "md", center, boxed, page, icon, title, actions, 
   );
 }
 
+export type SegOption<T extends string> = { value: T; label: ReactNode; tip?: string; disabled?: boolean; count?: number };
+
+/** A row of options where one is picked (a radio group), or tabs over one view (`tabs`). `label` names the group for
+ *  screen readers; `count` shows a small number after an option's label. */
+export function Segmented<T extends string>({ value, onChange, options, label, tabs = false, as: Tag = "div", className }: { value: T; onChange: (v: T) => void; options: SegOption<T>[]; label?: string; tabs?: boolean; as?: "div" | "span" | "nav"; className?: string }) {
+  return (
+    <Tag className={className ? `seg ${className}` : "seg"} role={tabs ? "tablist" : "radiogroup"} aria-label={label}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button key={o.value} type="button" role={tabs ? "tab" : "radio"} {...(tabs ? { "aria-selected": on } : { "aria-checked": on })} className={on ? "on" : undefined} disabled={o.disabled} data-tip={o.tip} onClick={() => onChange(o.value)}>
+            {o.label}
+            {o.count !== undefined && <span className="seg-n">{o.count}</span>}
+          </button>
+        );
+      })}
+    </Tag>
+  );
+}
+
 /** A key as it shows in buttons, tooltips and the ? help. */
 export function Kbd({ children }: { children: ReactNode }) {
   return <kbd>{children}</kbd>;

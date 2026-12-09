@@ -9,7 +9,7 @@ import { api } from "./api.ts";
 import { OwnVaults } from "./PasswordVaults.tsx";
 import { useSiteLogins } from "./Mac.tsx";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
-import { Notice } from "./ui.tsx";
+import { Notice, Segmented } from "./ui.tsx";
 import { useT, useTN } from "./i18n.ts";
 
 type Manager = "onepassword" | "bitwarden" | "keepassxc";
@@ -160,20 +160,7 @@ export function PasswordsPage({ flash }: { flash: (text: string) => void }) {
           </>
         }
       >
-        <div className="seg" role="radiogroup" aria-label={tr("Password manager")}>
-          {(Object.keys(LABEL) as Manager[]).map((m) => (
-            <button
-              type="button"
-              key={m}
-              role="radio"
-              aria-checked={manager === m}
-              className={manager === m ? "on" : ""}
-              onClick={() => (setManager(m), setError(""))}
-            >
-              {LABEL[m]}
-            </button>
-          ))}
-        </div>
+        <Segmented label={tr("Password manager")} value={manager} onChange={(m) => (setManager(m), setError(""))} options={(Object.keys(LABEL) as Manager[]).map((m) => ({ value: m, label: LABEL[m] }))} />
         <div className="team-keyform" style={fields.length > 2 ? { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 } : undefined}>
           {fields.map(([k, placeholder, secret, optional], i) => (
             <input

@@ -17,7 +17,7 @@ import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
 import { t, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, fullest, providerGroups, providerLimit, vendorOrder, type Section, type Win } from './vendors.ts';
-import { Notice, Progress } from "./ui.tsx";
+import { Notice, Progress, Segmented } from "./ui.tsx";
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
 const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
@@ -459,13 +459,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           <div className="mrow-main mrow-mode">
             <span className="mrow-name muted">{tr('Automatic leans to')}</span>
             <span className="mrow-fill" />
-            <span className="seg" role="radiogroup" aria-label={tr('Automatic leans to')}>
-              {(Object.keys(ROUTE_MODE_INFO) as RouteMode[]).map((m) => (
-                <button key={m} type="button" role="radio" aria-checked={mode === m} className={mode === m ? 'on' : ''} data-tip={tr(ROUTE_MODE_INFO[m].tip)} onClick={() => pickMode(m)}>
-                  {tr(ROUTE_MODE_INFO[m].label)}
-                </button>
-              ))}
-            </span>
+            <Segmented as="span" label={tr('Automatic leans to')} value={mode} onChange={pickMode} options={(Object.keys(ROUTE_MODE_INFO) as RouteMode[]).map((m) => ({ value: m, label: tr(ROUTE_MODE_INFO[m].label), tip: tr(ROUTE_MODE_INFO[m].tip) }))} />
           </div>
         )}
       </div>

@@ -7,7 +7,7 @@ import { I } from "./icons.tsx";
 import { Md } from "./md.tsx";
 import { useT } from "./i18n.ts";
 import { baseName, closeTab, crumbs, humanSize, isMarkdown, joinPath, openTab, splitDiff, statusWord, tabKey, tabLabel, type FileDiff, type Pane, type PaneTab } from "./sidepane.ts";
-import { CloseX } from "./ui.tsx";
+import { CloseX, Segmented } from "./ui.tsx";
 
 type Props = {
   taskId: string;
@@ -332,19 +332,17 @@ function FileView({ taskId, folder, path, onFolder }: { taskId: string; folder: 
         <span className="sp-fill" />
         {save !== "idle" && <span className={`sp-save ${save}`}>{save === "saving" ? tr("Saving…") : save === "saved" ? tr("Saved") : tr("Not saved")}</span>}
         {file?.text != null && (
-          <div className="sp-modes" role="group" aria-label={tr("View")}>
-            {md && (
-              <button type="button" className={mode === "view" ? "on" : ""} onClick={() => setMode("view")}>
-                {tr("Rendered")}
-              </button>
-            )}
-            <button type="button" className={mode === "source" ? "on" : ""} onClick={() => setMode("source")}>
-              {tr("Source")}
-            </button>
-            <button type="button" className={mode === "edit" ? "on" : ""} onClick={() => setMode("edit")}>
-              <I.pencil /> {tr("Edit")}
-            </button>
-          </div>
+          <Segmented
+            className="sp-modes"
+            label={tr("View")}
+            value={mode}
+            onChange={setMode}
+            options={[
+              ...(md ? [{ value: "view" as const, label: tr("Rendered") }] : []),
+              { value: "source" as const, label: tr("Source") },
+              { value: "edit" as const, label: <><I.pencil /> {tr("Edit")}</> },
+            ]}
+          />
         )}
         <button type="button" className="icon-btn" onClick={copy} disabled={text == null} data-tip={copied ? tr("Copied") : tr("Copy the file")} aria-label={tr("Copy the file")}>
           {copied ? <I.check /> : <I.copy />}

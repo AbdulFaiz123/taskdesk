@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type InboxAuto, type ProviderStatus } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select, Notice, Empty, Button } from "./ui.tsx";
+import { Select, Notice, Empty, Button, Segmented } from "./ui.tsx";
 import { ago, Md } from "./md.tsx";
 import {
   avatarHue,
@@ -308,13 +308,7 @@ export function InboxList(props: {
     <div className="ib-page">
       <header className="ib-head">
         <h1>{tr("Inbox")}</h1>
-        <nav className="ib-views" role="tablist">
-          {(["inbox", "done", "snoozed"] as const).map((v) => (
-            <button key={v} type="button" role="tab" aria-selected={view === v} className={view === v ? "on" : ""} onClick={() => setView(v)}>
-              {v === "inbox" ? tr("Inbox") : v === "done" ? tr("Done") : tr("Snoozed")}
-            </button>
-          ))}
-        </nav>
+        <Segmented as="nav" tabs className="ib-views" label={tr("Views")} value={view} onChange={setView} options={[{ value: "inbox", label: tr("Inbox") }, { value: "done", label: tr("Done") }, { value: "snoozed", label: tr("Snoozed") }]} />
         <span className="ib-sp" />
         <button type="button" className={`btn sm ib-chan ${view === "channels" ? "on" : ""}`} aria-label={tr("Channels and style")} data-tip={tr("Channels and style")} onClick={() => setView(view === "channels" ? "inbox" : "channels")}>
           <I.gear /> <span className="ib-chan-label">{tr("Channels and style")}</span>

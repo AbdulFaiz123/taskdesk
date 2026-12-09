@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, CloseX, Dialog, Dot, Empty, Icon, IconButton, Kbd, Notice, Progress, Select, Spinner, Switch, type IconName } from "./ui.tsx";
+import { Badge, Button, CloseX, Dialog, Dot, Empty, Icon, IconButton, Kbd, Notice, Progress, Segmented, Select, Spinner, Switch, type IconName } from "./ui.tsx";
 import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS, DOT_TONES, NOTICE_TONES, PROGRESS_SIZES, PROGRESS_TONES } from "./ui/classes.ts";
 import { groupTokens, type TokenRow } from "./designsystem.ts";
 import { SetupRail } from "./SetupChecklist.tsx";
@@ -15,6 +15,18 @@ import { useT } from "./i18n.ts";
 
 const groups = groupTokens();
 const ICONS = Object.keys(I).filter((k) => typeof (I as Record<string, unknown>)[k] === "function").sort() as IconName[];
+
+function SegDemo() {
+  const tr = useT();
+  const [a, setA] = useState<"economy" | "balanced" | "quality">("balanced");
+  const [b, setB] = useState<"backlog" | "doing" | "done">("doing");
+  return (
+    <>
+      <Segmented label={tr("Automatic leans to")} value={a} onChange={setA} options={[{ value: "economy", label: tr("Economy") }, { value: "balanced", label: tr("Balanced") }, { value: "quality", label: tr("Quality") }]} />
+      <Segmented tabs label={tr("Bot work")} value={b} onChange={setB} options={[{ value: "backlog", label: tr("Backlog"), count: 4 }, { value: "doing", label: tr("Now"), count: 1 }, { value: "done", label: tr("Done"), count: 12 }]} />
+    </>
+  );
+}
 
 function Section({ id, title, note, children }: { id: string; title: string; note?: string; children: React.ReactNode }) {
   return (
@@ -206,6 +218,11 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           <Spinner size="sm" />
           <Kbd>⌘K</Kbd>
           <Kbd>esc</Kbd>
+        </div>
+      </Section>
+      <Section id="segmented" title={tr("Segmented")} note={tr("<Segmented>: one pick out of a few (a radio group), or tabs over one view with an optional count.")}>
+        <div className="dg-stack">
+          <SegDemo />
         </div>
       </Section>
       <Section id="empty" title={tr("Empty states")} note={tr("<Empty>: what a list, panel or page says when it has nothing or is loading.")}>

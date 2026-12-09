@@ -11,7 +11,7 @@ import { pausedTip, runJobNow, toggleJob } from './jobs.tsx';
 import { isMine } from './team.ts';
 import { getLang, langLocale, t, useT } from './i18n.ts';
 import { STATUS_LABEL, sortWork, type WorkItem, type WorkStatus } from './worklist.ts';
-import { Dot, Empty } from "./ui.tsx";
+import { Dot, Empty, Segmented } from "./ui.tsx";
 
 export type WorkTab = 'doing' | 'backlog' | 'jobs' | 'done';
 /** Opens the work list on a tab (`add`: and puts the cursor into "Add work"). App opens the panel first. */
@@ -229,14 +229,7 @@ export function WorkPanel({ task }: { task: Task }) {
   return (
     <section className="work" data-testid="work-list">
       <h3>{tr('Work')}</h3>
-      <div className="out-filters" role="tablist" aria-label={tr('Bot work')}>
-        {tabs.map(([id, label, n]) => (
-          <button key={id} type="button" role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)} data-tip={tr('Bot work: {tab} · ⌘K', { tab: label })}>
-            {label}
-            <span className="out-n">{n}</span>
-          </button>
-        ))}
-      </div>
+      <Segmented tabs className="out-filters" label={tr('Bot work')} value={tab} onChange={setTab} options={tabs.map(([id, label, n]) => ({ value: id, label, count: n, tip: tr('Bot work: {tab} · ⌘K', { tab: label }) }))} />
       {removed && (
         <div className="work-undo">
           {tr('Removed “{title}”', { title: removed.title })}

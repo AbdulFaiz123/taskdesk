@@ -11,7 +11,7 @@ import {
   type Parts,
 } from "./bugreport.ts";
 import { CloseButton } from "./surface.tsx";
-import { Notice } from "./ui.tsx";
+import { Notice, Segmented } from "./ui.tsx";
 import { useT, useTN } from "./i18n.ts";
 
 export type ReportOpen = {
@@ -177,26 +177,7 @@ export function BugReport({
       >
         <div className="bug-head">
           <h2>{kind === "bug" ? tr("Report a bug") : tr("Share an idea")}</h2>
-          <div className="seg" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={kind === "bug"}
-              className={kind === "bug" ? "on" : ""}
-              onClick={() => setKind("bug")}
-            >
-              {tr("Bug")}
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={kind === "idea"}
-              className={kind === "idea" ? "on" : ""}
-              onClick={() => setKind("idea")}
-            >
-              {tr("Idea")}
-            </button>
-          </div>
+          <Segmented tabs label={tr("Kind")} value={kind} onChange={setKind} options={[{ value: "bug", label: tr("Bug") }, { value: "idea", label: tr("Idea") }]} />
           <CloseButton onClose={onClose} />
         </div>
         <p className="dialog-lede">

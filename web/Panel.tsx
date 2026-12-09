@@ -18,7 +18,7 @@ import { planOf, showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
 import { t, uiLocale, useT } from './i18n.ts';
 import { contextPct, loadFolded, loadOrder, moveBy, moveTo, saveFolded, saveOrder, type SectionId, toggleFold } from './panelorder.ts';
-import { Dot, Progress } from "./ui.tsx";
+import { Dot, Progress, Segmented } from "./ui.tsx";
 
 const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
 const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
@@ -534,18 +534,7 @@ export function Panel({ task, events, info, onConnectors, onPreview, fullContext
                 {tr('Outputs')} <span className="pcount">{outputs.length}</span>
               </h3>
               {/* Filters only when they can split the list: two or more kinds have something. */}
-              {FILTERS.slice(1).filter((f) => outputs.some((o) => f.kinds.includes(o.kind))).length > 1 && <div className="out-filters" role="tablist">
-                {FILTERS.map((f) => {
-                  const n = outputs.filter((o) => f.kinds.includes(o.kind)).length;
-                  if (!n) return null;
-                  return (
-                    <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'on' : ''} onClick={() => setFilter(f.id)} disabled={!n}>
-                      {tr(f.label)}
-                      <span className="out-n">{n}</span>
-                    </button>
-                  );
-                })}
-              </div>}
+              {FILTERS.slice(1).filter((f) => outputs.some((o) => f.kinds.includes(o.kind))).length > 1 && <Segmented tabs className="out-filters" label={tr("Filter")} value={filter} onChange={setFilter} options={FILTERS.map((f) => ({ value: f.id, label: tr(f.label), count: outputs.filter((o) => f.kinds.includes(o.kind)).length })).filter((o) => o.count)} />}
               {shown.length > 0 && (
                 <div className="out-list">
                   {shown.map((o) => (

@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select, Empty } from "./ui.tsx";
+import { Select, Empty, Segmented } from "./ui.tsx";
 import { needsYou } from "./view.ts";
 import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, WHO, addFieldsFor, byDone, byPriority, cleanWho, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
@@ -818,22 +818,9 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
     <section ref={rootRef} className={`page issues-pg ${current ? "with-detail" : ""} ${side ? "beside" : ""}`} aria-label={tr("To-dos")}>
       <header className="is-top">
         {!side && <h1>{tr("To-dos")}</h1>}
-        <div className="seg is-seg is-who" role="tablist" aria-label={tr("Whose to-dos")}>
-          {WHO.map((w) => (
-            <button key={w.id} type="button" role="tab" aria-selected={who === w.id} className={who === w.id ? "on" : ""} onClick={() => setWho(w.id)} data-tip={`${tr(w.tip)} · F`}>
-              {tr(w.name)}
-            </button>
-          ))}
-        </div>
+        <Segmented tabs className="is-seg is-who" label={tr("Whose to-dos")} value={who} onChange={setWho} options={WHO.map((w) => ({ value: w.id, label: tr(w.name), tip: `${tr(w.tip)} · F` }))} />
         <span className="is-count">{tr("{n} open", { n: counts.open })}</span>
-        {!side && <div className="seg is-seg" role="tablist" aria-label={tr("View")}>
-          <button type="button" role="tab" aria-selected={view === "board"} className={view === "board" ? "on" : ""} onClick={() => setView("board")} data-tip={tr("Board · V")}>
-            {tr("Board")}
-          </button>
-          <button type="button" role="tab" aria-selected={view === "list"} className={view === "list" ? "on" : ""} onClick={() => setView("list")} data-tip={tr("List · V")}>
-            {tr("List")}
-          </button>
-        </div>}
+        {!side && <Segmented tabs className="is-seg" label={tr("View")} value={view} onChange={setView} options={[{ value: "board", label: tr("Board"), tip: tr("Board · V") }, { value: "list", label: tr("List"), tip: tr("List · V") }]} />}
         {view === "list" && (
           <Select className="is-select" value={listBy} onChange={(v) => setListBy(v as "status" | "who")} ariaLabel={tr("Group the list by")} options={[{ value: "status", label: tr("By status") }, { value: "who", label: tr("By who") }]} />
         )}
