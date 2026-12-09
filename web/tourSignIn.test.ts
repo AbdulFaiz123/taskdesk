@@ -29,3 +29,13 @@ test('GitHub: recognize the device code and start the prompt without a visible t
   assert.deepEqual(tourSignIn(output, 'github'), { url, code: '1A2B-3C4D', pasteCode: false, startDevicePrompt: true });
   assert.equal(tourSignIn('See https://github.com/settings/tokens\n', 'github'), null);
 });
+
+test('GitHub without prompts (GH_PROMPT_DISABLED): the code and link show, nothing is typed into the terminal', () => {
+  const url = 'https://github.com/login/device';
+  const output = '\x1b]11;?\x1b\\\x1b[6n\x1b[0;33m!\x1b[0m Did you know that expiring tokens can be requested with \x1b[0;1;39m--expiring\x1b[0m? Read more at https://gh.io/gh-expiring-tokens\r\n\r\n'
+    + '\x1b[0;31m!\x1b[0m Failed to copy one-time code to clipboard\r\n  exit status 1\r\n'
+    + '\x1b[0;33m!\x1b[0m First copy your one-time code: \x1b[0;1;39m434E-C9C5\x1b[0m\r\n'
+    + '\x1b[0;1;39mOpen this URL\x1b[0m to continue in your web browser: ' + url;
+  assert.deepEqual(tourSignIn(output, 'github'), { url, code: '434E-C9C5', pasteCode: false });
+  assert.deepEqual(tourSignIn(output + '\r\n', 'github'), { url, code: '434E-C9C5', pasteCode: false });
+});

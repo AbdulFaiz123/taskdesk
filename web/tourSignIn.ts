@@ -14,8 +14,10 @@ export function tourSignIn(output: string, provider: BrowserProvider): (SignIn &
   const end = Math.max(output.lastIndexOf('\n'), output.lastIndexOf('\r'));
   if (end < 0) return null;
   const terminal = plainText(output);
-  // gh often writes its last prompt without a trailing newline; its device URL has a fixed address.
-  const text = provider === 'github' && /press enter to open https:\/\/github\.com\/login\/device(?:\s|$)/i.test(terminal)
+  // gh often writes its last line without a trailing newline; its device URL has a fixed address. Without prompts
+  // (GH_PROMPT_DISABLED, server/github.ts) it says "Open this URL to continue in your web browser: <url>" and waits;
+  // older runs asked "Press Enter to open <url> in your browser...".
+  const text = provider === 'github' && /(?:press enter to open|open this url to continue in your web browser:) https:\/\/github\.com\/login\/device(?:\s|$)/i.test(terminal)
     ? terminal : output.slice(0, end + 1);
   const found = signInFrom(text, (link) => {
     try {

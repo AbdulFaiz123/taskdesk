@@ -240,7 +240,7 @@ ${o.report}
 \`\`\`
 
 Do it like this:
-1. GitHub login: \`gh auth status\`. Not signed in: an ask_user card with the command \`GH_BROWSER=true gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git\` (${o.n} presses Enter and types the code at github.com/login/device), then wait. Never ask for a token.
+1. GitHub login: \`gh auth status\`. Not signed in: an ask_user card with the command \`GH_PROMPT_DISABLED=1 GH_BROWSER=true gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git\` (it shows a one-time code; ${o.n} types it at github.com/login/device), then wait. Never ask for a token.
 2. Read ${o.repo}'s CONTRIBUTING.md and its issue templates (\`.github/ISSUE_TEMPLATE\`) and follow them.
 3. Search open and closed issues and pull requests for the same thing (\`gh search issues --repo ${o.repo} …\`, a few wordings). Already there: add a comment with what is new (versions, the stack trace, ${o.n}'s words) instead of a new issue, and a 👍 reaction.
 4. Everything you post is public. Post nothing private: no names, emails, hosts, IPs, home paths, tokens, task or chat text, customer data. Start from the masked report and leave out what does not help the team; when in doubt, leave it out.
