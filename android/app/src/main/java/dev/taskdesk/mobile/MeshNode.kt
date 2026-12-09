@@ -143,6 +143,7 @@ object MeshNode {
     }
 
     private fun stopLocked() {
+        failingSince = 0L
         if (running == null) return
         running = null; runningFor = null
         runCatching { engine.stop() }
@@ -151,14 +152,16 @@ object MeshNode {
     /**
      * Starts the node again when a request through it got no answer (`Api`): at most every [RETRY_GAP_MS] (a server
      * that is really down does not make it start again and again) and never within [SETTLE_MS] of a network change
-     * (the running node is finding its new path then; a start would only cut it off for longer). `reason` goes into
-     * the error log. False: not running for this server, too soon, or settling.
+     * (the running node is finding its new path then; a start would only cut it off for longer), unless its requests
+     * have got no answer for [STUCK_MS]: then it did not find its path, and the phone may report one change after
+     * another, so waiting for a quiet network would keep the app offline until it goes to the background. `reason`
+     * goes into the error log. False: not running for this server, too soon, or settling.
      */
     suspend fun restart(link: MeshLink, reason: String, force: Boolean = false, startAgain: Boolean = true, now: Long = System.currentTimeMillis()): Boolean {
         val did = lock.withLock {
             if (running == null || runningFor != link) return@withLock false
             if (!force && now - lastRestart < RETRY_GAP_MS) return@withLock false
-            if (!force && now - lastChange < SETTLE_MS) return@withLock false
+            if (!force && settling(now)) return@withLock false
             lastRestart = now
             withContext(Dispatchers.IO) { stopLocked() }
             true
@@ -172,13 +175,22 @@ object MeshNode {
 
     const val RETRY_GAP_MS = 15_000L
     const val SETTLE_MS = 10_000L
+    const val STUCK_MS = 20_000L
     @Volatile private var lastRestart = 0L
     @Volatile private var lastChange = 0L
     @Volatile private var lastNetwork: String? = null
+    /** Requests through the node have got no answer without a break since then; 0 once one got an answer. */
+    @Volatile private var failingSince = 0L
 
-    /** The phone's network changed within the last [SETTLE_MS]: a read that failed is worth one more try on the same
-     *  node after a moment (`Api`). */
-    fun settling(now: Long = System.currentTimeMillis()): Boolean = now - lastChange < SETTLE_MS
+    /** The phone's network changed within the last [SETTLE_MS] and the node is not stuck: a read that failed is worth
+     *  one more try on the same node after a moment (`Api`). */
+    fun settling(now: Long = System.currentTimeMillis()): Boolean =
+        now - lastChange < SETTLE_MS && !(failingSince != 0L && now - failingSince >= STUCK_MS)
+
+    /** A request through the node got an answer from the server (`Api`). */
+    fun answered() { failingSince = 0L }
+    /** A request through the node got no answer (`Api`). */
+    fun noAnswer(now: Long = System.currentTimeMillis()) { if (failingSince == 0L) failingSince = now }
 
     private val changes = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     /** One item after the node was told of a network change with a usable network: the list and the open chat load
@@ -206,7 +218,7 @@ object MeshNode {
     }
 
     /** Tests: forget the last network, the last start-again and the last change. */
-    internal fun resetWatchForTest() { lastNetwork = null; lastRestart = 0L; lastChange = 0L }
+    internal fun resetWatchForTest() { lastNetwork = null; lastRestart = 0L; lastChange = 0L; failingSince = 0L }
 
     private fun watchNetwork(ctx: Context) {
         val cm = ctx.getSystemService(ConnectivityManager::class.java) ?: return

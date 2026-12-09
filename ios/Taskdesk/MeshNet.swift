@@ -92,7 +92,7 @@ enum MeshNet {
 
     /// Ends the node (the app went to the background). The next request starts it again.
     static func stop() {
-        lock.withLock { inFront = false }
+        lock.withLock { inFront = false; failingSince = nil }
         guard current != nil else { return }
         lock.withLock { running = nil; runningFor = nil }
         queue.async { MobileStop() }
@@ -104,13 +104,15 @@ enum MeshNet {
 
     /// Starts the node again: when a request through it got no answer (`API.send`), at most every `retryGap` seconds
     /// (a server that is really down does not make it start again and again), and never within `settle` seconds of a
-    /// network change (the running node is finding its new path then; a start would only cut it off for longer).
-    /// `reason` goes into the error log. Nothing happens when the node is not running for this server.
+    /// network change (the running node is finding its new path then; a start would only cut it off for longer),
+    /// unless its requests have failed for `stuckAfter` seconds: then the node did not find its path, and the phone may
+    /// report one change after another, so waiting for a quiet network would keep the app offline until it goes to the
+    /// background. `reason` goes into the error log. Nothing happens when the node is not running for this server.
     static func restart(_ server: MeshServer, reason: String, force: Bool = false, startAgain: Bool = true) {
         let go = lock.withLock { () -> Bool in
             guard runningFor == server, running != nil else { return false }
             if !force, Date().timeIntervalSince(lastRestart) < retryGap { return false }
-            if !force, Date().timeIntervalSince(lastChange) < settle { return false }
+            if !force, settlingLocked() { return false }
             lastRestart = Date()
             running = nil; runningFor = nil
             return true
@@ -125,10 +127,24 @@ enum MeshNet {
     static let settle: TimeInterval = 10
     nonisolated(unsafe) private static var lastRestart = Date.distantPast
     nonisolated(unsafe) private static var lastChange = Date.distantPast
+    /// Requests through the node have got no answer without a break since then; nil once one got an answer.
+    nonisolated(unsafe) private static var failingSince: Date?
+    static let stuckAfter: TimeInterval = 20
 
-    /// The phone's network changed within the last `settle` seconds: a request that failed is worth one more try on
-    /// the same node after a moment (`API.overNewNode`).
-    static var settling: Bool { lock.withLock { Date().timeIntervalSince(lastChange) < settle } }
+    /// The phone's network changed within the last `settle` seconds and the node is not stuck: a request that failed
+    /// is worth one more try on the same node after a moment (`API.overNewNode`).
+    static var settling: Bool { lock.withLock { settlingLocked() } }
+
+    private static func settlingLocked(now: Date = Date()) -> Bool {
+        guard now.timeIntervalSince(lastChange) < settle else { return false }
+        if let f = failingSince, now.timeIntervalSince(f) >= stuckAfter { return false }
+        return true
+    }
+
+    /// A request through the node got an answer from the server (`API.exchange`).
+    static func answered() { lock.withLock { failingSince = nil } }
+    /// A request through the node got no answer (`API.exchange`). `at`: tests only.
+    static func noAnswer(at now: Date = Date()) { lock.withLock { if failingSince == nil { failingSince = now } } }
 
     /// Posted on the main queue after the node was told of a network change: the list and the open chat load at once
     /// (and a few times more while the new path forms), so the app does not stay "offline" until its next poll.
@@ -184,7 +200,7 @@ enum MeshNet {
 
     /// Tests only: forget the last network and the last start-again; `front: false` keeps a test from starting a
     /// real node after a start-again.
-    static func resetWatchForTests(front: Bool) { lock.withLock { lastNetwork = nil; lastRestart = .distantPast; lastChange = .distantPast; inFront = front } }
+    static func resetWatchForTests(front: Bool) { lock.withLock { lastNetwork = nil; lastRestart = .distantPast; lastChange = .distantPast; failingSince = nil; inFront = front } }
 
     /// Leaves the server for good (unpair, or a new pairing): the node, its keys and a join key not used yet.
     /// `after`: a last request that must still go out over the node (Push.forget), at most 5 s.

@@ -164,4 +164,20 @@ class MeshNodeTest {
         assertFalse(MeshNode.restart(a, "test", now = 1_000_000 + MeshNode.SETTLE_MS - 1))
         assertTrue(MeshNode.restart(a, "test", now = 1_000_000 + MeshNode.SETTLE_MS))
     }
+
+    /** A node that still gets no answer STUCK_MS after its first failure starts again, also while the phone keeps
+     *  reporting network changes (each would otherwise hold it for SETTLE_MS more); an answer ends that. */
+    @Test
+    fun stuckNodeStartsAgainWhileTheNetworkKeepsChanging() = runBlocking {
+        MeshNode.ensure(a, "k")
+        MeshNode.networkChanged("100|wlan0|192.168.1.20", true, "wlan0", now = 1_000_000)
+        MeshNode.networkChanged("101|rmnet_data0|10.20.30.40", true, "rmnet_data0", now = 1_000_000)
+        MeshNode.noAnswer(now = 1_000_000)
+        assertTrue(MeshNode.settling(1_000_000 + 1))
+        MeshNode.answered()
+        MeshNode.noAnswer(now = 1_000_000)
+        MeshNode.networkChanged("100|wlan0|192.168.1.20", true, "wlan0", now = 1_000_000 + MeshNode.STUCK_MS)
+        assertFalse("stuck: no more waiting for a quiet network", MeshNode.settling(1_000_000 + MeshNode.STUCK_MS + 1))
+        assertTrue(MeshNode.restart(a, "test", now = 1_000_000 + MeshNode.STUCK_MS + 1))
+    }
 }

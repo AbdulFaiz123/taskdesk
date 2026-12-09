@@ -146,4 +146,29 @@ final class MeshNetTests: XCTestCase {
         MeshNet.restart(server, reason: "test", force: true)
         XCTAssertNil(MeshNet.current)
     }
+
+    /// A node that still gets no answer `stuckAfter` seconds after its first failure starts again, also while the
+    /// phone keeps reporting network changes (each one would otherwise hold it for `settle` seconds more); an answer
+    /// ends that.
+    func testStuckNodeStartsAgainWhileTheNetworkKeepsChanging() {
+        MeshNet.resetWatchForTests(front: false)
+        let keep = MeshNet.tell
+        MeshNet.tell = { _ in }
+        defer { MeshNet.tell = keep; MeshNet.resetWatchForTests(front: false) }
+        let server = MeshServer(control: "https://mesh.example.com", target: "taskdesk:5272")
+        let node = MeshNet.Endpoint(listen: "127.0.0.1:50123", secret: String(repeating: "cd", count: 32), ip: "")
+        MeshNet.setCurrentForTests(node, server: server)
+        MeshNet.networkChanged(to: "satisfied|en0/wifi|192.168.1.1", usable: true, primary: "en0")
+        MeshNet.networkChanged(to: "satisfied|pdp_ip0/cellular|", usable: true, primary: "pdp_ip0")
+        MeshNet.noAnswer()
+        XCTAssertTrue(MeshNet.settling, "failing only for a moment: still settling")
+        MeshNet.restart(server, reason: "test")
+        XCTAssertEqual(MeshNet.current, node)
+        MeshNet.answered()
+        MeshNet.noAnswer(at: Date().addingTimeInterval(-MeshNet.stuckAfter - 1))
+        MeshNet.networkChanged(to: "satisfied|en0/wifi|192.168.1.1", usable: true, primary: "en0")
+        XCTAssertFalse(MeshNet.settling, "stuck: no more waiting for a quiet network")
+        MeshNet.restart(server, reason: "test")
+        XCTAssertNil(MeshNet.current)
+    }
 }

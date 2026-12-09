@@ -106,21 +106,29 @@ class Api(private val pairing: Pairing) {
             // at all) may be a node that hangs on a network the phone has left. Right after a network change it is
             // finding its new path: a read waits a moment and goes out once more over the same node. Otherwise it
             // starts again (MeshNode.restart) and a read goes out once more over the new one. A change never goes out
-            // twice (it may have reached the server).
+            // twice (it may have reached the server). A connection the node's own proxy on 127.0.0.1 refused reached
+            // nothing: the node starts again at once and any request, a change too, goes out once more.
             val again = suspend {
                 if (MeshNode.settling()) kotlinx.coroutines.delay(1_500) else MeshNode.restart(mesh!!, "a request got no answer")
             }
             val first = try { once() } catch (e: IOException) {
                 if (mesh == null) throw e
                 ErrorLog.add("$method ${path.substringBefore('?')}: no answer over the Taskdesk network (${e.javaClass.simpleName})")
-                if (method != "GET") { if (!MeshNode.settling()) MeshNode.restart(mesh, "a request got no answer"); throw e }
-                again()
+                MeshNode.noAnswer()
+                if (e is java.net.ConnectException) {
+                    MeshNode.restart(mesh, "its proxy took no connection", force = true)
+                } else {
+                    if (method != "GET") { if (!MeshNode.settling()) MeshNode.restart(mesh, "a request got no answer"); throw e }
+                    again()
+                }
                 once()
             }
             val res = if (first.code == 502 && mesh != null) {
                 ErrorLog.add("$method ${path.substringBefore('?')}: HTTP 502 from the Taskdesk network")
+                MeshNode.noAnswer()
                 if (method == "GET") { first.close(); again(); once() } else { if (!MeshNode.settling()) MeshNode.restart(mesh, "a request got no answer"); first }
             } else first
+            if (mesh != null && res.code != 502) MeshNode.answered()
             res.use { r ->
                 r.header("ETag")?.let { seen?.put("etag", it) }
                 if (r.code == 304 && ifNoneMatch != null) { seen?.put("status", "304"); return@withContext "" }

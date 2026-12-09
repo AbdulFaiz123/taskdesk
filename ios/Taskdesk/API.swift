@@ -729,8 +729,17 @@ struct API {
     /// (MeshNet.restart). Right after a network change the node is finding its new path: a read waits a moment and
     /// goes out once more over the same node. Otherwise the node starts again and a read goes out once more over the
     /// new one. A change never goes out twice (it may have reached the server). nil: no second try.
-    private func overNewNode(_ r: URLRequest, method: String) async -> (Data, URLResponse)? {
+    /// `refused`: the node's own proxy on 127.0.0.1 took no connection (it is gone, e.g. after iOS took the app's
+    /// sockets while it slept). Nothing reached the server, so the node starts again at once and any request, a change
+    /// too, goes out once more.
+    private func overNewNode(_ r: URLRequest, method: String, refused: Bool = false) async -> (Data, URLResponse)? {
         guard let m = pairing.mesh else { return nil }
+        MeshNet.noAnswer()
+        if refused {
+            MeshNet.restart(m, reason: "its proxy took no connection", force: true)
+            do { try await ready() } catch { return nil }
+            return try? await API.session.data(for: fresh(r))
+        }
         if MeshNet.settling {
             guard method == "GET" else { return nil }
             try? await Task.sleep(for: .seconds(1.5))
@@ -781,7 +790,8 @@ struct API {
             }
         } catch {
             ErrorLog.add("\(method) \(API.logPath(path)): \(error.localizedDescription)")
-            guard let again = await overNewNode(r, method: method) else { throw APIError.offline(error.localizedDescription) }
+            let refused = (error as? URLError)?.code == .cannotConnectToHost
+            guard let again = await overNewNode(r, method: method, refused: refused) else { throw APIError.offline(error.localizedDescription) }
             (data, resp) = again
         }
         var code = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -793,6 +803,7 @@ struct API {
                 code = (resp as? HTTPURLResponse)?.statusCode ?? 0
             }
         }
+        if pairing.mesh != nil, code != 0, code != 502 { MeshNet.answered() }
         let etag = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag")
         if code == 304, ifNoneMatch != nil { return (Data(), etag, true) }
         guard (200 ..< 300).contains(code) else {
