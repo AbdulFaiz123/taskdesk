@@ -21,8 +21,8 @@ export function buttonClass(variant: ButtonVariant = "outline", size: ButtonSize
 
 /** `.icon-btn`: 30 px square (sm: 22 px, xs: 20 px for a × that closes or removes something), `on` for a pressed
  *  toggle, `danger` for a destructive one. */
-export function iconButtonClass(size: IconButtonSize = "md", opts: { on?: boolean; danger?: boolean } = {}, extra?: string) {
-  return join("icon-btn", size !== "md" && size, opts.on && "on", opts.danger && "danger", extra);
+export function iconButtonClass(size: IconButtonSize = "md", opts: { on?: boolean; danger?: boolean; glass?: boolean } = {}, extra?: string) {
+  return join("icon-btn", size !== "md" && size, opts.on && "on", opts.danger && "danger", opts.glass && "glass", extra);
 }
 
 /** `.badge` with a tone: neutral (grey), outline, ok (green: live, connected), bad (red: failed), warn, now (dark);

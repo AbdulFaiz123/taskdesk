@@ -196,6 +196,15 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           <CloseX label={tr("Close the example")} onClick={() => {}} />
           <span className="dg-cap">{tr("icon buttons")}</span>
         </div>
+        <div className="dg-line dg-media">
+          <IconButton glass label={tr("Zoom in")}>
+            <I.plus />
+          </IconButton>
+          <IconButton glass label={tr("Close")}>
+            <I.close />
+          </IconButton>
+          <span className="dg-cap">glass</span>
+        </div>
       </Section>
 
       <Section id="states" title={tr("Badges and states")}>

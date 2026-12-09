@@ -20,10 +20,11 @@ export function Button({ variant = "outline", size = "md", icon, kbd, tip, class
   );
 }
 
-/** A square button with only an icon: `label` is its accessible name and, unless `tip` says otherwise, its tooltip. */
-export function IconButton({ label, tip, size = "md", on, danger, className, type = "button", children, ...rest }: NativeButton & { label: string; tip?: string; size?: IconButtonSize; on?: boolean; danger?: boolean }) {
+/** A square button with only an icon: `label` is its accessible name and, unless `tip` says otherwise, its tooltip.
+ *  `glass` for controls over a photo or video (the lightbox): a light see-through face on the dark media. */
+export function IconButton({ label, tip, size = "md", on, danger, glass, className, type = "button", children, ...rest }: NativeButton & { label: string; tip?: string; size?: IconButtonSize; on?: boolean; danger?: boolean; glass?: boolean }) {
   return (
-    <button type={type} className={iconButtonClass(size, { on, danger }, className)} aria-label={label} aria-pressed={on === undefined ? undefined : on} data-tip={tip ?? label} {...rest}>
+    <button type={type} className={iconButtonClass(size, { on, danger, glass }, className)} aria-label={label} aria-pressed={on === undefined ? undefined : on} data-tip={tip ?? label} {...rest}>
       {children}
     </button>
   );

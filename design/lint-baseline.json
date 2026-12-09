@@ -125,7 +125,7 @@
     "svg-inline": 4
   },
   "web/Lightbox.tsx": {
-    "button-raw": 7,
+    "button-raw": 1,
     "dialog-raw": 1
   },
   "web/LinkChoice.tsx": {
@@ -378,12 +378,12 @@
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 148,
+    "color-raw": 144,
     "css-unset": 13,
     "font-size-raw": 24,
-    "radius-raw": 136,
+    "radius-raw": 135,
     "selector-dup": 11,
-    "styles-rule": 2759,
+    "styles-rule": 2757,
     "z-index-raw": 36
   }
 }

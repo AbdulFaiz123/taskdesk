@@ -30,6 +30,7 @@ test("every variant, size and tone has its CSS rule", () => {
   for (const t of DOT_TONES) assert.ok(has(`.dot.${t}`), `.dot.${t}`);
   for (const t of PROGRESS_TONES) if (t !== "neutral") assert.ok(has(`.progress.${t}`), `.progress.${t}`);
   for (const c of ["on", "sm", "square"]) assert.ok(has(`.chip-btn.${c}`), `.chip-btn.${c}`);
+  assert.ok(has(".icon-btn.glass"), ".icon-btn.glass");
   for (const c of ["sm", "interactive", "selected"]) assert.ok(has(`.card.${c}`), `.card.${c}`);
   for (const c of [".menu,", ".menu.up", ".menu-sep", ".menu-group", ".menu-label"]) assert.ok(has(c), c);
   for (const c of ["sm", "center", "boxed", "page"]) assert.ok(has(`.empty.${c}`), `.empty.${c}`);
@@ -58,6 +59,10 @@ test("emptyClass: size and layout flags", () => {
   assert.equal(emptyClass(), "empty");
   assert.equal(emptyClass("sm", { center: true, boxed: true }, "x"), "empty sm center boxed x");
   assert.equal(emptyClass("md", { page: true }), "empty page");
+});
+
+test("iconButtonClass: glass", () => {
+  assert.equal(iconButtonClass("md", { glass: true }, "x"), "icon-btn glass x");
 });
 
 test("cardClass: size, interactive, selected", () => {

@@ -663,10 +663,8 @@ textarea.polishing, input.polishing { color: var(--ink-faint); transition: color
 .lightbox-bar { position: absolute; top: 0; left: 0; right: 0; height: 52px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 20px; color: #f4f2ee; }
 .lightbox-name { flex: 1; min-width: 0; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: .85; }
 .lightbox-count { margin-left: 10px; opacity: .6; font-variant-numeric: tabular-nums; }
-.lightbox-btn { min-width: 34px; height: 34px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: rgba(255,255,255,.08); color: inherit; font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; text-decoration: none; }
-.lightbox-btn:hover { background: rgba(255,255,255,.16); }
-.lightbox-nav { position: absolute; top: 50%; translate: 0 -50%; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgba(255,255,255,.1); color: #f4f2ee; display: flex; align-items: center; justify-content: center; cursor: pointer; z-index: 1; }
-.lightbox-nav:hover { background: rgba(255,255,255,.2); }
+.lightbox-btn { width: auto; min-width: 34px; height: 34px; padding: 0 8px; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; text-decoration: none; }
+.lightbox-nav { position: absolute; top: 50%; translate: 0 -50%; z-index: 1; width: 44px; height: 44px; border-radius: 50%; }
 .lightbox-nav.prev { left: 12px; }
 .lightbox-nav.next { right: 12px; }
 /* Conductor style: the chat stays visible behind, blurred; the image sits on it with a shadow; a strip of previews below. */
