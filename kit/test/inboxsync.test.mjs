@@ -314,3 +314,139 @@ test('mirrorAction: Gmail labels for archive, inbox, read and unread; Slack mark
   const refused = async () => new Response('{"error":"forbidden"}', { status: 403 })
   assert.equal((await s.mirrorAction({ channel: 'email', connector: 'google-work', ext: 't9', action: 'archive' }, { fetcher: refused, dir })).ok, false)
 })
+
+test('Gmail quota: which errors wait, Retry-After, the pacer spaces requests and keeps to its budget', async () => {
+  assert.equal(s.isQuotaError({ status: 429 }), true)
+  assert.equal(s.isQuotaError({ status: 403, reasons: ['rateLimitExceeded'] }), true)
+  assert.equal(s.isQuotaError({ status: 403, message: "gmail.googleapis.com 403: Quota exceeded for quota metric 'Queries' … Total Query Cost" }), true)
+  assert.equal(s.isQuotaError({ status: 403, reasons: ['forbidden'], message: 'forbidden' }), false, 'a refusal is not waited on')
+  assert.equal(s.isQuotaError({ status: 404 }), false)
+  assert.equal(s.retryAfterMs('7'), 7000)
+  assert.equal(s.retryAfterMs(new Date(1_000_000 + 5000).toUTCString(), 1_000_000), 5000)
+  assert.equal(s.retryAfterMs(null), null)
+  let t = 0
+  const slept = []
+  const p = s.gmailPacer({ perMinute: 600, burst: 20, budget: 50, clock: () => t, sleep: async ms => { slept.push(ms); t += ms } })
+  await p.take(10)
+  await p.take(10)
+  assert.deepEqual(slept, [], 'the burst goes at once')
+  await p.take(10)
+  assert.deepEqual(slept, [1000], '600 units a minute: 10 more units after 1 s')
+  await p.take(10)
+  await p.take(10)
+  await assert.rejects(p.take(10), e => e.limited && /budget/.test(e.message), 'never more than the run budget')
+  const late = s.gmailPacer({ perMinute: 60, burst: 0, clock: () => 0, deadline: 500, sleep: async () => {} })
+  await assert.rejects(late.take(10), e => e.limited, 'no wait past the deadline')
+})
+
+/** A fake Gmail with scripted quota answers: `limit(path)` returns a Response to answer instead, or null. `inbox`: the
+ *  whole inbox (the mirror's list); `recent`: the first run's 3-day list. */
+function quotaGmail({ recent = [], inbox = recent, limit = () => null } = {}) {
+  const asked = []
+  const fetcher = async url => {
+    const u = new URL(url)
+    const ok = j => new Response(JSON.stringify(j), { status: 200 })
+    if (u.hostname === 'oauth2.googleapis.com') return ok({ access_token: 'ya29.fresh', expires_in: 3600 })
+    asked.push(u.pathname.replace('/gmail/v1/users/me', '') + u.search)
+    const l = limit(u.pathname)
+    if (l) return l
+    if (u.pathname.endsWith('/profile')) return ok({ emailAddress: 'me@example.com', historyId: '900' })
+    if (u.pathname.endsWith('/history')) return ok({ history: [] })
+    if (u.pathname.endsWith('/threads')) return ok({ threads: (u.searchParams.get('q').includes('newer_than') ? recent : inbox).map(id => ({ id })) })
+    const m = u.pathname.match(/\/threads\/([^/]+)$/)
+    if (m) return ok({ id: m[1], messages: [{ ...msg(`${m[1]}m`, 'Jane <jane@example.com>', 'Hi'), threadId: m[1] }] })
+    return new Response('{}', { status: 404 })
+  }
+  return { fetcher, asked }
+}
+const quota403 = () => new Response(JSON.stringify({ error: { code: 403, message: "Quota exceeded for quota metric 'Queries' and limit 'Queries per minute per user'", errors: [{ reason: 'rateLimitExceeded' }] } }), { status: 403 })
+
+function gmailSetup() {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
+    'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },
+  } }))
+  fs.mkdirSync(path.join(dir, 'google'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'google', 'me@example.com.json'), JSON.stringify({ token: 'ya29.ok', expiry: '2999-01-01T00:00:00Z', refresh_token: 'r', client_id: 'c', token_uri: 'https://oauth2.googleapis.com/token' }))
+  return { id: 'g', channel: 'email', connector: 'google-work', account: 'me@example.com' }
+}
+
+/** A fake clock: sleep moves it on and is recorded. */
+function fakeTime() {
+  const tm = { t: 0, slept: [] }
+  tm.clock = () => tm.t
+  tm.sleep = async ms => {
+    tm.slept.push(ms)
+    tm.t += ms
+  }
+  return tm
+}
+
+test('Gmail quota mid-run: waits and retries, then stops, keeps what it read, moves the cursor, and the next run goes on', async () => {
+  const src = gmailSetup()
+  const ids = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6']
+  const tm = fakeTime()
+  // From the third thread on, every threads.get is over quota.
+  const { fetcher, asked } = quotaGmail({ recent: ids, limit: p => (/\/threads\/a[3-6]$/.test(p) ? quota403() : null) })
+  const r = (await s.runSync({ sources: [src] }, { fetcher, dir, now: 1796690100_000, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual([r.ok, r.limited, r.cursor, r.catchup], [true, true, '900', true], 'not an error: the cursor moves on')
+  assert.deepEqual(r.threads.map(x => [x.ext, x.history]), [['a1', true], ['a2', true]], 'the threads read are kept')
+  assert.deepEqual(r.pending, ['a3', 'a4', 'a5', 'a6'].map(id => ({ id, history: true })), 'the rest waits, still history')
+  assert.equal(r.inbox, undefined, 'no mirror in a limited run')
+  assert.deepEqual(tm.slept.filter(ms => ms >= 2000), [2000, 4000, 8000, 16000], 'exponential backoff, QUOTA_RETRIES times')
+  assert.equal(asked.filter(a => a === '/threads/a3?format=full').length, s.QUOTA_RETRIES + 1)
+  assert.ok(!asked.some(a => a.startsWith('/threads/a4')), 'stops at once, does not hammer the rest')
+
+  // The next run: the quota is back. The waiting threads come first, the cursor goes on by history.
+  const ok = quotaGmail({ recent: ids })
+  const r2 = (await s.runSync({ sources: [{ ...src, cursor: r.cursor, pending: r.pending, known: ['a1', 'a2'] }] }, { fetcher: ok.fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual([r2.ok, r2.limited, r2.cursor, r2.pending, r2.catchup], [true, undefined, '900', undefined, undefined])
+  assert.deepEqual(r2.threads.map(x => [x.ext, x.history]), ['a3', 'a4', 'a5', 'a6'].map(id => [id, true]), 'no session for old catch-up mail')
+  assert.ok(ok.asked.some(a => a.startsWith('/history?startHistoryId=900')))
+  assert.ok(ok.asked.indexOf('/threads/a3?format=full') < ok.asked.findIndex(a => a.startsWith('/threads?')), 'the waiting threads before the mirror')
+  assert.deepEqual(r2.inbox, ids, 'the mirror again')
+})
+
+test('Gmail quota: Retry-After is waited for exactly, a limit before anything was read keeps the cursor, a run ends in time', async () => {
+  const src = gmailSetup()
+  const tm = fakeTime()
+  let once = true
+  const { fetcher } = quotaGmail({ limit: p => {
+    if (p.endsWith('/history')) return new Response(JSON.stringify({ history: [{ messagesAdded: [{ message: { id: 'x', threadId: 'b1' } }] }] }), { status: 200 })
+    if (p.endsWith('/threads/b1') && once) {
+      once = false
+      return new Response(JSON.stringify({ error: { code: 429, message: 'Too many requests' } }), { status: 429, headers: { 'retry-after': '7' } })
+    }
+    return null
+  } })
+  const r = (await s.runSync({ sources: [{ ...src, cursor: '800' }] }, { fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.ok(tm.slept.includes(7000), 'Retry-After: 7 s')
+  assert.ok(!tm.slept.includes(2000), 'not the backoff')
+  assert.deepEqual([r.ok, r.limited, r.catchup, r.threads.map(x => [x.ext, x.history])], [true, undefined, undefined, [['b1', undefined]]], 'new mail, not history: it gets its session')
+
+  // Over quota from the first request: nothing read, the cursor and the waiting threads stay as they were.
+  const down = quotaGmail({ limit: () => quota403() })
+  const waiting = [{ id: 'w1' }]
+  const r2 = (await s.runSync({ sources: [{ ...src, cursor: '800', pending: waiting }] }, { fetcher: down.fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.deepEqual([r2.ok, r2.limited, r2.cursor, r2.pending, r2.threads], [true, true, '800', waiting, []])
+
+  // A long Retry-After: the run ends instead of waiting past its time.
+  const slow = quotaGmail({ limit: () => new Response('{"error":{"code":429}}', { status: 429, headers: { 'retry-after': '120' } }) })
+  const t0 = tm.t
+  const r3 = (await s.runSync({ sources: [{ ...src, cursor: '800' }] }, { fetcher: slow.fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.equal(r3.limited, true)
+  assert.ok(tm.t - t0 <= s.RUN_MS, 'within the run time')
+})
+
+test('Gmail first run: only MIRROR_FETCH_FIRST unknown inbox threads; mirror label changes wait on a quota answer', async () => {
+  const src = gmailSetup()
+  const tm = fakeTime()
+  const inbox = Array.from({ length: 40 }, (_, i) => `m${i}`)
+  const { fetcher } = quotaGmail({ recent: [], inbox })
+  const r = (await s.runSync({ sources: [src] }, { fetcher, dir, clock: tm.clock, sleep: tm.sleep })).results[0]
+  assert.equal(r.threads.length, s.MIRROR_FETCH_FIRST)
+  assert.ok(r.threads.every(x => x.history))
+  let n = 0
+  const flaky = async (url, init) => (++n === 1 ? quota403() : new Response('{}', { status: 200 }))
+  assert.deepEqual(await s.mirrorAction({ channel: 'email', connector: 'google-work', ext: 't9', action: 'archive' }, { fetcher: flaky, dir, clock: tm.clock, sleep: tm.sleep }), { ok: true })
+  assert.equal(n, 2)
+})

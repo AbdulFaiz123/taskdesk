@@ -251,6 +251,21 @@ test('sync in code: a catch-up starts no sessions, a run starts at most MAX_SESS
   assert.equal(inbox.readInbox(null).sources.find((s) => s.id === src.id)!.sync!.cursor, '2');
 });
 
+test("sync in code: a run Gmail's quota ended early keeps its threads, moves the cursor and passes the waiting ones on", async () => {
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'quota@example.com', connector: 'google-quota' })).body.source;
+  const mail = (ext: string) => ({ ext, people: ['Ann'], messages: [{ id: `${ext}a`, from: 'Ann', fromMe: false, at: 10, text: 'Hi' }] });
+  sync.applyResults(null, [{ id: src.id, ok: true, cursor: '700', catchup: true, limited: true, threads: [mail('q1')], pending: [{ id: 'q2', history: true }, { id: 'q3', history: true }] }]);
+  const s = inbox.readInbox(null).sources.find((x) => x.id === src.id)!;
+  assert.deepEqual([s.sync!.cursor, s.sync!.ok, s.sync!.limited, s.sync!.pending!.map((p) => p.id)], ['700', true, true, ['q2', 'q3']]);
+  assert.ok(inbox.readInbox(null).threads.some((t) => t.ext === 'q1'), 'what it read is kept');
+  const next = sync.syncSources(inbox.readInbox(null).sources).find((x) => x.id === src.id)!;
+  assert.deepEqual([next.cursor, next.pending], ['700', [{ id: 'q2', history: true }, { id: 'q3', history: true }]], 'the next run reads them first');
+  // A whole run: nothing waits any more.
+  sync.applyResults(null, [{ id: src.id, ok: true, cursor: '710', threads: [] }]);
+  const after = inbox.readInbox(null).sources.find((x) => x.id === src.id)!.sync!;
+  assert.deepEqual([after.cursor, after.pending, after.limited], ['710', undefined, undefined]);
+});
+
 test('a thread at its message cap still sees a new message (by id, not by count)', async () => {
   const src = (await api('POST', '/api/inbox/sources', { channel: 'slack', account: 'Long DM', connector: 'slack-long' })).body.source;
   const msgs = Array.from({ length: 300 }, (_, i) => ({ id: `m${i}`, from: 'Ann', fromMe: false, at: i + 1, text: 'x' }));

@@ -32,6 +32,7 @@ export function syncSources(sources: InboxSource[], threads: Pick<InboxThread, '
       connector: s.connector,
       account: s.account,
       ...(s.sync?.cursor ? { cursor: s.sync.cursor } : {}),
+      ...(s.sync?.pending?.length ? { pending: s.sync.pending } : {}),
       // The conversations the Inbox has: Gmail's mirror reads only the ones it does not know; Slack reads the person's own
       // replies in these again (an answer written in Slack itself shows in the Inbox too).
       known: threads.filter((t) => t.source === s.id).map((t) => t.ext),
@@ -191,7 +192,17 @@ export function applyResults(person: string | null, results: SyncResult[], now =
     // The mirror: archived or read in Gmail is the same here (inbox.ts applyMirror).
     if (r.inbox) applyMirror(person, src.id, { inbox: r.inbox, unread: r.unread ?? [], complete: !!r.inboxComplete, unreadComplete: !!r.unreadComplete }, now);
     // A thread that could not be written is read again next time: the cursor stays.
-    setSourceSync(person, r.id, { cursor: failed ? src.sync?.cursor : (r.cursor ?? src.sync?.cursor), at: now, ok: true, connector: src.connector });
+    // Gmail's quota can end a run early: the threads it did not read wait in `pending` (the cursor still moves on).
+    const pending = failed ? [...(src.sync?.pending ?? []), ...(r.pending ?? [])].filter((x, i, a) => a.findIndex((y) => y.id === x.id) === i) : (r.pending ?? []);
+    if (r.limited) console.log(`[inbox-sync] ${src.id}: ${r.note ?? 'Gmail quota'}; ${pending.length} threads wait for the next run`);
+    setSourceSync(person, r.id, {
+      cursor: failed ? src.sync?.cursor : (r.cursor ?? src.sync?.cursor),
+      at: now,
+      ok: true,
+      connector: src.connector,
+      ...(pending.length ? { pending: pending.slice(0, 200) } : {}),
+      ...(r.limited ? { limited: true } : {}),
+    });
   }
   if (capped) console.log(`[inbox-sync] ${person ?? 'this computer'}: ${capped} more new conversations wait without a session (at most ${MAX_SESSIONS} per run)`);
   // Sorting turns for automatic mail come after the people's messages and only in the room left.

@@ -38,6 +38,9 @@ async function getJson(fetcher, url, token, init = {}) {
   if (!r.ok) {
     const e = new Error(`${new URL(url).hostname} ${r.status}${j?.error?.message ? `: ${j.error.message}` : ''}`)
     e.status = r.status
+    e.reasons = (j?.error?.errors ?? []).map(x => x?.reason).filter(Boolean)
+    if (j?.error?.status) e.reasons.push(j.error.status)
+    e.retryAfter = r.headers?.get?.('retry-after') ?? null
     throw e
   }
   return j
@@ -198,10 +201,125 @@ async function googleToken(c, fetcher, dir) {
 
 const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me'
 
-export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now = Date.now() } = {}) {
+// ---- Gmail quota ----
+// Gmail counts "quota units" per user and minute (Google's table: getProfile 1, history.list 2, threads.list 10,
+// threads.get 10, threads.modify 10). A new Google Cloud project gets 6,000 units per minute per user, and it cannot be
+// raised, so a first sync used to hit 403 "Quota exceeded" and start over every run. The sync now paces its requests
+// below GMAIL_UNITS_PER_MIN, spends at most RUN_UNITS per run (runs every 2 minutes, more after a send), waits and
+// retries on 403 quota / 429 (Retry-After, else backoff), and when it is still limited it stops the run and keeps what
+// it read: the cursor moves on and the threads not read yet wait in `pending` for the next run.
+export const GMAIL_COST = { profile: 1, history: 2, list: 10, thread: 10, modify: 10 }
+export const GMAIL_UNITS_PER_MIN = 4000
+/** Units one run may spend; the pacer lets this many go at once before it spaces requests out. */
+export const RUN_UNITS = 1500
+const BURST_UNITS = 300
+/** One sync run ends by then (the server gives the kit 110 s). */
+export const RUN_MS = 80_000
+export const QUOTA_RETRIES = 4
+const BACKOFF_MS = 2000
+const MAX_WAIT_MS = 60_000
+/** Threads waiting for a later run, at most. */
+export const PENDING_MAX = 200
+
+const QUOTA_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded', 'RESOURCE_EXHAUSTED'])
+/** Whether a Gmail error is a quota or rate limit (waiting helps), not a refusal. */
+export const isQuotaError = e => e?.status === 429 || (e?.status === 403 && ((e.reasons ?? []).some(r => QUOTA_REASONS.has(r)) || /quota exceeded|rate limit/i.test(String(e.message ?? ''))))
+
+/** Retry-After (seconds or an HTTP date) in ms, or null. */
+export function retryAfterMs(v, now = Date.now()) {
+  if (v == null || v === '') return null
+  const n = Number(v)
+  if (Number.isFinite(n)) return Math.max(0, n * 1000)
+  const t = Date.parse(String(v))
+  return Number.isFinite(t) ? Math.max(0, t - now) : null
+}
+
+const limitedError = why => Object.assign(new Error(`Gmail quota: ${why}`), { limited: true })
+
+/** Paces one run's Gmail requests: a token bucket of `perMinute` units (BURST_UNITS at once), at most `budget` units in
+ *  all, nothing that would end after `deadline`. `sleep` and `clock` are injectable for tests. */
+export function gmailPacer({ perMinute = GMAIL_UNITS_PER_MIN, burst = BURST_UNITS, budget = RUN_UNITS, deadline = Infinity, clock = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)) } = {}) {
+  const rate = perMinute / 60_000
+  let tokens = burst
+  let at = clock()
+  let spent = 0
+  const refill = () => {
+    const t = clock()
+    tokens = Math.min(burst, tokens + (t - at) * rate)
+    at = t
+  }
+  return {
+    clock,
+    sleep,
+    deadline,
+    get spent() {
+      return spent
+    },
+    async take(cost) {
+      if (spent + cost > budget) throw limitedError(`this run's budget of ${budget} units is used`)
+      refill()
+      if (tokens < cost) {
+        const wait = Math.ceil((cost - tokens) / rate)
+        if (clock() + wait > deadline) throw limitedError('no time left in this run')
+        await sleep(wait)
+        refill()
+      }
+      tokens -= cost
+      spent += cost
+    },
+    /** After a quota answer: the bucket is empty, so the next requests come slower. */
+    drain() {
+      tokens = Math.min(tokens, 0)
+      at = clock()
+    },
+  }
+}
+
+/** One Gmail request through the pacer: on a quota answer it waits (Retry-After, else 2, 4, 8, 16 s) and asks again,
+ *  QUOTA_RETRIES times; still limited, or no time left, it throws an error with `limited`. */
+export async function gmailCall(fetcher, token, pacer, p, cost, init) {
+  for (let attempt = 0; ; attempt++) {
+    await pacer.take(cost)
+    try {
+      return await getJson(fetcher, `${GMAIL}${p}`, token, init)
+    } catch (e) {
+      if (!isQuotaError(e)) throw e
+      pacer.drain()
+      const wait = Math.min(MAX_WAIT_MS, retryAfterMs(e.retryAfter, pacer.clock()) ?? BACKOFF_MS * 2 ** attempt)
+      if (attempt >= QUOTA_RETRIES) throw limitedError(`still limited after ${attempt + 1} tries (${e.message})`)
+      if (pacer.clock() + wait > pacer.deadline) throw limitedError(`no time left to wait (${e.message})`)
+      await pacer.sleep(wait)
+    }
+  }
+}
+
+/** `pending` from the input: [{id, history?}], deduplicated, at most PENDING_MAX. */
+const pendingOf = v => {
+  const seen = new Set()
+  const out = []
+  for (const x of Array.isArray(v) ? v : []) {
+    const id = typeof x === 'string' ? x : x?.id
+    if (typeof id !== 'string' || !id || seen.has(id)) continue
+    seen.add(id)
+    out.push({ id, ...(x?.history ? { history: true } : {}) })
+  }
+  return out.slice(0, PENDING_MAX)
+}
+
+export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now = Date.now(), clock = Date.now, sleep, deadline, budget, perMinute } = {}) {
   const token = await googleToken(c, fetcher, dir)
-  const get = p => getJson(fetcher, `${GMAIL}${p}`, token)
-  const profile = await get('/profile')
+  const pacer = gmailPacer({ clock, sleep, budget, perMinute, deadline: deadline ?? clock() + RUN_MS })
+  const get = (p, cost) => gmailCall(fetcher, token, pacer, p, cost)
+  const waiting = pendingOf(src.pending)
+  // Limited before anything new was read: the cursor and the waiting threads stay as they were.
+  const nothingYet = e => ({ cursor: src.cursor, threads: [], pending: waiting, limited: true, note: e.message })
+  let profile
+  try {
+    profile = await get('/profile', GMAIL_COST.profile)
+  } catch (e) {
+    if (e.limited) return nothingYet(e)
+    throw e
+  }
   const me = String(profile.emailAddress ?? src.account ?? '').toLowerCase()
   let ids = null
   // The mailbox's history id before reading: what is added while this run reads comes in the next run.
@@ -212,7 +330,7 @@ export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now
       let page = ''
       let done = false
       for (let i = 0; i < 5; i++) {
-        const h = await get(`/history?startHistoryId=${encodeURIComponent(src.cursor)}&historyTypes=messageAdded&labelId=INBOX&maxResults=500${page ? `&pageToken=${page}` : ''}`)
+        const h = await get(`/history?startHistoryId=${encodeURIComponent(src.cursor)}&historyTypes=messageAdded&labelId=INBOX&maxResults=500${page ? `&pageToken=${page}` : ''}`, GMAIL_COST.history)
         for (const e of h.history ?? []) for (const a of e.messagesAdded ?? []) if (a.message?.threadId) ids.add(a.message.threadId)
         if (!h.nextPageToken) {
           done = true
@@ -223,6 +341,7 @@ export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now
       // More than one run can read (a long outage, a mail burst): a catch-up of the newest threads instead.
       if (!done || ids.size > MAX_THREADS) ids = null
     } catch (e) {
+      if (e.limited) return nothingYet(e)
       if (e.status !== 404) throw e
       ids = null // the cursor is too old: read the recent inbox again
     }
@@ -232,50 +351,88 @@ export async function syncGmail(src, c, { fetcher = fetch, dir = CONFIG_DIR, now
   if (!ids) {
     const days = Math.max(1, Math.ceil((now - (src.since ?? now - FIRST_DAYS * DAY)) / DAY))
     const q = `in:inbox newer_than:${days}d`
-    const l = await get(`/threads?maxResults=${MAX_THREADS}&q=${encodeURIComponent(q)}`)
-    ids = new Set((l.threads ?? []).map(t => t.id))
-  }
-  const threads = []
-  for (const id of [...ids].slice(0, MAX_THREADS)) {
     try {
-      const t = gmailThread(await get(`/threads/${id}?format=full`), me)
-      if (t) threads.push(t)
+      const l = await get(`/threads?maxResults=${MAX_THREADS}&q=${encodeURIComponent(q)}`, GMAIL_COST.list)
+      ids = new Set((l.threads ?? []).map(t => t.id))
     } catch (e) {
+      if (e.limited) return nothingYet(e)
+      throw e
+    }
+  }
+  // What waits from an earlier run first, then what is new; the rest waits for the next run.
+  const queue = [...waiting]
+  const queued = new Set(queue.map(x => x.id))
+  for (const id of ids) if (!queued.has(id)) queue.push({ id, ...(catchup ? { history: true } : {}) })
+  const threads = []
+  let limited = null
+  let i = 0
+  for (; i < queue.length && threads.length < MAX_THREADS; i++) {
+    const { id, history } = queue[i]
+    try {
+      const t = gmailThread(await get(`/threads/${id}?format=full`, GMAIL_COST.thread), me)
+      if (t) threads.push(history ? { ...t, history: true } : t)
+    } catch (e) {
+      if (e.limited) {
+        limited = e
+        break
+      }
       if (e.status !== 404) throw e
     }
   }
+  const pending = queue.slice(i).slice(0, PENDING_MAX)
+  // A catch-up's own threads are history; one read from an earlier run's new mail is not, so the result says catch-up
+  // only when every thread it read is history (applyResults starts no session for `catchup` or `history`).
+  const isCatchup = catchup && threads.every(t => t.history)
+  const base = { cursor, threads, ...(pending.length ? { pending } : {}), ...(isCatchup ? { catchup: true } : {}) }
+  if (limited) return { ...base, pending, limited: true, note: limited.message }
   // The mirror: which threads are in the Gmail inbox now, which of them unread, and the ones in it the Inbox does not
   // know yet (`src.known`: the conversations it has), read as history (no sessions). `inboxComplete`: the whole inbox
-  // was listed, so a known thread missing from it was archived in Gmail.
+  // was listed, so a known thread missing from it was archived in Gmail. Limited here, the run ends without the mirror
+  // (the next run lists again).
   const list = async q => {
     const out = []
     let page = ''
-    for (let i = 0; i < MIRROR_PAGES; i++) {
-      const l = await get(`/threads?maxResults=100&q=${encodeURIComponent(q)}${page ? `&pageToken=${page}` : ''}`)
+    for (let n = 0; n < MIRROR_PAGES; n++) {
+      const l = await get(`/threads?maxResults=100&q=${encodeURIComponent(q)}${page ? `&pageToken=${page}` : ''}`, GMAIL_COST.list)
       out.push(...(l.threads ?? []).map(t => t.id))
       if (!l.nextPageToken) return { ids: out, complete: true }
       page = l.nextPageToken
     }
     return { ids: out, complete: false }
   }
-  const inbox = await list('in:inbox')
-  const unread = await list('in:inbox is:unread')
-  const known = new Set([...(src.known ?? []), ...threads.map(t => t.ext)])
+  let inbox, unread
+  try {
+    inbox = await list('in:inbox')
+    unread = await list('in:inbox is:unread')
+  } catch (e) {
+    if (e.limited) return { ...base, limited: true, note: e.message }
+    throw e
+  }
+  const known = new Set([...(src.known ?? []), ...threads.map(t => t.ext), ...pending.map(x => x.id)])
   const history = []
-  for (const id of inbox.ids.filter(x => !known.has(x)).slice(0, MIRROR_FETCH)) {
+  // The first run reads fewer of them: it already read the recent inbox.
+  const fetchMax = src.cursor ? MIRROR_FETCH : MIRROR_FETCH_FIRST
+  for (const id of inbox.ids.filter(x => !known.has(x)).slice(0, fetchMax)) {
     try {
-      const t = gmailThread(await get(`/threads/${id}?format=full`), me)
+      const t = gmailThread(await get(`/threads/${id}?format=full`, GMAIL_COST.thread), me)
       if (t) history.push({ ...t, history: true })
     } catch (e) {
+      // Limited: the rest are still unknown, so a later run reads them.
+      if (e.limited) {
+        limited = e
+        break
+      }
       if (e.status !== 404) throw e
     }
   }
-  return { cursor, threads: [...threads, ...history], inbox: inbox.ids, unread: unread.ids, inboxComplete: inbox.complete, unreadComplete: unread.complete, ...(catchup ? { catchup: true } : {}) }
+  return { ...base, threads: [...threads, ...history], inbox: inbox.ids, unread: unread.ids, inboxComplete: inbox.complete, unreadComplete: unread.complete, ...(limited ? { limited: true, note: limited.message } : {}) }
 }
 
-/** The mirror reads at most this many pages of 100 inbox threads, and adds at most MIRROR_FETCH unknown ones per run. */
+/** The mirror reads at most this many pages of 100 inbox threads, and adds at most MIRROR_FETCH unknown ones per run
+ *  (MIRROR_FETCH_FIRST on the first run). */
 export const MIRROR_PAGES = 5
 export const MIRROR_FETCH = 30
+export const MIRROR_FETCH_FIRST = 10
 
 // ---- Slack ----
 
@@ -620,13 +777,15 @@ export async function sendReply(s, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
  *  the inbox), `inbox` (back in it), `read`, `unread`. Slack has no inbox: only `read` of a direct message (conversations.mark up to `ts`).
  *  {channel, connector, account, ext, action, ts?} */
 const GMAIL_LABELS = { archive: { removeLabelIds: ['INBOX'] }, inbox: { addLabelIds: ['INBOX'] }, read: { removeLabelIds: ['UNREAD'] }, unread: { addLabelIds: ['UNREAD'] } }
-export async function mirrorAction(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
+export async function mirrorAction(a, { fetcher = fetch, dir = CONFIG_DIR, clock = Date.now, sleep } = {}) {
   const c = a?.connector ? connectorsOf(dir)[a.connector] : null
   const kind = adapterOf(a ?? {}, c)
   try {
     if (kind === 'gmail' && a.ext && GMAIL_LABELS[a.action]) {
       const token = await googleToken(c, fetcher, dir)
-      await getJson(fetcher, `${GMAIL}/threads/${encodeURIComponent(a.ext)}/modify`, token, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(GMAIL_LABELS[a.action]) })
+      // A label change is safe to repeat: on a quota answer it waits and tries again, for at most 30 s.
+      const pacer = gmailPacer({ clock, sleep, deadline: clock() + 30_000 })
+      await gmailCall(fetcher, token, pacer, `/threads/${encodeURIComponent(a.ext)}/modify`, GMAIL_COST.modify, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(GMAIL_LABELS[a.action]) })
       return { ok: true }
     }
     // Only a direct message (ext = the channel alone): in a channel or a sub-thread, conversations.mark would mark the
@@ -648,12 +807,14 @@ export async function mirrorAction(a, { fetcher = fetch, dir = CONFIG_DIR } = {}
   }
 }
 
-export async function runSync(input, { fetcher = fetch, dir = CONFIG_DIR, now = Date.now() } = {}) {
+export async function runSync(input, { fetcher = fetch, dir = CONFIG_DIR, now = Date.now(), clock = Date.now, sleep } = {}) {
   if (input?.list) return readable({ fetcher, dir })
   if (input?.send) return sendReply(input.send, { fetcher, dir })
   if (input?.mirror) return mirrorAction(input.mirror, { fetcher, dir })
   const conns = connectorsOf(dir)
   const results = []
+  // One deadline for the whole run, so several Gmail accounts together stay within the server's time for the kit.
+  const deadline = clock() + RUN_MS
   for (const src of input?.sources ?? []) {
     const c = src.connector ? conns[src.connector] : null
     const kind = adapterOf(src, c)
@@ -663,7 +824,7 @@ export async function runSync(input, { fetcher = fetch, dir = CONFIG_DIR, now = 
       continue
     }
     try {
-      const r = kind === 'gmail' ? await syncGmail(src, c, { fetcher, dir, now }) : await syncSlack(src, c, { fetcher, now })
+      const r = kind === 'gmail' ? await syncGmail(src, c, { fetcher, dir, now, clock, sleep, deadline }) : await syncSlack(src, c, { fetcher, now })
       results.push({ id: src.id, ok: true, ...r })
     } catch (e) {
       results.push({ id: src.id, ok: false, error: String(e.message ?? e).slice(0, 300) })

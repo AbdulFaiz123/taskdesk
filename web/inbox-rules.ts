@@ -84,7 +84,18 @@ export type InboxSource = {
   sync?: SourceSync;
 };
 
-export type SourceSync = { cursor?: string; at?: number; ok?: boolean; error?: string; unsupported?: boolean; connector?: string };
+export type SourceSync = {
+  cursor?: string;
+  at?: number;
+  ok?: boolean;
+  error?: string;
+  unsupported?: boolean;
+  connector?: string;
+  /** Gmail: threads the last run could not read yet (its quota); the next run reads them first. */
+  pending?: { id: string; history?: boolean }[];
+  /** Gmail's quota ended the last run early (what it read is kept; the next run goes on). */
+  limited?: boolean;
+};
 
 /** Drafts on their own: every new message from someone else gets its conversation's session, which researches it and
  *  writes a draft (or says what it needs), on a cheaper model than the person's tasks (Sonnet on Claude). */
