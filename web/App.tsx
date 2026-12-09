@@ -85,7 +85,7 @@ import { NetworkPage } from "./Network.tsx";
 import { BugReport, type ReportOpen } from "./BugReport.tsx";
 import { clientInfo, statusText, takeScreenshot } from "./bugreport.ts";
 import type { BugReportRow, ServerUpdate, UpdateChannel, VersionInfo } from "./api.ts";
-import { CHANNEL_CHOICES, channelName, failureState, kindLabel, nightlyLine, REPORT_CHOICES, updateLine, type CareReports, type CareStatus } from "./care.ts";
+import { CHANNEL_CHOICES, channelName, failureState, kindLabel, nightlyLine, REPORT_CHOICES, trackWarning, updateLine, type CareReports, type CareStatus } from "./care.ts";
 import { behindNotice, UPDATE_COMMAND } from "./behind.ts";
 import { autoHideMs, ended, serverFeed, type UpdateFeed } from "./updateprogress.ts";
 import { Toast, type ToastState } from "./Toast.tsx";
@@ -116,6 +116,7 @@ import { withFace } from "./botface.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { HireBot, type BuildExtra } from "./HireBot.tsx";
+import { Badge, Button } from "./ui.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
@@ -142,6 +143,9 @@ const desktopFront = () => {
 };
 type DesktopUpdater = {
   updateNow?: () => Promise<boolean | string>;
+  /** The channel this app updates on, and its switch (electron/preload.cjs). */
+  updateChannel?: () => Promise<UpdateChannel | null>;
+  setUpdateChannel?: (c: UpdateChannel) => Promise<UpdateChannel | null>;
   updateProgress?: () => Promise<UpdateFeed | null>;
   onUpdateProgress?: (cb: (p: UpdateFeed | null) => void) => () => void;
 };
@@ -1015,8 +1019,31 @@ export function App() {
     return () => clearInterval(t);
   }, [server, loadSrvUpdate]);
   /** An admin's change of the server's updates; the timer picks it up within seconds, so look again soon. */
+  // One track, SERVER = DESKTOP = MOBILE: the desktop app on a server follows the server's channel. Its own channel is
+  // read here; a change of the server's channel changes the app's with it, and the two are never left apart.
+  const [desktopChannel, setDesktopChannel] = useState<UpdateChannel | null>(null);
+  const readDesktopChannel = useCallback(() => {
+    desktopUpdater()?.updateChannel?.().then((c) => setDesktopChannel(c ?? null)).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (server) readDesktopChannel();
+  }, [server, readDesktopChannel]);
+  const matchDesktop = useCallback(
+    (c: UpdateChannel, say = true) => {
+      desktopUpdater()
+        ?.setUpdateChannel?.(c)
+        .then((now) => {
+          setDesktopChannel(now ?? null);
+          if (say && now === c) flash(tr("The desktop app follows the server: {channel}", { channel: tr(channelName(c)) }));
+        })
+        .catch(() => {});
+    },
+    [flash],
+  );
   const askSrvUpdate = useCallback(
     (r: { now?: true; channel?: UpdateChannel; auto?: boolean }, done: string) => {
+      // Only both at once: the desktop app moves with the server.
+      if (r.channel) matchDesktop(r.channel, false);
       api
         .setServerUpdate(r)
         .then((s) => {
@@ -1026,8 +1053,17 @@ export function App() {
         })
         .catch((e) => flash((e as Error).message));
     },
-    [flash, loadSrvUpdate],
+    [flash, loadSrvUpdate, matchDesktop],
   );
+  // A desktop app that is on another channel than its server (a fresh install, a server switched elsewhere) takes the
+  // server's channel by itself, once per difference.
+  const followed = useRef("");
+  useEffect(() => {
+    const sc = srvUpdate?.channel;
+    if (!server || !sc || !desktopChannel || sc === desktopChannel || followed.current === `${sc}>${desktopChannel}`) return;
+    followed.current = `${sc}>${desktopChannel}`;
+    matchDesktop(sc);
+  }, [server, srvUpdate?.channel, desktopChannel, matchDesktop]);
   // Everyone of a server with the update timer can update it now; channel and automatic updates stay an admin's.
   const srvUpdater = server && !!srvUpdate?.installed;
   // How far the code this service runs is behind the newest Taskdesk (server/serverversion.ts). On a server it comes
@@ -4877,7 +4913,7 @@ export function App() {
                     )}
                   </SetRow>
                 </SetGroup>
-                {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} />}
+                {server && srvUpdate && <ServerUpdates s={srvUpdate} onAsk={askSrvUpdate} onNow={updateServerNow} busy={updBusy} desktop={desktopChannel} onMatch={matchDesktop} />}
               </>
             )}
             <SetGroup title={tr("Bug reports")}>
@@ -6225,7 +6261,7 @@ function ChannelPicker({ value, onPick }: { value?: UpdateChannel; onPick: (c: U
   );
 }
 
-function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: { now?: true; channel?: UpdateChannel; auto?: boolean }, done: string) => void; onNow: () => void; busy: boolean }) {
+function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerUpdate; onAsk: (r: { now?: true; channel?: UpdateChannel; auto?: boolean }, done: string) => void; onNow: () => void; busy: boolean; desktop?: UpdateChannel | null; onMatch?: (c: UpdateChannel) => void }) {
   if (!s.installed) {
     return (
       <SetGroup title={tr("Server updates")}>
@@ -6275,14 +6311,23 @@ function ServerUpdates({ s, onAsk, onNow, busy }: { s: ServerUpdate; onAsk: (r: 
             on={s.auto !== false}
             onChange={(on) => onAsk({ auto: on }, on ? tr("Automatic updates on") : tr("Automatic updates paused (Update now still works)"))}
           />
-          <ChannelPicker value={s.channel} onPick={(c) => onAsk({ channel: c }, tr("Channel: {channel}. The server follows it from the next check (never back to an older version)", { channel: tr(channelName(c)) }))} />
-
+          <ChannelPicker value={s.channel} onPick={(c) => onAsk({ channel: c }, tr(desktop === undefined ? "Channel: {channel}. The server follows it from the next check (never back to an older version)" : "Channel: {channel}. The server and the desktop app follow it from the next check (never back to an older version)", { channel: tr(channelName(c)) }))} />
         </>
       ) : (
         <SetRow label={tr("Updates")} tip={s.admins?.length ? tr("{names} can change the channel and automatic updates", { names: s.admins.join(", ") }) : tr("An admin of this server can change this")}>
           {s.auto === false ? tr("Paused") : tr("Automatic")} · {tr(channelName(s.channel))}
 
           {s.admins?.length ? <span className="muted">{tr("· set by {names}", { names: s.admins.join(", ") })}</span> : null}
+        </SetRow>
+      )}
+      {desktop && trackWarning(s.channel, desktop) && (
+        <SetRow label={tr("One track")} tip={tr("Server, desktop app and phone app belong on the same channel. Switching the channel here moves the server and this desktop app together; the phone app is switched in its store")}>
+          <Badge tone="warn">{trackWarning(s.channel, desktop)}</Badge>
+          {s.channel && onMatch && (
+            <Button size="sm" onClick={() => onMatch(s.channel!)}>
+              {tr("Match the server ({channel})", { channel: tr(channelName(s.channel)) })}
+            </Button>
+          )}
         </SetRow>
       )}
     </SetGroup>

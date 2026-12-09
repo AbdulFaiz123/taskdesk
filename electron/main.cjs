@@ -404,6 +404,12 @@ ipcMain.on('app:lang', (e, lang) => {
   if (readPrefs().lang !== next) setPref('lang', next);
   if (i18n.setLang(next)) menu();
 });
+// SERVER = DESKTOP = MOBILE (server/track.ts): the page reads this app's channel and, with the server's, sets both together.
+ipcMain.handle('update:channel', (e) => (fromTaskdesk(e) ? updater.updateChannel({ write: true }) : null));
+ipcMain.handle('update:set-channel', (e, channel) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  return updater.setUpdateChannel(String(channel));
+});
 ipcMain.handle('update:now', () => new Promise((resolve) => updateNow(resolve)));
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
 ipcMain.handle('update:progress', (e) => (fromTaskdesk(e) ? updProgress : null));
