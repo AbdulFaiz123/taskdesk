@@ -1239,7 +1239,13 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     }
     task0 = getTask(task0.id) ?? task0;
     if (d?.where === 'wait') return holdStart(task0, { text, mode, by, askId, who, evIds }, d.reason);
-    if (d?.where === 'mac') task0 = moveToMac(task0.id, d.reason) ?? task0;
+    if (d?.where === 'mac') {
+      // An automatic move never ends in an error: when the folder cannot get onto the computer (e.g. its git login is
+      // refused), the task stays here and goes on.
+      const ready = await prepareMacFolder(task0.owner ?? null, task0.id, task0.cwd, (t) => addEvent(task0.id, { kind: 'status', text: t })).then(() => null, (e: unknown) => (e instanceof Error ? e.message : String(e)));
+      if (ready === null) task0 = moveToMac(task0.id, d.reason) ?? task0;
+      else addEvent(task0.id, { kind: 'status', text: `Your computer could not take this task (${ready}), so it goes on on ${hubName()}.` });
+    }
   }
   let task = task0;
   const run: Run = {
