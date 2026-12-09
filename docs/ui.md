@@ -26,3 +26,11 @@ Android (`android/…/Theme.kt`) apps use the same colors, radii and button kind
 
 A new page or component follows these rules from its first version; screenshots of every UI change (light and dark)
 go into its PR.
+
+## Design lint
+
+`pnpm design:check` (CI, job "Typecheck, test, build") reads web, iOS and Android and fails on new raw colors,
+font sizes, radii, z-index values, fixed inline styles, inline `<svg>` outside `web/icons.tsx`, own dialogs and
+`var(--…)` names that no file defines. Today's findings are in `design/lint-baseline.json`; the counts may only go
+down: after a fix run `node scripts/design-lint.mjs --update`. `--list` prints every finding. A value that must
+stay gets `design-lint: allow <reason>` on its line. Rules and tests: `scripts/design-lint.mjs`.

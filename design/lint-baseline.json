@@ -1,0 +1,157 @@
+{
+  "android/app/src/main/java/dev/taskdesk/mobile/ui/IssuesScreen.kt": {
+    "color-raw": 3
+  },
+  "android/app/src/main/java/dev/taskdesk/mobile/ui/TaskListScreen.kt": {
+    "color-raw": 2
+  },
+  "android/app/src/main/java/dev/taskdesk/mobile/ui/TodosScreen.kt": {
+    "color-raw": 1
+  },
+  "android/app/src/main/java/dev/taskdesk/mobile/ui/UsageReportScreen.kt": {
+    "color-raw": 3
+  },
+  "ios/Taskdesk/BotFace.swift": {
+    "color-raw": 4
+  },
+  "ios/Taskdesk/Issues.swift": {
+    "color-raw": 3
+  },
+  "ios/Taskdesk/TaskListView.swift": {
+    "color-raw": 2
+  },
+  "ios/Taskdesk/Todos.swift": {
+    "color-raw": 1
+  },
+  "ios/Taskdesk/UsageReport.swift": {
+    "color-raw": 1
+  },
+  "web/AccountRow.tsx": {
+    "inline-style": 1
+  },
+  "web/App.tsx": {
+    "svg-inline": 1
+  },
+  "web/BotFace.tsx": {
+    "color-raw": 8,
+    "svg-inline": 2
+  },
+  "web/Browser.tsx": {
+    "color-raw": 1,
+    "svg-inline": 2
+  },
+  "web/BugReport.tsx": {
+    "dialog-raw": 1
+  },
+  "web/Chat.tsx": {
+    "dialog-raw": 1,
+    "svg-inline": 1
+  },
+  "web/DatePick.tsx": {
+    "dialog-raw": 1
+  },
+  "web/FolderRef.tsx": {
+    "dialog-raw": 1
+  },
+  "web/HireBot.tsx": {
+    "dialog-raw": 1
+  },
+  "web/Issues.tsx": {
+    "color-raw": 2,
+    "svg-inline": 4
+  },
+  "web/Lightbox.tsx": {
+    "dialog-raw": 1
+  },
+  "web/LinkChoice.tsx": {
+    "dialog-raw": 1
+  },
+  "web/Models.tsx": {
+    "dialog-raw": 1
+  },
+  "web/NewSession.tsx": {
+    "dialog-raw": 1
+  },
+  "web/Onboarding.tsx": {
+    "svg-inline": 1
+  },
+  "web/Places.tsx": {
+    "dialog-raw": 1
+  },
+  "web/Repeat.tsx": {
+    "dialog-raw": 1
+  },
+  "web/Settings.tsx": {
+    "dialog-raw": 1
+  },
+  "web/StarPrompt.tsx": {
+    "color-raw": 1,
+    "dialog-raw": 1
+  },
+  "web/Terminal.tsx": {
+    "color-raw": 2
+  },
+  "web/Widget.tsx": {
+    "color-raw": 8,
+    "dialog-raw": 1
+  },
+  "web/css/agent-cites.css": {
+    "radius-raw": 1
+  },
+  "web/css/new-session.css": {
+    "z-index-raw": 1
+  },
+  "web/css/page-card.css": {
+    "color-raw": 1,
+    "token-unknown": 2,
+    "z-index-raw": 1
+  },
+  "web/css/panel-sections.css": {
+    "color-raw": 1,
+    "radius-raw": 5,
+    "token-unknown": 1
+  },
+  "web/css/queued.css": {
+    "radius-raw": 1
+  },
+  "web/css/reactions.css": {
+    "radius-raw": 2,
+    "z-index-raw": 2
+  },
+  "web/css/scheduled.css": {
+    "z-index-raw": 1
+  },
+  "web/css/side-pane.css": {
+    "color-raw": 1,
+    "font-size-raw": 3,
+    "radius-raw": 4,
+    "token-unknown": 1,
+    "z-index-raw": 2
+  },
+  "web/css/sidebar-toggle.css": {
+    "z-index-raw": 1
+  },
+  "web/css/slash-commands.css": {
+    "z-index-raw": 1
+  },
+  "web/css/who-switch.css": {
+    "radius-raw": 2
+  },
+  "web/css/widgets.css": {
+    "color-raw": 4,
+    "font-size-raw": 1,
+    "radius-raw": 2,
+    "token-unknown": 3,
+    "z-index-raw": 3
+  },
+  "web/md.tsx": {
+    "svg-inline": 2
+  },
+  "web/styles.css": {
+    "color-raw": 186,
+    "font-size-raw": 29,
+    "radius-raw": 194,
+    "token-unknown": 25,
+    "z-index-raw": 51
+  }
+}

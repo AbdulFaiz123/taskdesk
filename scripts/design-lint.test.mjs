@@ -1,0 +1,74 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { lintText, compare, definedProps, listFiles } from './design-lint.mjs'
+
+const rules = (file, text, defined) => lintText(file, text, defined).map(x => x.rule)
+
+test('CSS: raw values outside :root are findings, tokens are not', () => {
+  const css = [
+    ':root { --ink: #111; --fs-sm: 13px; }',
+    '@media (prefers-color-scheme: dark) {',
+    '  :root {',
+    '    --ink: #eee;',
+    '  }',
+    '}',
+    '.a { color: var(--ink); font-size: var(--fs-sm); border-radius: var(--radius-sm); }',
+    '.b { color: #fff; }',
+    '.c { font-size: 12px; }',
+    '.d { border-radius: 10px; }',
+    '.e { z-index: 40; }',
+    '.f { border-radius: 999px; z-index: 1; font-size: 0; }',
+    '.g { background: rgb(var(--ink-rgb) / .1); }',
+    '.h { background: rgba(0,0,0,.5); }',
+    '.j { font: 600 12px/1 var(--font-mono); }',
+    '.i { color: #fff; } /* design-lint: allow brand */',
+  ].join('\n')
+  assert.deepEqual(rules('web/x.css', css), ['color-raw', 'font-size-raw', 'radius-raw', 'z-index-raw', 'color-raw', 'font-size-raw'])
+})
+
+test('CSS: hex inside comments and url(#id) is not a color', () => {
+  assert.deepEqual(rules('web/x.css', '/* #fff */\n.a { mask: url(#m); }'), [])
+})
+
+test('TSX: inline svg, dialog, fixed inline styles and hex colors', () => {
+  const tsx = [
+    'const a = <svg viewBox="0 0 1 1" />',
+    'const b = <div role="dialog" />',
+    'const c = <span style={{ fontSize: 12 }} />',
+    'const d = <span style={{ left: x, background: color(name) }} />',
+    'const e = "#ff0000"',
+    'const f = <a href="#/settings">x</a>',
+  ].join('\n')
+  assert.deepEqual(rules('web/X.tsx', tsx), ['svg-inline', 'dialog-raw', 'inline-style', 'color-raw'])
+})
+
+test('Exempt files: icons and the shared parts', () => {
+  assert.deepEqual(rules('web/icons.tsx', 'const i = <svg fill="#fff" />'), [])
+  assert.deepEqual(rules('web/ui.tsx', '<div role="dialog" />'), [])
+})
+
+test('Phone apps: colors only in the theme files', () => {
+  assert.deepEqual(rules('ios/Taskdesk/Todos.swift', 'let c = Color(hex: 0xff0000)'), ['color-raw'])
+  assert.deepEqual(rules('ios/Taskdesk/Theme.swift', 'let c = Color(hex: 0xff0000)'), [])
+  assert.deepEqual(rules('android/app/X.kt', 'val c = Color(0xFF8B5CF6)'), ['color-raw'])
+  assert.deepEqual(rules('android/app/ui/Theme.kt', 'val c = Color(0xFF8B5CF6)'), [])
+})
+
+test('Unknown tokens: var() of a property nobody defines', () => {
+  const defined = definedProps([':root { --ink: #000; }', 'el.style.setProperty("--k", v)'])
+  assert.deepEqual(rules('web/x.css', '.a { color: var(--ink); --k: 1; }\n.b { color: var(--muted, #f00); }\n.c { color: var(--k); }', defined), ['token-unknown', 'color-raw'])
+})
+
+test('Ratchet: up is drift, down asks for a baseline update', () => {
+  const { up, down } = compare({ a: { r: 3 }, b: { r: 1 } }, { a: { r: 2 }, c: { r: 4 } })
+  assert.deepEqual(up.map(u => `${u.file}:${u.was}>${u.now}`).sort(), ['a:2>3', 'b:0>1'])
+  assert.deepEqual(down.map(d => `${d.file}:${d.was}>${d.now}`), ['c:4>0'])
+})
+
+test('Reads web, iOS and Android files', () => {
+  const files = listFiles()
+  assert.ok(files.includes('web/styles.css'))
+  assert.ok(files.some(f => f.startsWith('ios/') && f.endsWith('.swift')))
+  assert.ok(files.some(f => f.startsWith('android/') && f.endsWith('.kt')))
+  assert.ok(!files.some(f => /\.test\./.test(f)))
+})

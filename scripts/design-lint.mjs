@@ -1,0 +1,209 @@
+#!/usr/bin/env node
+// design-lint: keeps every screen of Taskdesk on the design system (docs/ui.md).
+// It reads the web UI (web/**/*.tsx, web/styles.css, web/css/*.css) and the phone apps (ios/**/*.swift,
+// android/**/*.kt) and reports values that bypass the tokens and shared parts:
+//
+//   color-raw       a hex, rgb() or hsl() color outside the token files (CSS :root blocks, Theme.swift, Theme.kt)
+//   font-size-raw   a CSS font-size that is not a var(--fs-*) token
+//   radius-raw      a CSS border-radius in px that is not a var(--radius-*) token (0, 50 %, 999px pills are fine)
+//   z-index-raw     a CSS z-index number instead of a var(--z-*) layer
+//   inline-style    a React style={{…}} with a fixed color, size, radius or layer (dynamic values are fine)
+//   svg-inline      an <svg> outside web/icons.tsx and the brand logo files
+//   dialog-raw      role="dialog" outside the shared parts (web/ui.tsx, web/ui/)
+//   token-unknown   var(--name) of a custom property no file defines (a typo or a token that never existed)
+//
+// Today's findings are counted per file and rule in design/lint-baseline.json. The check fails when a count goes
+// up (new drift) and when it goes down without the baseline being updated (a ratchet: the numbers only fall).
+// `--update` writes the baseline. A line with `design-lint: allow <reason>` (on it or the line above) is skipped.
+//
+//   node scripts/design-lint.mjs            check (CI: pnpm design:check)
+//   node scripts/design-lint.mjs --update   write design/lint-baseline.json
+//   node scripts/design-lint.mjs --list     print every finding with its line
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+export const BASELINE = 'design/lint-baseline.json'
+const ALLOW = /design-lint:\s*allow\s+\S/i
+
+/** Files whose job is to hold raw values: the token files and brand artwork. Rule → path patterns. */
+export const EXEMPT = {
+  'color-raw': [/^web\/icons\.tsx$/, /^web\/Logo\.tsx$/, /^web\/pwapps\.tsx$/, /^web\/tokens\.css$/, /\/Theme\.swift$/, /\/Tokens\.swift$/, /\/Theme\.kt$/, /\/Tokens\.kt$/],
+  'svg-inline': [/^web\/icons\.tsx$/, /^web\/Logo\.tsx$/, /^web\/pwapps\.tsx$/],
+  'dialog-raw': [/^web\/ui\.tsx$/, /^web\/ui\//],
+}
+
+const HEX = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b/
+const CSS_FN_COLOR = /\b(?:rgba?|hsla?)\(\s*(?!var\()[0-9.]/
+const SWIFT_COLOR = /\b(?:Color|UIColor)\(\s*(?:red:|hex:|white:|\.sRGB|"#|0x)/
+const KT_COLOR = /\bColor\(\s*0x[0-9A-Fa-f]+/
+const INLINE_STYLE = /\b(?:fontSize|zIndex|borderRadius|color|background|backgroundColor|borderColor)\s*:\s*(?:\d|["'`]\s*(?:#|rgb|hsl|\d))/
+
+const exempt = (rule, file) => (EXEMPT[rule] || []).some(re => re.test(file))
+const allowed = (lines, i) => ALLOW.test(lines[i]) || (i > 0 && ALLOW.test(lines[i - 1]))
+
+/** Strip comments but keep line numbers (block comments become blank lines of the same count). */
+function stripComments(text, kind) {
+  let out = text.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
+  if (kind !== 'css') out = out.split('\n').map(l => l.replace(/(^|[^:"'`\\])\/\/(?!\s*design-lint).*$/, '$1')).join('\n')
+  return out
+}
+
+/** CSS: which lines sit inside a `:root { … }` block (also inside @media), where tokens are defined. */
+function rootLines(lines) {
+  const inside = new Set()
+  let depth = 0, rootDepth = -1, sel = ''
+  lines.forEach((line, i) => {
+    if (rootDepth > 0) inside.add(i)
+    for (const ch of line + '\n') {
+      if (ch === '{') {
+        depth++
+        if (rootDepth < 0 && /(^|,)\s*:root\s*$/.test(sel.trim())) { rootDepth = depth; inside.add(i) }
+        sel = ''
+      } else if (ch === '}') {
+        if (depth === rootDepth) rootDepth = -1
+        depth--; sel = ''
+      } else if (ch === ';') sel = ''
+      else sel += ch
+    }
+    if (rootDepth > 0) inside.add(i)
+  })
+  return inside
+}
+
+/** Findings of one file: [{ rule, line, text }]. `file` is the repo-relative path with forward slashes. */
+export function lintText(file, text, defined = null) {
+  const ext = path.extname(file)
+  const kind = ext === '.css' ? 'css' : ext === '.swift' ? 'swift' : ext === '.kt' ? 'kt' : 'tsx'
+  const raw = text.split('\n')
+  const lines = stripComments(text, kind).split('\n')
+  const roots = kind === 'css' ? rootLines(lines) : new Set()
+  const out = []
+  const hit = (rule, i) => { if (!exempt(rule, file) && !allowed(raw, i)) out.push({ rule, line: i + 1, text: raw[i].trim().slice(0, 160) }) }
+  lines.forEach((l, i) => {
+    if (defined && (kind === 'css' || kind === 'tsx')) {
+      for (const m of l.matchAll(/var\(\s*(--[\w-]+)/g)) if (!defined.has(m[1])) { hit('token-unknown', i); break }
+    }
+    if (kind === 'css') {
+      if (roots.has(i)) return
+      // url(#id) and data: images are not colors.
+      const noUrl = l.replace(/url\([^)]*\)/g, '')
+      if (HEX.test(noUrl) || CSS_FN_COLOR.test(noUrl)) hit('color-raw', i)
+      const fs = /(?:^|[;{\s])font-size\s*:\s*([^;}]+)/.exec(l)
+      if (fs && !/^\s*(var\(--fs-|inherit|1em|100%|unset|initial|0\s*$)/.test(fs[1])) hit('font-size-raw', i)
+      const fnt = /(?:^|[;{\s])font\s*:\s*([^;}]+)/.exec(l)
+      if (fnt && /\d+px/.test(fnt[1])) hit('font-size-raw', i)
+      const rad = /(?:^|[;{\s])border(?:-(?:top|bottom)-(?:left|right))?-radius\s*:\s*([^;}]+)/.exec(l)
+      if (rad && /(?<![\w-])(?!0px)[1-9]\d*(?:\.\d+)?px/.test(rad[1]) && !/^\s*(?:999|9999)px\s*$/.test(rad[1])) hit('radius-raw', i)
+      const z = /(?:^|[;{\s])z-index\s*:\s*(-?\d+)/.exec(l)
+      if (z && !['0', '1', '-1', 'auto'].includes(z[1])) hit('z-index-raw', i)
+    } else if (kind === 'tsx') {
+      if (HEX.test(l.replace(/href=["'][^"']*["']|#\/[\w/-]+|url\(#[^)]*\)/g, '')) || CSS_FN_COLOR.test(l)) hit('color-raw', i)
+      if (/style=\{\{/.test(l) && INLINE_STYLE.test(l.slice(l.indexOf('style={{')))) hit('inline-style', i)
+      if (/<svg[\s>]/.test(l)) hit('svg-inline', i)
+      if (/role=["']dialog["']/.test(l)) hit('dialog-raw', i)
+    } else if (kind === 'swift') {
+      if (SWIFT_COLOR.test(l)) hit('color-raw', i)
+    } else if (kind === 'kt') {
+      if (KT_COLOR.test(l)) hit('color-raw', i)
+    }
+  })
+  return out
+}
+
+/** Every file the lint reads, repo-relative. */
+export function listFiles(root = ROOT) {
+  const out = []
+  const walk = (dir, test) => {
+    if (!fs.existsSync(path.join(root, dir))) return
+    for (const e of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
+      const rel = `${dir}/${e.name}`
+      if (e.isDirectory()) { if (!['node_modules', 'dist', 'build', '.gradle', 'public'].includes(e.name)) walk(rel, test) }
+      else if (test(e.name)) out.push(rel)
+    }
+  }
+  walk('web', n => /\.(tsx|css)$/.test(n) && !/\.test\./.test(n))
+  walk('ios', n => n.endsWith('.swift') && !/Tests?\.swift$/.test(n))
+  walk('android', n => n.endsWith('.kt') && !/Test\.kt$/.test(n))
+  return out.sort()
+}
+
+/** Counts per file and rule: { file: { rule: n } }. */
+/** Custom properties some file defines: `--x:` in CSS or a style object, or a "--x" string set from code. */
+export function definedProps(texts) {
+  const out = new Set()
+  for (const t of texts) {
+    for (const m of t.matchAll(/(?:^|[^\w-])(--[\w-]+)\s*:/g)) out.add(m[1])
+    for (const m of t.matchAll(/["'`](--[\w-]+)["'`]/g)) out.add(m[1])
+  }
+  return out
+}
+
+export function countAll(root = ROOT) {
+  const counts = {}, findings = []
+  const files = listFiles(root)
+  const texts = Object.fromEntries(files.map(f => [f, fs.readFileSync(path.join(root, f), 'utf8')]))
+  const webTs = fs.readdirSync(path.join(root, 'web')).filter(n => n.endsWith('.ts')).map(n => fs.readFileSync(path.join(root, 'web', n), 'utf8'))
+  const defined = definedProps([...Object.values(texts), ...webTs])
+  for (const f of files) {
+    for (const x of lintText(f, texts[f], defined)) {
+      findings.push({ file: f, ...x })
+      ;(counts[f] ??= {})[x.rule] = (counts[f][x.rule] ?? 0) + 1
+    }
+  }
+  return { counts, findings }
+}
+
+/** Compare counts with the baseline: what went up (new drift) and what went down (baseline to update). */
+export function compare(counts, baseline) {
+  const up = [], down = []
+  const files = new Set([...Object.keys(counts), ...Object.keys(baseline)])
+  for (const f of files) {
+    const rules = new Set([...Object.keys(counts[f] ?? {}), ...Object.keys(baseline[f] ?? {})])
+    for (const r of rules) {
+      const now = counts[f]?.[r] ?? 0, was = baseline[f]?.[r] ?? 0
+      if (now > was) up.push({ file: f, rule: r, was, now })
+      else if (now < was) down.push({ file: f, rule: r, was, now })
+    }
+  }
+  return { up, down }
+}
+
+const total = counts => Object.values(counts).reduce((s, r) => s + Object.values(r).reduce((a, b) => a + b, 0), 0)
+
+function main(argv) {
+  const { counts, findings } = countAll()
+  const bpath = path.join(ROOT, BASELINE)
+  if (argv.includes('--list')) {
+    for (const x of findings) console.log(`${x.file}:${x.line}  ${x.rule}  ${x.text}`)
+    console.log(`\n${findings.length} findings`)
+    return 0
+  }
+  if (argv.includes('--update')) {
+    fs.mkdirSync(path.dirname(bpath), { recursive: true })
+    const sorted = Object.fromEntries(Object.keys(counts).sort().map(f => [f, Object.fromEntries(Object.entries(counts[f]).sort())]))
+    fs.writeFileSync(bpath, JSON.stringify(sorted, null, 2) + '\n')
+    console.log(`design-lint: baseline written, ${total(counts)} findings in ${Object.keys(counts).length} files.`)
+    return 0
+  }
+  const baseline = fs.existsSync(bpath) ? JSON.parse(fs.readFileSync(bpath, 'utf8')) : {}
+  const { up, down } = compare(counts, baseline)
+  if (up.length) {
+    console.error('design-lint: new design drift. Use the tokens and shared parts (docs/ui.md):\n')
+    for (const u of up) {
+      console.error(`  ${u.file}  ${u.rule}: ${u.was} → ${u.now}`)
+      for (const x of findings.filter(x => x.file === u.file && x.rule === u.rule)) console.error(`      ${x.line}: ${x.text}`)
+    }
+    console.error('\nA value that must stay: add `design-lint: allow <reason>` on its line.')
+  }
+  if (down.length) {
+    console.error(`design-lint: ${down.length} count(s) went down. Nice. Lock it in: node scripts/design-lint.mjs --update`)
+    for (const d of down) console.error(`  ${d.file}  ${d.rule}: ${d.was} → ${d.now}`)
+  }
+  if (up.length || down.length) return 1
+  console.log(`design-lint: ok (${total(counts)} known findings left in the baseline).`)
+  return 0
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main(process.argv.slice(2)))
