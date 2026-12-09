@@ -1,12 +1,13 @@
 // The agent engines Taskdesk runs a task on, as equals: Claude Code (the Claude Agent SDK, also for every
 // Anthropic-compatible endpoint: OpenRouter, local models, custom gateways), OpenAI Codex (@openai/codex-sdk) and
-// Google Antigravity (agy over ACP, antigravity.ts). A provider (providers.ts) names its engine; what an engine can do
+// Google Antigravity (agy over ACP, antigravity.ts), and Taskdesk's own agent loop (agentloop.ts: OpenAI-compatible chat
+// completions with tools, in this process, for OpenRouter and local models without Claude Code). A provider (providers.ts) names its engine; what an engine can do
 // is one row of ENGINES, and every check that differs per engine (the runner, the routes, the UI through
 // `/api/providers`) asks this table, never `kind === 'claude'`. A new engine is one row here plus its turn in runner.ts.
 //
 // Pure, no imports with side effects: the web reads the same flags through ProviderStatus.caps. Tests: engines.test.ts.
 
-export type Engine = 'claude' | 'codex' | 'antigravity';
+export type Engine = 'claude' | 'codex' | 'antigravity' | 'loop';
 
 export type EngineCaps = {
   /** Shown name of the engine (not of a provider on it). */
@@ -33,6 +34,8 @@ export const ENGINES: Record<Engine, EngineCaps> = {
   claude: { label: 'Claude Code', rewind: true, forkSession: true, compact: true, liveMessages: true, incognito: true, elsewhere: true, sharedServer: true, contextSize: true },
   codex: { label: 'OpenAI Codex', rewind: true, forkSession: true, compact: true, liveMessages: false, incognito: false, elsewhere: false, sharedServer: true, contextSize: true },
   antigravity: { label: 'Google Antigravity', rewind: false, forkSession: false, compact: true, liveMessages: false, incognito: false, elsewhere: false, sharedServer: true, contextSize: true },
+  // Runs in the service's own process: its tools run as the service user, so not on a shared server (no run-as yet).
+  loop: { label: 'Taskdesk agent', rewind: false, forkSession: false, compact: true, liveMessages: false, incognito: false, elsewhere: false, sharedServer: false, contextSize: true },
 };
 
 export const ENGINE_IDS = Object.keys(ENGINES) as Engine[];
@@ -62,3 +65,7 @@ export function unsupported(e: Engine, cap: Exclude<keyof EngineCaps, 'label'>, 
       return `${on} does not report its context size.`;
   }
 }
+
+/** A session id that belongs to another engine than the one that runs now: the own loop's ids start with `loop-`, so
+ *  one never goes to Claude Code as --resume (and a Claude Code session never to the loop). */
+export const foreignSession = (sessionId: string, engine: Engine): boolean => sessionId.startsWith('loop-') !== (engine === 'loop');

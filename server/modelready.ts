@@ -1,6 +1,7 @@
 // Which models a person can run: the setup check (/api/setup `models`) and the provider of a new task. Taskdesk works
 // without a Claude account too: Codex, OpenRouter, local models (Ollama, LM Studio) or any Anthropic-compatible
-// endpoint each count, and Google Antigravity. All but Codex and Antigravity run on the Claude Code binary, which must be installed (no Claude login needed).
+// endpoint each count, and Google Antigravity. Claude runs on the Claude Code binary, which must be installed (no Claude login
+// needed); OpenRouter, local models and custom endpoints run on it too, or on Taskdesk's own agent loop without it (ownLoop).
 import fs from 'node:fs';
 import { execFile, execFileSync } from 'node:child_process';
 import { claudeConfigured } from './accounts.ts';
@@ -95,7 +96,7 @@ export async function modelsReady(person: string | null, claudeBin: string): Pro
   const installed = binInstalled(claudeBin);
   const which = await Promise.all(
     listProviders().map(async (p) => {
-      // Every provider but Codex and Antigravity runs on Claude Code.
+      // Providers on the Claude Code engine need it (without it the loop-capable ones run on the loop engine instead).
       if (engineOf(p) === 'claude' && !installed) return null;
       if (p.kind === 'claude') {
         if (!claudeConfigured(person)) return null;

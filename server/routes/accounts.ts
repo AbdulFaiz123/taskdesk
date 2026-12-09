@@ -329,6 +329,7 @@ export function register(router: Router) {
           ...(typeof body.baseUrl === 'string' ? { baseUrl: body.baseUrl } : {}),
           ...(typeof body.key === 'string' ? { key: body.key } : {}),
           ...(Array.isArray(body.models) ? { models: body.models.map(String) } : {}),
+          ...(typeof body.loop === 'boolean' ? { loop: body.loop } : {}),
         });
         return json(res, 200, withLimit(await providerStatus(next, ctx.person), ctx.person));
       } catch (e) {

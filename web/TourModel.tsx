@@ -223,8 +223,8 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
     );
 
   const c = CHOICES.find((x) => x.id === pick)!;
-  // OpenRouter and local models run on Claude Code too, so they need it installed as well.
-  const needsInstall = missingEngine ?? (pick !== 'codex' && pick !== 'antigravity' && !claudeInstalled ? 'claude' : null);
+  // Only Claude needs Claude Code: without it, OpenRouter and local models run on Taskdesk's own agent loop.
+  const needsInstall = missingEngine ?? (pick === 'claude' && !claudeInstalled ? 'claude' : null);
   return (
     <div className="tm-step">
       <div className="tm-head">
@@ -246,7 +246,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
       {needsInstall && !server && (
         <>
           {needsInstall === 'claude' ? (
-            <InstallClaude engineFor={pick === 'claude' ? null : pick === 'local' ? 'local models' : c.label} />
+            <InstallClaude />
           ) : (
             <>
               <p className="tm-note">Install {c.label} on this computer, then return here to sign in.</p>
@@ -363,7 +363,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
  * Claude Code is missing on this computer (the desktop app brings everything else): one button runs Anthropic's
  * installer in a terminal right here. The tour checks every 3 s and hides this once `claude` is there.
  */
-function InstallClaude({ engineFor }: { engineFor: string | null }) {
+function InstallClaude() {
   const [term, setTerm] = useState<TermSpec | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const install = () => {
@@ -379,7 +379,7 @@ function InstallClaude({ engineFor }: { engineFor: string | null }) {
   };
   return (
     <div className="tm-note">
-      <p>{engineFor ? `Taskdesk runs ${engineFor} through Claude Code. Install it on this computer first.` : 'Install Claude Code on this computer to sign in with Claude.'}</p>
+      <p>Install Claude Code on this computer to sign in with Claude.</p>
       {!term && (
         <button type="button" className="btn primary" onClick={install}>
           Install Claude Code

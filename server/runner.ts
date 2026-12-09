@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import readline from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { can, capsOf, unsupported, type Engine } from './engines.ts';
+import { can, capsOf, foreignSession, unsupported, type Engine } from './engines.ts';
 import { execFileSync } from 'node:child_process';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
@@ -60,7 +60,10 @@ import { chatContext, newDaySession } from './chatlog.ts';
 import { chatNotesDir, chatNotesShown } from './whatsapp.ts';
 import { linkedLabels } from './channels.ts';
 import { kitHome, kitText } from './kit.ts';
-import { CALLER, dropEngineServers, registerEngineServers, setTaskdeskHandler, type SdkServer } from './enginemcp.ts';
+import { CALLER, dropEngineServers, handleEngineMcp, registerEngineServers, setTaskdeskHandler, type SdkServer } from './enginemcp.ts';
+import { LoopHttpError, askOnce, runLoop, type ExternalTool, type LoopOptions, type LoopUsage } from './agentloop.ts';
+import { loopFunctionName, loopEndpoint, loopInstructions, loopWindow, LOOP_NOTE, loopIntro } from './loopturn.ts';
+import { loopGuard } from './loophooks.ts';
 import { limitIsAccountWide, noteRateLimit } from './accounts.ts';
 import { MAC, type Place, type PlaceSecrets, fetchFiles, getPlace, isMacPlace, isRemote, prepareFolder, remoteCwd, remoteHome, remoteSpawner, syncMemory, syncMirror } from './places.ts';
 import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsToMac } from './macplace.ts';
@@ -91,7 +94,7 @@ import {
 } from './store.ts';
 import { joinVoice, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
-import { heavyHooks, heavyOn, heavyPoll } from './heavy.ts';
+import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
 
 export const claudeBin = () => process.env.TASKDESK_CLAUDE ?? findClaude();
 const MAX_AUTO_TURNS = 8;
@@ -1273,7 +1276,9 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     message = `[Taskdesk: the earlier Claude Code session of this task could not be resumed. This is a new session; the files are where they were. The conversation so far (oldest first, long parts cut):\n${transcript(task.id, 12000)}\n]\n\n${message}`;
     task = { ...task, sessionId: null };
     updateTask(task.id, { lostSession: null });
-  } else if (!removed && task.sessionId && (task.sessionProvider ?? 'claude') !== provider.id) {
+  } else if (!removed && task.sessionId && ((task.sessionProvider ?? 'claude') !== provider.id || foreignSession(task.sessionId, engineOf(provider)))) {
+    // Another provider, or the same provider on another engine (Claude Code ⇄ Taskdesk's own loop, `ownLoop`): a loop
+    // session id (loop-…) never goes to Claude Code as --resume, and a Claude session never to the loop.
     message = `[Taskdesk: this task moved to ${provider.name} (${task.model || 'default model'}). This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
     // Another engine has other slash commands (or none): the "/" menu waits for its list.
     updateTask(task.id, { sessionId: null, commands: undefined });
@@ -2094,11 +2099,175 @@ async function memoryText(task: Task, who: MemoryWho): Promise<string> {
   return brief ? memoryNote(ownerName(task), brief) : '';
 }
 
+// ---- Taskdesk's own agent loop (agentloop.ts): OpenRouter and local models without Claude Code ----
+
+/** The taskdesk tools and the task's connectors as functions for the loop. Taskdesk tools always; a connector's own
+ *  tools while all of them stay under LOOP_TOOL_BUDGET, else only `connectors` (call_tool reaches every tool). */
+const LOOP_TOOL_BUDGET = 80;
+async function loopTools(task: Task, run: Run): Promise<ExternalTool[]> {
+  const names = await engineServers(task, run);
+  type McpTool = { name: string; description?: string; inputSchema?: Record<string, unknown> };
+  type ListAnswer = { result?: { tools?: McpTool[] }; error?: { message: string } };
+  const toolsOf = async (server: string): Promise<McpTool[]> => {
+    const ask = (m: { id: number; method: string; params?: Record<string, unknown> }) => (server === 'taskdesk' ? handleMcp(task.id, m) : handleEngineMcp(task.id, server, m)) as Promise<ListAnswer | null>;
+    try {
+      await ask({ id: 0, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'taskdesk-loop', version: '1' } } });
+      return (await ask({ id: 1, method: 'tools/list' }))?.result?.tools ?? [];
+    } catch (e) {
+      console.error(`[${task.id}] loop: tools of ${server}: ${(e as Error).message}`);
+      return [];
+    }
+  };
+  // Two tools whose names differ only in characters the API does not take (a.b and a_b) would get one name.
+  const taken = new Set<string>();
+  const unique = (name: string) => {
+    let n = name;
+    for (let i = 2; taken.has(n); i++) n = `${name.slice(0, 60)}_${i}`;
+    taken.add(n);
+    return n;
+  };
+  const fn = (server: string, t: McpTool): ExternalTool & { display: string } => {
+    const { $schema: _, ...schema } = (t.inputSchema ?? { type: 'object', properties: {} }) as Record<string, unknown>;
+    return {
+      name: unique(loopFunctionName(server, t.name)),
+      display: `mcp__${server}__${t.name}`,
+      description: `${server === 'taskdesk' ? '' : `[${server}] `}${t.description ?? t.name}`,
+      parameters: { type: 'object', properties: {}, ...schema },
+      call: async (args) => {
+        const m = { id: 2, method: 'tools/call', params: { name: t.name, arguments: args } };
+        const a = (server === 'taskdesk' ? await handleMcp(task.id, m) : await handleEngineMcp(task.id, server, m)) as { result?: { content?: unknown; isError?: boolean }; error?: { message: string } } | null;
+        if (!a) return { text: 'No answer.', isError: true };
+        if (a.error) return { text: a.error.message, isError: true };
+        return { text: toolResultText(a.result?.content) || '(no output)', isError: !!a.result?.isError };
+      },
+    };
+  };
+  const out = (await toolsOf('taskdesk')).map((t) => fn('taskdesk', t));
+  const servers = names.filter((n) => n !== CALLER);
+  const lists = await Promise.all(servers.map(async (n) => ({ n, tools: await toolsOf(n) })));
+  const count = lists.reduce((a, l) => a + l.tools.length, 0);
+  if (count && count + out.length <= LOOP_TOOL_BUDGET) for (const l of lists) out.push(...l.tools.map((t) => fn(l.n, t)));
+  else if (count) out.push(...(await toolsOf(CALLER)).map((t) => fn(CALLER, t)));
+  return out;
+}
+
+/** The loop's environment for its commands: the service's, without provider keys, plus the task's mark. */
+function loopEnv(task: Task): Record<string, string> {
+  const env = Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^OPENAI_API_KEY$|^CODEX_API_KEY$|^CLAUDE_CODE_OAUTH/.test(k)));
+  return { ...env, TASKDESK_SESSION: '1', TASKDESK_TASK: task.id, ...botLevelEnv(task) };
+}
+
+/** Where the loop calls the provider (address, key, headers, model). Throws a message for the person when it cannot. */
+function loopTarget(task: Task, provider: Provider, model = task.model || provider.models[0] || '') {
+  const ep = loopEndpoint(provider, readKeyFor(provider.key, isMultiplayer() ? task.owner ?? null : null));
+  if (!ep.baseUrl) throw new Error(`${provider.name} has no address. Set it in Settings › Models.`);
+  if (provider.key && !ep.apiKey && !KINDS[provider.kind].keyOptional) throw new Error(`${provider.name}: the key ${provider.key} is missing. Add it in Settings › Models.`);
+  if (!model) throw new Error(`${provider.name} has no model for this task. Pick one: ⌘K → Change the model of this task.`);
+  // OpenRouter: the cost of each call in its usage. Only there: other servers may refuse a field they do not know.
+  return { ...ep, model, ...(provider.kind === 'openrouter' ? { extraBody: { usage: { include: true } } } : {}) };
+}
+
+function loopUsage(task: Task, kind: 'task' | 'workflow' | 'orchestrator' | 'taskdesk', provider: Provider) {
+  return (u: LoopUsage) => {
+    observeUsage({ task: task.id, person: task.owner, kind, provider: provider.kind }, { type: 'assistant', message: { id: u.id || randomUUID(), model: u.model, usage: { input_tokens: Math.max(0, u.prompt - u.cached), output_tokens: u.completion, cache_read_input_tokens: u.cached } } });
+    if (typeof u.cost === 'number' && u.cost > 0) {
+      const t = getTask(task.id);
+      if (t) updateTask(task.id, { costUsd: t.costUsd + u.cost });
+    }
+  };
+}
+
+/** One turn on the loop engine: the session (a JSON file per session id) goes on, or a new one starts. */
+async function runLoopTurn(task: Task, run: Run, provider: Provider, message: string) {
+  run.inbox.close();
+  try {
+    const target = loopTarget(task, provider);
+    const own = task.sessionId?.startsWith('loop-') && (task.sessionProvider ?? '') === provider.id;
+    const sessionId = own ? task.sessionId! : `loop-${randomUUID()}`;
+    if (!own) {
+      if (message.trim() === '/compact') {
+        run.outcome.error = `Send a message to ${provider.name} before compacting this conversation.`;
+        return;
+      }
+      // The same provider ran on Claude Code before (the setting changed): the new session hears the conversation.
+      if (task.sessionId) message = `[Taskdesk: this task now runs on Taskdesk's own agent loop. This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
+      updateTask(task.id, { sessionId, sessionProvider: provider.id, reportedContext: undefined });
+    }
+    const tools = await loopTools(task, run);
+    const toolEvents = new Map<string, string>();
+    run.toolEvents = toolEvents;
+    const system = loopIntro(task.cwd, ownerName(task)) + agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + LOOP_NOTE + loopInstructions(task.cwd);
+    const window = await loopWindow(provider, target.model, target.apiKey);
+    const env = loopEnv(task);
+    const opts: LoopOptions = {
+      ...target,
+      system,
+      sessionFile: path.join(DATA_DIR, 'loop', `${sessionId}.json`),
+      cwd: task.cwd,
+      tools,
+      env,
+      signal: run.abort.signal,
+      // The checks Claude Code runs before a tool call: the person's and the project's PreToolUse hooks, the Bot's level,
+      // and on a server the heavy-job slots (loophooks.ts).
+      guard: loopGuard({ cwd: task.cwd, env, sessionId, botLevel: env.TASKDESK_BOT_LEVEL, signal: run.abort.signal, rewrite: heavyOn() ? (tool, input) => (tool === 'Bash' ? heavyInput(input) : null) : undefined }),
+      contextWindow: window,
+      onText: (text) => addEvent(task.id, { kind: 'assistant', text }),
+      onTool: (id, display, input, result) => {
+        if (display.startsWith('mcp__taskdesk__')) return;
+        const ev = {
+          kind: 'tool' as const,
+          name: display,
+          summary: summarizeInput(display, input),
+          input: JSON.stringify(input, null, 2).slice(0, 4000),
+          ...toolStats(display, input),
+          ...(result ? { result: result.text.slice(0, 4000), isError: !!result.isError } : {}),
+        };
+        const known = toolEvents.get(id);
+        if (known) patchEvent(task.id, known, ev);
+        else toolEvents.set(id, addEvent(task.id, ev).id);
+      },
+      onUsage: loopUsage(task, run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', provider),
+      onContext: (used, capacity) => updateTask(task.id, { reportedContext: { provider: provider.id, used, capacity }, contextUsed: used, contextUsedAt: Date.now() }),
+      onCompact: (before, after, summary) => {
+        const manual = message.trim() === '/compact';
+        const row = addEvent(task.id, { kind: 'compact', before, after, trigger: manual ? 'manual' : 'auto', summary });
+        run.compact = { before, after, manual, summary, row: row.id };
+        updateTask(task.id, { reportedContext: { provider: provider.id, used: after, capacity: window }, contextUsed: after, contextUsedAt: Date.now() });
+      },
+    };
+    const r = await runLoop(opts, message, sessionId);
+    run.outcome.lastText = r.lastText;
+    if (r.stopped === 'aborted' || run.abort.signal.aborted) run.outcome.aborted = true;
+    else if (r.stopped === 'max_steps') addEvent(task.id, { kind: 'status', text: `Stopped after ${r.steps} model calls in one turn.` });
+  } catch (e) {
+    if (run.abort.signal.aborted) {
+      run.outcome.aborted = true;
+      return;
+    }
+    const text = (e as Error).message;
+    const status = e instanceof LoopHttpError ? e.status : 0;
+    if (status === 402 || status === 429 || LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text)) {
+      const ms = resetsIn(text);
+      run.outcome.limit = { text: `${provider.name}: ${text}`.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
+    } else if (status === 401 || status === 403) run.outcome.error = `${provider.name} refused the key (${text.slice(0, 200)}). Check the key in Settings › Models.`;
+    else run.outcome.error = text.startsWith(provider.name) ? text : `${provider.name}: ${text}`;
+  } finally {
+    endEngineTurn(task);
+  }
+}
+
+/** One question on the loop engine without tools or a kept session (the orchestrator, summaries). */
+async function loopOneShot(task: Task, p: Provider, o: { system: string; prompt: string; small?: boolean; abort?: AbortController }): Promise<string> {
+  const target = loopTarget(task, p);
+  return askOnce({ ...target, signal: o.abort?.signal, maxTokens: 4000, onUsage: loopUsage(task, o.small ? 'taskdesk' : 'orchestrator', p) }, o.system, o.prompt);
+}
+
 /** One turn of a task, per engine (engines.ts says what each can do). A new engine is one entry here. */
 const ENGINE_TURNS: Record<Engine, (task: Task, run: Run, provider: Provider, message: string, evIds: string[]) => Promise<void>> = {
   claude: runClaude,
   codex: runCodex,
   antigravity: (task, run, provider, message) => runAntigravity(task, run, provider, message),
+  loop: (task, run, provider, message) => runLoopTurn(task, run, provider, message),
 };
 
 function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, outcome: TurnOutcome, toolEvents: Map<string, string>) {
@@ -3135,6 +3304,7 @@ function nudgedLast(taskId: string): boolean {
 async function oneShot(task: Task, o: { system: string; prompt: string; readFiles?: boolean; small?: boolean; maxTurns: number; abort?: AbortController; model?: string }): Promise<string> {
   const p = providerOf(task);
   if (engineOf(p) === 'antigravity') return agyOneShot(task, `${o.system}\n\n${o.prompt}`, o.abort?.signal);
+  if (engineOf(p) === 'loop') return loopOneShot(task, p, o);
   if (engineOf(p) === 'codex') {
     const thread = codexClient(task, p, {}, `td-judge-${randomUUID().replace(/-/g, '').slice(0, 16)}`).startThread({ model: task.model || undefined, workingDirectory: task.cwd, skipGitRepoCheck: true, sandboxMode: 'read-only', approvalPolicy: 'never' });
     const r = await thread.run(`${o.system}\n\n${o.prompt}`, { signal: o.abort?.signal });

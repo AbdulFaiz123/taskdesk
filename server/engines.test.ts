@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Codex } from '@openai/codex-sdk';
 import { ENGINES, ENGINE_IDS, can, unsupported, type EngineCaps } from './engines.ts';
-import { KINDS, elsewhereProblem, engineOf, type Provider } from './providers.ts';
+import { KINDS, LOOP_KINDS, elsewhereProblem, engineOf, type Provider } from './providers.ts';
 import { SECRET_KEYS, runAsCommand } from './runas.ts';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -20,12 +20,12 @@ test('every provider kind runs on an engine that has a full row of caps', () => 
     assert.ok(ENGINE_IDS.includes(info.engine), `${kind}: unknown engine ${info.engine}`);
     for (const c of CAPS) assert.equal(typeof ENGINES[info.engine][c], 'boolean', `${info.engine}.${c}`);
   }
-  // Every engine is used by at least one provider kind (no dead rows).
-  for (const e of ENGINE_IDS) assert.ok(Object.values(KINDS).some((k) => k.engine === e), `engine ${e} has no provider`);
+  // Every engine is used by at least one provider kind (no dead rows); the loop by the kinds that can switch to it.
+  for (const e of ENGINE_IDS) assert.ok(e === 'loop' ? LOOP_KINDS.size > 0 : Object.values(KINDS).some((k) => k.engine === e), `engine ${e} has no provider`);
 });
 
-test('every engine runs on a shared server (as the owner)', () => {
-  for (const e of ENGINE_IDS) assert.equal(can(e, 'sharedServer'), true, e);
+test('every engine but the own loop runs on a shared server (as the owner); the loop is never picked there', () => {
+  for (const e of ENGINE_IDS) assert.equal(can(e, 'sharedServer'), e !== 'loop', e);
 });
 
 test('unsupported says why, in words, and null when the engine can', () => {
@@ -39,7 +39,11 @@ test('unsupported says why, in words, and null when the engine can', () => {
   assert.equal(unsupported('antigravity', 'compact', 'Gemini'), null);
 });
 
-test('other places follow the engine caps, then the address', () => {
+test('other places follow the engine caps, then the address', (t) => {
+  // On Claude Code (a machine without it would put OpenRouter on the own loop, which runs only here).
+  const was = process.env.TASKDESK_OWN_LOOP;
+  process.env.TASKDESK_OWN_LOOP = '0';
+  t.after(() => (was === undefined ? delete process.env.TASKDESK_OWN_LOOP : (process.env.TASKDESK_OWN_LOOP = was)));
   const p = (kind: Provider['kind'], baseUrl?: string): Provider => ({ id: kind, kind, name: kind, models: [], ...(baseUrl ? { baseUrl } : {}) });
   assert.equal(elsewhereProblem(p('claude'), 'Box', 'Here'), null);
   assert.equal(elsewhereProblem(p('openrouter'), 'Box', 'Here'), null);
@@ -48,6 +52,9 @@ test('other places follow the engine caps, then the address', () => {
     assert.equal(can(engineOf(p(kind)), 'elsewhere'), false);
     assert.match(elsewhereProblem(p(kind), 'Box', 'Here')!, /runs only on Here/);
   }
+  // On the own loop OpenRouter runs only here (in the service's process).
+  process.env.TASKDESK_OWN_LOOP = '1';
+  assert.match(elsewhereProblem(p('openrouter'), 'Box', 'Here')!, /runs only on Here/);
 });
 
 test('the run-as wrapper and runas.ts agree on modes and secret keys', () => {

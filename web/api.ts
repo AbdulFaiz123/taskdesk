@@ -218,7 +218,9 @@ export type ProviderStatus = {
   baseUrl?: string;
   key?: string;
   models: string[];
-  engine: 'claude' | 'codex' | 'antigravity';
+  /** Runs on Taskdesk's own agent loop instead of Claude Code (set per provider; server/providers.ts ownLoop). */
+  loop?: boolean;
+  engine: 'claude' | 'codex' | 'antigravity' | 'loop';
   /** What its engine can do (server/engines.ts). Missing on an older server. */
   caps?: EngineCaps;
   /** Signs in with an account of its own ("ChatGPT", "Google") instead of a key. */
@@ -435,7 +437,7 @@ const rawApi = {
   setPlace: (taskId: string, place: string) => call('POST', `/api/tasks/${taskId}/place`, { place }),
   providers: () => call<{ providers: ProviderStatus[]; use: Use }>('GET', '/api/providers'),
   addProvider: (body: { kind: ProviderKind; name?: string; baseUrl?: string; key?: string; models?: string[] }) => call<ProviderStatus>('POST', '/api/providers', body),
-  updateProvider: (id: string, body: { name?: string; baseUrl?: string; key?: string; models?: string[] }) => call<ProviderStatus>('POST', `/api/providers/${id}`, body),
+  updateProvider: (id: string, body: { name?: string; baseUrl?: string; key?: string; models?: string[]; loop?: boolean }) => call<ProviderStatus>('POST', `/api/providers/${id}`, body),
   removeProvider: (id: string) => call('POST', `/api/providers/${id}/delete`, {}),
   providerKey: (id: string) => call<{ terminalId: string }>('POST', `/api/providers/${id}/key`, {}),
   /** Shared server: my own key for this provider (kept in the token store, never sent back). */

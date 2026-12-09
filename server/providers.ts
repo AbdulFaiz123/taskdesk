@@ -1,6 +1,7 @@
 // Providers: where a task's agent runs. "claude" is the Claude account (taskdesk switches it). The others are
 // added in the app: OpenRouter, Ollama, LM Studio and any Anthropic-compatible endpoint run on Claude Code with
-// another base URL (same tools, same loop); OpenAI Codex runs on the Codex SDK, Google Antigravity on its CLI over ACP
+// another base URL (same tools, same loop), or on Taskdesk's own agent loop (agentloop.ts, `ownLoop`) when it is
+// turned on or Claude Code is not installed; OpenAI Codex runs on the Codex SDK, Google Antigravity on its CLI over ACP
 // (antigravity.ts). A new provider is one entry in KINDS.
 // Keys are never stored here: only the name of the Keychain item (taskdesk service), read at turn start.
 // Server mode has no Keychain: the key NAME comes from the environment as TASKDESK_SECRET_<NAME> (root-only env file).
@@ -34,6 +35,8 @@ export type Provider = {
   key?: string;
   /** Models to offer first in the picker (any other id can be typed). */
   models: string[];
+  /** Run on Taskdesk's own agent loop instead of Claude Code (OpenRouter, local models, custom endpoints; ownLoop). */
+  loop?: boolean;
 };
 export type Model = { provider: string; id: string; label: string };
 /** `usage`: the plan's limits where the provider reports them (Antigravity, Codex, OpenRouter resetting key cap).
@@ -78,7 +81,7 @@ export const KINDS: Record<Kind, KindInfo> = {
     fixedUrl: true,
     key: 'OPENROUTER_API_KEY',
     models: ['moonshotai/kimi-k3.1-pro', 'z-ai/glm-5.4', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4.1-flash', 'qwen/qwen3-coder-next', 'openai/gpt-oss-120b'],
-    hint: 'Any model on OpenRouter, also open-source models. Runs on Claude Code with all Taskdesk tools.',
+    hint: 'Any model on OpenRouter, also open-source models. Runs on Claude Code, or on Taskdesk\'s own agent loop without it.',
   },
   codex: {
     label: 'OpenAI Codex',
@@ -99,8 +102,8 @@ export const KINDS: Record<Kind, KindInfo> = {
     models: [''],
     hint: 'Google Antigravity agent (Gemini): sign in with your Google account and its Google AI plan (Pro or Ultra for Gemini 4 Neon).',
   },
-  ollama: { label: 'Ollama', engine: 'claude', baseUrl: 'http://127.0.0.1:11434', keyOptional: true, models: [], hint: 'Local models in Ollama (0.14 or newer). Runs on Claude Code with all Taskdesk tools.' },
-  lmstudio: { label: 'LM Studio', engine: 'claude', baseUrl: 'http://127.0.0.1:1234', keyOptional: true, models: [], hint: 'Local models in LM Studio (0.4.1 or newer, server on). Runs on Claude Code.' },
+  ollama: { label: 'Ollama', engine: 'claude', baseUrl: 'http://127.0.0.1:11434', keyOptional: true, models: [], hint: 'Local models in Ollama (0.14 or newer). Runs on Claude Code, or on Taskdesk\'s own agent loop without it.' },
+  lmstudio: { label: 'LM Studio', engine: 'claude', baseUrl: 'http://127.0.0.1:1234', keyOptional: true, models: [], hint: 'Local models in LM Studio (0.4.1 or newer, server on). Runs on Claude Code, or on Taskdesk\'s own agent loop without it.' },
   anthropic: { label: 'Custom endpoint', engine: 'claude', baseUrl: '', keyOptional: true, models: [], hint: 'Any Anthropic-compatible API (a LiteLLM proxy, a gateway, the Anthropic API with a key).' },
 };
 
@@ -123,7 +126,46 @@ function save(list: Provider[]) {
 
 export const listProviders = (): Provider[] => [CLAUDE, ...load()];
 export const getProvider = (id: string | undefined): Provider => listProviders().find((p) => p.id === (id || 'claude')) ?? CLAUDE;
-export const engineOf = (p: Provider): Engine => KINDS[p.kind].engine;
+/** Provider kinds that can run on Taskdesk's own agent loop (agentloop.ts) instead of Claude Code: they speak the
+ *  OpenAI-compatible chat completions API too. A custom endpoint (`anthropic`) may speak only Anthropic's API, so it
+ *  runs there only with its own `loop` setting (OPT_IN_LOOP), never by the env or because Claude Code is missing. */
+export const OPT_IN_LOOP: ReadonlySet<Kind> = new Set<Kind>(['anthropic']);
+export const LOOP_KINDS: ReadonlySet<Kind> = new Set<Kind>(['openrouter', 'ollama', 'lmstudio', 'anthropic']);
+
+let claudeSeen: { at: number; bin: string; value: boolean } | null = null;
+/** Is the Claude Code CLI on this machine (TASKDESK_CLAUDE, the usual folders, the PATH)? Cached for 30 s. */
+export function claudeCodeInstalled(): boolean {
+  const set = process.env.TASKDESK_CLAUDE;
+  if (claudeSeen && claudeSeen.bin === (set ?? '') && Date.now() - claudeSeen.at < 30_000) return claudeSeen.value;
+  let value: boolean;
+  if (set) value = set.startsWith('/') ? fs.existsSync(set) : onPath(set);
+  else {
+    const dirs = [path.join(os.homedir(), '.local/bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin'];
+    value = dirs.some((d) => fs.existsSync(path.join(d, 'claude'))) || onPath('claude');
+  }
+  claudeSeen = { at: Date.now(), bin: set ?? '', value };
+  return value;
+}
+function onPath(bin: string): boolean {
+  return (process.env.PATH ?? '').split(':').some((d) => d && fs.existsSync(path.join(d, bin)));
+}
+
+/**
+ * Does this provider run on Taskdesk's own agent loop? Only the kinds that speak chat completions, never on a shared
+ * server (the loop's tools would run as the service user). TASKDESK_OWN_LOOP=1 turns it on for all of them, =0 off;
+ * else the provider's own setting (`loop`), and always when Claude Code is not installed (no other way to run them).
+ * A custom endpoint (OPT_IN_LOOP) only by its own setting.
+ */
+export function ownLoop(p: Provider): boolean {
+  if (!LOOP_KINDS.has(p.kind) || isMultiplayer()) return false;
+  if (OPT_IN_LOOP.has(p.kind)) return !!p.loop;
+  const env = process.env.TASKDESK_OWN_LOOP;
+  if (env === '1') return true;
+  if (env === '0') return false;
+  return !!p.loop || !claudeCodeInstalled();
+}
+
+export const engineOf = (p: Provider): Engine => (ownLoop(p) ? 'loop' : KINDS[p.kind].engine);
 
 /** A model-only task starts on the one provider that offers the model. Ambiguous ids keep the default; an unlisted "vendor/model" id goes to OpenRouter. */
 export function inferProvider(model: unknown, fallback: string, providers: Provider[] = listProviders()): string {
@@ -173,11 +215,16 @@ export function addProvider(input: { kind: string; name?: string; baseUrl?: stri
   return p;
 }
 
-export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' | 'baseUrl' | 'key' | 'models'>>): Provider {
+export function updateProvider(id: string, patch: Partial<Pick<Provider, 'name' | 'baseUrl' | 'key' | 'models' | 'loop'>>): Provider {
   const list = load();
   const i = list.findIndex((p) => p.id === id);
   if (i < 0) throw new Error('Unknown provider.');
-  const next = { ...list[i], ...(patch.name !== undefined ? { name: String(patch.name).trim().slice(0, 40) || list[i].name } : {}), ...(patch.models ? { models: patch.models } : {}) };
+  const next: Provider = { ...list[i], ...(patch.name !== undefined ? { name: String(patch.name).trim().slice(0, 40) || list[i].name } : {}), ...(patch.models ? { models: patch.models } : {}) };
+  if (patch.loop !== undefined) {
+    if (patch.loop && !LOOP_KINDS.has(next.kind)) throw new Error(`${next.name} cannot run on Taskdesk's own agent loop.`);
+    if (patch.loop) next.loop = true;
+    else delete next.loop;
+  }
   if (patch.baseUrl !== undefined || patch.key !== undefined) {
     const c = checked(next.kind, patch.baseUrl ?? list[i].baseUrl, patch.key ?? list[i].key);
     next.baseUrl = c.baseUrl || undefined;
@@ -634,7 +681,8 @@ export async function allModels(): Promise<Model[]> {
 /** Whether the provider can run now, in one line for the switch dialog. */
 export async function providerStatus(p: Provider, person?: string | null): Promise<ProviderStatus> {
   const info = KINDS[p.kind];
-  const base = { ...p, engine: info.engine, caps: ENGINES[info.engine], editableUrl: !info.fixedUrl, ...(info.signIn ? { signIn: info.signIn } : {}), ...(p.key && KEY_NAME.test(p.key) ? { keyCommand: keyCommand(p.key) } : {}) };
+  const engine = engineOf(p);
+  const base = { ...p, engine, caps: ENGINES[engine], editableUrl: !info.fixedUrl, ...(info.signIn ? { signIn: info.signIn } : {}), ...(p.key && KEY_NAME.test(p.key) ? { keyCommand: keyCommand(p.key) } : {}) };
   if (DEMO && p.kind !== 'claude') {
     const h = 3_600_000;
     const usage: UsageWindow[] | undefined =
