@@ -11,7 +11,7 @@ import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
 import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
-import { InfoTip, shortNote } from "./ui.tsx";
+import { Badge, Button, InfoTip, Segmented, shortNote } from "./ui.tsx";
 import { IconButton } from "./ui/parts.tsx";
 import { isTyping } from "./typing.ts";
 
@@ -449,13 +449,7 @@ export function LinkWhere() {
     ["here", "This device"],
   ];
   return (
-    <div className="seg" role="radiogroup" aria-label={tr("Open links")}>
-      {opts.map(([h, label]) => (
-        <button type="button" key={label} role="radio" aria-checked={how === h} className={how === h ? "on" : ""} onClick={() => pick(h)}>
-          {tr(label)}
-        </button>
-      ))}
-    </div>
+    <Segmented label={tr("Open links")} value={how ?? "ask"} options={opts.map(([h, label]) => ({ value: h ?? "ask", label: tr(label) }))} onChange={(v) => pick(v === "ask" ? null : (v as LinkHow))} />
   );
 }
 
@@ -482,21 +476,21 @@ export function BrowserNotify({ onChange }: { onChange: (on: boolean) => void })
   return (
     <SetRow label={tr("This browser")} tip={tr("A system notification when a task needs you and this tab is in the background")}>
       {state === "on" ? (
-        <span className="badge ok">{tr("On")}</span>
+        <Badge tone="ok">{tr("On")}</Badge>
       ) : state === "ask" ? (
-        <button type="button" className="btn sm primary" onClick={ask}>
+        <Button variant="primary" size="sm" onClick={ask}>
           {tr("Turn on")}
-        </button>
+        </Button>
       ) : typeof Notification === "undefined" || !window.isSecureContext ? (
         <span className="muted">{tr("Not possible on this page")}</span>
       ) : (
         <>
-          <span className="badge bad" data-tip={tr("To allow: the icon left of the address › Notifications › Allow, then reload")}>
+          <Badge tone="bad" tip={tr("To allow: the icon left of the address › Notifications › Allow, then reload")}>
             {tr("Blocked")}
-          </span>
-          <button type="button" className="btn sm ghost" onClick={recheck} data-tip={tr("Read the browser's permission again")}>
+          </Badge>
+          <Button variant="ghost" size="sm" onClick={recheck} tip={tr("Read the browser's permission again")}>
             {tr("Check again")}
-          </button>
+          </Button>
         </>
       )}
     </SetRow>
@@ -538,18 +532,18 @@ export function WebPushRow() {
         <span className="muted">…</span>
       ) : endpoint ? (
         <>
-          <span className="badge ok">{tr("On")}</span>
-          <button type="button" className="btn sm ghost" onClick={test} data-tip={tr("A test notification to this browser")}>
+          <Badge tone="ok">{tr("On")}</Badge>
+          <Button variant="ghost" size="sm" onClick={test} tip={tr("A test notification to this browser")}>
             {tr("Send a test")}
-          </button>
-          <button type="button" className="btn sm ghost" onClick={off} data-tip={tr("No notifications here while no tab is open")}>
+          </Button>
+          <Button variant="ghost" size="sm" onClick={off} tip={tr("No notifications here while no tab is open")}>
             {tr("Turn off")}
-          </button>
+          </Button>
         </>
       ) : (
-        <button type="button" className="btn sm primary" onClick={() => void on(true)}>
+        <Button variant="primary" size="sm" onClick={() => void on(true)}>
           {tr("Turn on")}
-        </button>
+        </Button>
       )}
       {note && <span className="muted">{note}</span>}
     </SetRow>

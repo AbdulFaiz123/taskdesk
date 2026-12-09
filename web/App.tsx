@@ -118,7 +118,7 @@ import { withFace } from "./botface.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
 import { HireBot, type BuildExtra } from "./HireBot.tsx";
-import { Badge, Button } from "./ui.tsx";
+import { Badge, Button, CloseX, Dot, Empty, IconButton, Segmented } from "./ui.tsx";
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
@@ -170,6 +170,7 @@ import { dockOf, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 import { behindLabel, updateLabel } from "./serverinfo.ts";
 import { isTyping } from "./typing.ts";
+import { badgeClass } from "./ui/classes.ts";
 
 /** The service says my settings changed (a `settings` message over the WebSocket): read them again. */
 const SETTINGS_EVENT = "taskdesk:settings";
@@ -4844,11 +4845,11 @@ export function App() {
                 </>
               )}
               <SetRow label={tr("Version")} tip={updateReady ? tr("It also loads by itself when you step away") : macUpdater() ? (inMacApp ? tr("This computer updates by itself: it looks for a new version of its channel every 5 minutes") : tr("The app updates itself; a new version starts with the app")) : tr("Taskdesk loads a new version by itself")}>
-                {updateReady ? <span className="badge now">{tr("New version ready")}</span> : updBusy ? <span className="badge now">{tr("Updating…")}</span> : <span className="badge ok">{tr("Up to date")}</span>}
+                {updateReady ? <Badge tone="now">{tr("New version ready")}</Badge> : updBusy ? <Badge tone="now">{tr("Updating…")}</Badge> : <Badge tone="ok">{tr("Up to date")}</Badge>}
                 {(updateReady || (macUpdater() && !(server && srvUpdate))) && (
-                  <button type="button" className={`btn sm ${updateReady ? "primary" : ""}`} onClick={updateNow} data-tip={updBusy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")}>
+                  <Button size="sm" variant={updateReady ? "primary" : "outline"} onClick={updateNow} tip={updBusy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")}>
                     {updateReady ? tr("Load it now") : updBusy ? tr("Show progress") : tr("Update now")} <kbd>⇧U</kbd>
-                  </button>
+                  </Button>
                 )}
               </SetRow>
             </SetGroup>
@@ -4864,22 +4865,22 @@ export function App() {
                 <SetRow label={tr("Address")} tip={tr("The server this app shows. Change server… opens the start page with the address field; Cancel there keeps this one.")}>
                   <span style={{ fontFamily: "var(--font-mono)" }}>{window.location.host}</span>
                   {inElectron && changeServerApp() && (
-                    <button type="button" className="btn sm" onClick={changeServer} data-tip={tr("Connect to another server, or disconnect from this one")}>
+                    <Button size="sm" onClick={changeServer} tip={tr("Connect to another server, or disconnect from this one")}>
                       {tr("Change server…")}
-                    </button>
+                    </Button>
                   )}
                 </SetRow>
                 {server && srvUpdate && (
                   <SetRow label={tr("Updates")} tip={tr("Update now, the channel and automatic updates are in Settings › Care › Server updates")}>
                     {(() => {
                       const u = updateLabel(srvUpdate);
-                      return u ? <span className={`badge ${u.tone}`}>{u.text}</span> : null;
+                      return u ? <Badge tone={u.tone}>{u.text}</Badge> : null;
                     })()}
                     {srvUpdate.running && <code>{srvUpdate.running.slice(0, 7)}</code>}
                     {behindLabel(srvUpdate.version?.behind) && <span className="muted">{behindLabel(srvUpdate.version?.behind)}</span>}
-                    <button type="button" className="btn sm" onClick={() => setSettings("care")}>
+                    <Button size="sm" onClick={() => setSettings("care")}>
                       {tr("Server updates")}
-                    </button>
+                    </Button>
                   </SetRow>
                 )}
               </SetGroup>
@@ -4888,23 +4889,21 @@ export function App() {
               <SetGroup title="Windows">
                 {server && (
                   <SetRow label={tr("Private sessions, only on this computer")}>
-                    <button type="button" className="btn sm" onClick={openPrivate} data-tip={tr("Open · ⌥⌘P")}>
-                      {tr("Open")} <kbd>⌥⌘P</kbd>
-                    </button>
+                    <Button size="sm" onClick={openPrivate} tip={tr("Open · ⌥⌘P")} kbd="⌥⌘P">
+                      {tr("Open")}</Button>
                   </SetRow>
                 )}
               </SetGroup>
             )}
             <SetGroup title={tr("Help")}>
               <SetRow label={tr("Keyboard shortcuts")}>
-                <button type="button" className="btn sm" onClick={() => setHelp(true)} data-tip={tr("Show · ?")}>
-                  {tr("Show")} <kbd>?</kbd>
-                </button>
+                <Button size="sm" onClick={() => setHelp(true)} tip={tr("Show · ?")} kbd="?">
+                  {tr("Show")}</Button>
               </SetRow>
               <SetRow label={tr("Welcome tour")}>
-                <button type="button" className="btn sm" onClick={() => setTour(true)}>
+                <Button size="sm" onClick={() => setTour(true)}>
                   {tr("Start##verb")}
-                </button>
+                </Button>
               </SetRow>
             </SetGroup>
           </>
@@ -4940,13 +4939,7 @@ export function App() {
               <SetSwitch label={tr("Show Bots")} tip={tr("Bots: tasks with a job that wake up on their own; off hides them for you, your Bots keep waking up")} on={showBots} onChange={toggleShowBots} />
               <SetSwitch label={tr("Task names in the app's language")} tip={tr("New tasks get their name and summary in the app's language; off: in the language the task is written in")} on={namesInAppLang} onChange={toggleNamesInAppLang} />
               {devOn && <SetRow label={tr("Compact at")} tip={tr("When a task's conversation gets compacted: 400k is cheaper and faster per request, 1M keeps more context and uses more of the limits; for all your tasks, ⇧K changes one task")}>
-                <span className="ctx-pick" role="radiogroup" aria-label={tr("Compact at")}>
-                  {([false, true] as const).map((on) => (
-                    <button key={String(on)} type="button" role="radio" aria-checked={on === fullContext} className={on === fullContext ? "on" : ""} onClick={() => pickFullContext(on)}>
-                      {on ? "1M" : "400k"}
-                    </button>
-                  ))}
-                </span>
+                <Segmented as="span" label={tr("Compact at")} value={fullContext ? "1M" : "400k"} options={[{ value: "400k", label: "400k" }, { value: "1M", label: "1M" }]} onChange={(v) => pickFullContext(v === "1M")} />
               </SetRow>}
               <SetSwitch label={tr("Working as its own tab")} tip={tr("Off (default): one Active tab with Needs you on top and Working below it; your own setting, on all your devices")} on={workingTab} onChange={toggleWorkingTab} />
               <SetSwitch label={tr("Smart order")} tip={tr("Quietly puts the most important tasks in Needs you at the top")} on={smartOrder} onChange={(on: boolean) => { record(tr(on ? "{name} on" : "{name} off", { name: tr("Smart order") }), () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on }))); setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
@@ -4969,9 +4962,9 @@ export function App() {
           return (
             <>
               <SetTitle title={tr("Reported bugs")}>
-                <button type="button" className="btn sm" onClick={() => setAllBugs(false)} data-tip={tr("Back to Care")}>
+                <Button size="sm" onClick={() => setAllBugs(false)} tip={tr("Back to Care")}>
                   {tr("Back")}
-                </button>
+                </Button>
               </SetTitle>
               <SetGroup>
                 {bugRows === null && <SetRow label={tr("Loading…")} />}
@@ -4979,9 +4972,9 @@ export function App() {
                 {bugRows?.map((r) => (
                   <SetRow key={r.id} label={`${r.kind === "idea" ? tr("Idea") : "Bug"} · ${new Date(r.at).toLocaleString(uiLocale())}`} tip={r.text || r.summary || undefined}>
                     {r.status === "github" && r.githubTask ? (
-                      <button type="button" className="btn sm ghost" onClick={() => openGithubTask(r.githubTask!)}>
+                      <Button variant="ghost" size="sm" onClick={() => openGithubTask(r.githubTask!)}>
                         {statusText(r.status)}
-                      </button>
+                      </Button>
                     ) : (
                       <span className={r.status === "refused" ? "warn" : "muted"}>{statusText(r.status)}</span>
                     )}
@@ -5003,11 +4996,10 @@ export function App() {
                 <SetGroup title={tr("Keeps itself healthy")} tip={tr("Taskdesk finds what fails, repairs it and reports problems in Taskdesk itself; all your devices")}>
                   {!(server && srvUpdate) && (
                     <SetRow label={tr("Updates")} tip={care.update.mode === "server" ? tr("This server updates itself every 5 minutes on its channel; the nightly care run updates it when it is behind or the last update failed") : tr("This computer looks for a new version of its channel every 5 minutes; the nightly care run checks it")}>
-                      <span className={`badge ${up!.warn ? "warn" : "ok"}`}>{up!.text}</span>
+                      <Badge tone={up!.warn ? "warn" : "ok"}>{up!.text}</Badge>
                       {(care.update.mode === "server" ? !!srvUpdate?.installed : macUpdater()) && (
-                        <button type="button" className="btn sm" onClick={care.update.mode === "server" ? updateServerNow : updateNow} data-tip={tr("Update now · ⇧U")}>
-                          {tr("Update now")} <kbd>⇧U</kbd>
-                        </button>
+                        <Button size="sm" onClick={care.update.mode === "server" ? updateServerNow : updateNow} tip={tr("Update now · ⇧U")} kbd="⇧U">
+                          {tr("Update now")}</Button>
                       )}
                     </SetRow>
                   )}
@@ -5028,20 +5020,20 @@ export function App() {
                   <SetSwitch label={tr("Repair failures at once")} tip={tr("When a scheduled job fails, an agent repairs it in that task right away (once a day per job, no card); it asks you only when only you can fix it")} on={care.settings.repair} onChange={(on) => changeCare({ repair: on }, on ? tr("Failures get repaired at once.") : tr("No repairs at once; the nightly care run still looks at them."))} />
                   <SetSwitch label={tr("Nightly care")} tip={tr("Every night at 03:30: updates, the day's failures, upstream reports and the retro (one card in the morning)")} on={care.nightly.on} disabled={!care.nightly.available} onChange={(on) => changeCare({ nightly: on }, on ? tr("Nightly care is on.") : tr("Nightly care is off."))} />
                   <SetRow label={tr("Report problems in Taskdesk")} tip={tr(care.github ? (care.sending ? "Problems whose cause is in Taskdesk itself go to {repo} on GitHub as {login}, else privately to the Taskdesk team. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported." : "Problems whose cause is in Taskdesk itself go to {repo} on GitHub as {login}. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.") : care.sending ? "Problems whose cause is in Taskdesk itself go to {repo} on GitHub, else privately to the Taskdesk team. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported." : "Problems whose cause is in Taskdesk itself go to {repo} on GitHub. Masked: keys, emails, phone numbers, IPs, home folders, names and hosts. Your own scripts are never reported.", { repo: care.repo, login: care.github ?? "" })}>
-                    <span className="seg" role="radiogroup" aria-label={tr("Report problems in Taskdesk")}>
-                      {REPORT_CHOICES.map((c) => (
-                        <button key={c.id} type="button" role="radio" aria-checked={care.settings.reports === c.id} className={care.settings.reports === c.id ? "on" : ""} data-tip={tr(c.tip)} onClick={() => changeCare({ reports: c.id }, c.id === "off" ? tr("No reports leave by themselves.") : c.id === "issue" ? tr("Problems in Taskdesk go upstream as issues.") : tr("Problems in Taskdesk go upstream as issues with a fix."))}>
-                          {tr(c.label)}
-                        </button>
-                      ))}
-                    </span>
+                    <Segmented
+                      as="span"
+                      label={tr("Report problems in Taskdesk")}
+                      value={care.settings.reports}
+                      options={REPORT_CHOICES.map((c) => ({ value: c.id, label: tr(c.label), tip: tr(c.tip) }))}
+                      onChange={(id) => changeCare({ reports: id }, id === "off" ? tr("No reports leave by themselves.") : id === "issue" ? tr("Problems in Taskdesk go upstream as issues.") : tr("Problems in Taskdesk go upstream as issues with a fix."))}
+                    />
                   </SetRow>
                   <SetRow label={tr("Last nightly run")} tip={care.nightly.summary ? nightlyLine(care.nightly) : tr("What the nightly care run did last")}>
                     <span className="muted nightly-line">{care.nightly.summary ? nightlyLine(care.nightly).split(": ")[0] : nightlyLine(care.nightly)}</span>
                     {care.nightly.taskId && (
-                      <button type="button" className="btn sm ghost" onClick={() => openCareTask(care.nightly.taskId!)}>
+                      <Button variant="ghost" size="sm" onClick={() => openCareTask(care.nightly.taskId!)}>
                         {tr("Open")}
-                      </button>
+                      </Button>
                     )}
                   </SetRow>
                 </SetGroup>
@@ -5050,9 +5042,8 @@ export function App() {
             )}
             <SetGroup title={tr("Bug reports")}>
               <SetRow label={tr("Report a bug or share an idea")} tip={tr("Best on GitHub: an agent opens the issue and, when it can, the fix as a pull request. Or send it privately to the Taskdesk team; keys, emails, names and addresses are masked")}>
-                <button type="button" className="btn sm" onClick={() => void openReport({})}>
-                  {tr("Report a bug")} <kbd>⇧Q</kbd>
-                </button>
+                <Button size="sm" onClick={() => void openReport({})} kbd="⇧Q">
+                  {tr("Report a bug")}</Button>
               </SetRow>
               <SetRow label="GitHub" tip={tr("The preferred way: issues and pull requests in {repo}, opened by your agents with your GitHub login", { repo: bugGithub?.repo ?? "taskdeskdev/taskdesk" })}>
                 {bugGithub?.login ? (
@@ -5060,18 +5051,18 @@ export function App() {
                 ) : (
                   <>
                     <StarTick on={starOnSignIn} onChange={setStarOnSignIn} />
-                    <button type="button" className="btn sm" onClick={() => void startTerm(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn), true)}>
+                    <Button size="sm" onClick={() => void startTerm(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn), true)}>
                       {tr("Sign in to GitHub")}
-                    </button>
+                    </Button>
                   </>
                 )}
               </SetRow>
               <SetSwitch label={tr("Offer a report when Taskdesk hits an error")} tip={tr("A card in the task asks you; nothing is sent without your click; all your devices")} on={bugOffers !== false} onChange={() => void toggleBugOffers()} />
               {!!bugRows?.length && (
                 <SetRow label={tr("Show all reported bugs")} tip={tr("Your sent bugs and ideas with their state")}>
-                  <button type="button" className="btn sm" onClick={() => setAllBugs(true)}>
+                  <Button size="sm" onClick={() => setAllBugs(true)}>
                     {bugRows.length} ›
-                  </button>
+                  </Button>
                 </SetRow>
               )}
             </SetGroup>
@@ -5083,15 +5074,15 @@ export function App() {
                   return (
                     <SetRow key={f.id} label={`${kindLabel(f.kind)} · ${f.title}${f.count > 1 ? ` · ${f.count}×` : ""}`} tip={`${new Date(f.last).toLocaleString(uiLocale())}${f.cron ? ` · ${f.cron}` : ""}\n${f.text}${f.note ? `\n${tr("Found: {note}", { note: f.note })}` : ""}`}>
                       {f.report?.url ? (
-                        <a className={`badge ${st.tone}`} href={f.report.url} target="_blank" rel="noreferrer">
+                        <a className={badgeClass(st.tone === "muted" ? "neutral" : st.tone)} href={f.report.url} target="_blank" rel="noreferrer">
                           {st.text}
                         </a>
                       ) : (
-                        <span className={`badge ${st.tone}`}>{st.text}</span>
+                        <Badge tone={st.tone === "muted" ? "neutral" : st.tone}>{st.text}</Badge>
                       )}
-                      <button type="button" className="btn sm ghost" onClick={() => openCareTask(f.task)}>
+                      <Button variant="ghost" size="sm" onClick={() => openCareTask(f.task)}>
                         {tr("Open")}
-                      </button>
+                      </Button>
                     </SetRow>
                   );
                 })}
@@ -5201,10 +5192,10 @@ export function App() {
             <SetGroup>
               {chatApps.map((c) => (
                 <SetRow key={c.id} label={c.label}>
-                  {c.state && c.state !== "Not linked" && <span className={`badge ${c.warn ? "warn" : c.state === "Linked" ? "ok" : "now"}`}>{tr(c.state)}</span>}
-                  <button type="button" className="btn sm" onClick={() => setSettings(c.id)} data-tip={c.keys ? tr("Open · {keys}", { keys: c.keys }) : undefined}>
+                  {c.state && c.state !== "Not linked" && <Badge tone={c.warn ? "warn" : c.state === "Linked" ? "ok" : "now"}>{tr(c.state)}</Badge>}
+                  <Button size="sm" onClick={() => setSettings(c.id)} tip={c.keys ? tr("Open · {keys}", { keys: c.keys }) : undefined}>
                     {tr(c.state === "Linked" || c.warn ? "Open" : "Set up")} ›
-                  </button>
+                  </Button>
                 </SetRow>
               ))}
             </SetGroup>
@@ -5226,9 +5217,8 @@ export function App() {
             <SetTitle title={tr("Server browser")} />
             <SetGroup>
               <SetRow label={tr("Live view")} tip={tr("The server's Chrome, where agents sign in and work: watch it, sign in yourself, paste keys")}>
-                <button type="button" className="btn sm primary" onClick={() => (closeSettings(), setBrowserOpen({}))} data-tip={tr("Open the live view · ⇧B")}>
-                  {tr("Open")} <kbd>⇧B</kbd>
-                </button>
+                <Button variant="primary" size="sm" onClick={() => (closeSettings(), setBrowserOpen({}))} tip={tr("Open the live view · ⇧B")} kbd="⇧B">
+                  {tr("Open")}</Button>
               </SetRow>
             </SetGroup>
           </>
@@ -5691,9 +5681,9 @@ export function App() {
               <div />
             </div>
           ) : list.length === 0 ? (
-            <div className="side-empty">
+            <Empty className="side-empty">
               {query ? tr("No task here matches “{q}”.", { q: query.trim() }) : tr(EMPTY[tab][0])}
-            </div>
+            </Empty>
           ) : (
             sections.map(({ t, head }) => {
               const v = viewOf(t, now);
@@ -5837,7 +5827,7 @@ export function App() {
           // The service is not reachable: the same "offline" line as a phone or Mac that is away (HostLine).
           <div className="sys-hosts">
             <button type="button" className="sys-line sys-off" onClick={() => retryNowRef.current()} data-tip={tr("Not reachable · click to reconnect")}>
-              <span className="sys-dot off" aria-label="offline" />
+              <Dot size="sm" className="sys-dot" label="offline" />
               <span className="sys-host">{server ? "Server" : "Taskdesk"}</span>
               <span className="bad">offline</span>
             </button>
@@ -6024,13 +6014,11 @@ export function App() {
             <h2>{tr(EMPTY[tab][0])}</h2>
             <p className="muted">{tr(EMPTY[tab][1])}</p>
             {(tab === "input" || tab === "working") && (
-              <button
-                type="button"
-                className="btn primary"
+              <Button
+                variant="primary"
                 onClick={() => setCreating(true)}
-              >
-                <I.plus /> {tr("New task")} <kbd>C</kbd>
-              </button>
+               kbd="C">
+                <I.plus /> {tr("New task")}</Button>
             )}
           </div>
         )}
@@ -6255,7 +6243,7 @@ export function App() {
       )}
       {updateReady && (
         <button type="button" className="update-banner" role="status" onClick={() => location.reload()} data-tip={tr("Load the new version now · ⇧U")}>
-          <span className="update-dot" />
+          <Dot tone="info" />
           <span className="update-text">
             <strong>{tr("New version ready")}</strong>
             <span>{updateIn > 0 ? tr("Updates in {n} s when you pause", { n: updateIn }) : tr("Updates when you stop typing")}</span>
@@ -6273,15 +6261,15 @@ export function App() {
          sidebar's and the heads' drag strips (later in the page) would swallow these buttons' clicks. */}
       {!phone && (
         <div className="frame-nav">
-          <button type="button" className="icon-btn" aria-label={sideOff ? tr("Show sidebar") : tr("Hide sidebar")} data-tip={sideOff ? tr("Show sidebar · ⌘B") : tr("Hide sidebar · ⌘B")} onClick={toggleSide}>
+          <IconButton label={sideOff ? tr("Show sidebar") : tr("Hide sidebar")} tip={sideOff ? tr("Show sidebar · ⌘B") : tr("Hide sidebar · ⌘B")} onClick={toggleSide}>
             <I.sidebar />
-          </button>
-          <button type="button" className="icon-btn" aria-label={tr("Back")} data-tip={tr("Back · ⌘[")} disabled={!navCanBack(nav)} onClick={() => navGo(-1)}>
+          </IconButton>
+          <IconButton label={tr("Back")} tip={tr("Back · ⌘[")} disabled={!navCanBack(nav)} onClick={() => navGo(-1)}>
             <I.back />
-          </button>
-          <button type="button" className="icon-btn" aria-label={tr("Forward")} data-tip={tr("Forward · ⌘]")} disabled={!navCanForward(nav)} onClick={() => navGo(1)}>
+          </IconButton>
+          <IconButton label={tr("Forward")} tip={tr("Forward · ⌘]")} disabled={!navCanForward(nav)} onClick={() => navGo(1)}>
             <I.forward />
-          </button>
+          </IconButton>
         </div>
       )}
     </div>
@@ -6368,7 +6356,7 @@ function HostLine({ host }: { host: Place }) {
         .join(" · ");
   return (
     <div className={`sys-line ${unreachable ? "off" : ""}`} data-tip={tip}>
-      <span className={`sys-dot ${unreachable ? "off" : "on"}`} aria-label={unreachable ? "offline" : "online"} />
+      <Dot size="sm" className="sys-dot" tone={unreachable ? "muted" : "ok"} label={unreachable ? "offline" : "online"} />
       <span className="sys-host">{host.name}</span>
       <span className={`sys-state ${unreachable ? "" : "bad"}`}>{problem}</span>
     </div>
@@ -6386,13 +6374,7 @@ function ChannelPicker({ value, onPick }: { value?: UpdateChannel; onPick: (c: U
   const cur = CHANNEL_CHOICES.find((c) => c.id === (value ?? "stable")) ?? CHANNEL_CHOICES[0];
   return (
     <SetRow label={tr("Channel")} sub={tr(cur.tip)}>
-      <span className="seg" role="radiogroup" aria-label={tr("Channel")}>
-        {CHANNEL_CHOICES.map((c) => (
-          <button key={c.id} type="button" role="radio" aria-checked={cur.id === c.id} className={cur.id === c.id ? "on" : ""} data-tip={tr(c.tip)} onClick={() => cur.id !== c.id && onPick(c.id)}>
-            {c.label}
-          </button>
-        ))}
-      </span>
+      <Segmented as="span" label={tr("Channel")} value={cur.id} options={CHANNEL_CHOICES.map((c) => ({ value: c.id, label: c.label, tip: tr(c.tip) }))} onChange={(id) => id !== cur.id && onPick(id)} />
     </SetRow>
   );
 }
@@ -6412,7 +6394,7 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
   return (
     <SetGroup title={tr("Server updates")}>
       <SetRow label={tr("This server")} tip={s.message}>
-        <span className={`badge ${state.tone}`}>{state.text}</span>
+        <Badge tone={state.tone}>{state.text}</Badge>
         {s.running && <code>{s.running.slice(0, 7)}</code>}
         {s.checkedAt && <span className="muted">{tr("checked {t} ago", { t: ago(s.checkedAt) })}</span>}
       </SetRow>
@@ -6427,15 +6409,15 @@ function ServerUpdates({ s, onAsk, onNow, busy, desktop, onMatch }: { s: ServerU
         label={tr("Update now")}
         tip={s.state === "waiting" ? tr("Updates at once instead of waiting: working tasks stop for a moment and resume after the restart") : tr("Looks for a new version at once and installs it; working tasks resume after a restart")}
       >
-        <button type="button" className={`btn sm ${s.state === "waiting" ? "primary" : ""}`} onClick={onNow} data-tip={busy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")}>
+        <Button size="sm" variant={s.state === "waiting" ? "primary" : "outline"} onClick={onNow} tip={busy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")}>
           {busy ? tr("Show progress") : s.state === "waiting" ? tr("Update now, tasks resume") : tr("Update now")} <kbd>⇧U</kbd>
-        </button>
+        </Button>
       </SetRow>
       {s.version?.behind && s.version.behind.commits > 0 && (
         <SetRow label={tr("Newest")} tip={tr("Compared with the newest Taskdesk on GitHub for this channel")}>
-          <span className={`badge ${s.version.behind.stale ? "warn" : "ok"}`}>
+          <Badge tone={s.version.behind.stale ? "warn" : "ok"}>
             {behindLabel(s.version.behind)}
-          </span>
+          </Badge>
           <code>{s.version.behind.latest}</code>
         </SetRow>
       )}
@@ -6523,7 +6505,7 @@ function SystemLine({ sys, hosts, fixing, onFix, server = false, fixTask, quiet 
             className="sys-line"
             data-tip={tr("{host} · CPU {cpu}% now, {avg}% over the last minute · Memory {used} of {total} used · Disk {free} free of {disk}", { host: server ? tr("This server") : tr("This computer"), cpu: sys.cpu, avg: sys.cpuAvg, used: gb(sys.memUsed), total: gb(sys.memTotal), free: gb(sys.free), disk: gb(sys.total) })}
           >
-            <span className="sys-dot on" aria-label="online" />
+            <Dot size="sm" className="sys-dot" tone="ok" label="online" />
             <span className="sys-host">{server ? tr("Server") : tr("This computer")}</span>
             <span className="sys-state bad">{[sys.cpuHigh ? `CPU ${sys.cpuAvg}%` : "", sys.memLow ? `RAM ${memPct}%` : "", diskBad ? `${gbShort(sys.free)} ${tr("free")}` : ""].filter(Boolean).join(" · ")}</span>
           </div>
@@ -6642,9 +6624,7 @@ function ReconnectBanner({ state, onRetry }: { state: { since: number; nextAt: n
           {tr("Change server")}
         </button>
       )}
-      <button type="button" className="netbar-x" onClick={() => setHidden(true)} aria-label={tr("Hide")} data-tip={tr("Hide until the next time the connection drops")}>
-        ×
-      </button>
+      <CloseX className="netbar-x" onClick={() => setHidden(true)} label={tr("Hide")} tip={tr("Hide until the next time the connection drops")} />
     </div>
   );
 }

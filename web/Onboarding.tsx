@@ -507,9 +507,8 @@ export function Onboarding({
               <ImportComputer bindKeys={bindImportKeys} serverHost={location.hostname} onControls={setImportCtl} />
             </div>
             <div className="tour-foot">
-              <button type="button" className="btn ghost" onClick={back}>
-                {tr('Back')} <kbd>←</kbd>
-              </button>
+              <Button variant="ghost" onClick={back} kbd="←">
+                {tr('Back')}</Button>
               <Button variant="primary" disabled={importBtn.action === 'wait'} onClick={importPrimary}>
                 {importBtn.label} {importBtn.keys && <kbd>{importBtn.keys}</kbd>}
               </Button>
@@ -570,12 +569,10 @@ export function Onboarding({
               </li>
             </ul>
             <div className="tour-cta">
-              <button type="button" className="btn primary lg" onClick={() => finish('task')}>
-                <I.plus /> {tr('Start your first task')} <kbd>C</kbd>
-              </button>
-              <button type="button" className="btn ghost" onClick={() => finish('none')}>
-                {tr('Look around first')} <kbd>esc</kbd>
-              </button>
+              <Button variant="primary" size="lg" onClick={() => finish('task')} kbd="C">
+                <I.plus /> {tr('Start your first task')}</Button>
+              <Button variant="ghost" onClick={() => finish('none')} kbd="esc">
+                {tr('Look around first')}</Button>
             </div>
           </section>
         )}

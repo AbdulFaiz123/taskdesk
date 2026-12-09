@@ -7,6 +7,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, type CuaPermissions } from './api.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
+import { Button } from './ui.tsx';
 
 type Kind = 'accessibility' | 'inputMonitoring' | 'microphone';
 type Own = Record<Kind, boolean | null>;
@@ -104,9 +105,9 @@ export function AllowMac({ only }: { only?: 'computer' } = {}) {
             {!r.on && r.note && <span className="tour-fix">{r.note}</span>}
           </span>
           {!r.on && r.act && (
-            <button type="button" className="btn tour-check-act" onClick={r.act}>
+            <Button className="tour-check-act" onClick={r.act}>
               {r.actLabel ?? tr('Allow')}
-            </button>
+            </Button>
           )}
         </li>
       ))}
