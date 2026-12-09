@@ -171,6 +171,9 @@ import { DOCK_KEY } from "./Dock.tsx";
 import { behindLabel, updateLabel } from "./serverinfo.ts";
 import { isTyping } from "./typing.ts";
 
+/** The service says my settings changed (a `settings` message over the WebSocket): read them again. */
+const SETTINGS_EVENT = "taskdesk:settings";
+
 // A view is where a task shows. Status is the service's; a reminder or a workflow waiting for its next run hides a task from Needs you.
 const inElectron = navigator.userAgent.includes("Electron");
 // The desktop app on a Mac: only there is there a local service for private sessions (Windows and Linux show a server).
@@ -726,12 +729,15 @@ export function App() {
       .then((r) => setBrokenLogins(r.broken))
       .catch(() => {});
   }, [mp]);
-  useEffect(() => {
+  // The person's settings, read at start and again whenever the service says they changed (`settings` over the WebSocket).
+  const loadSettings = useCallback((first: boolean) => {
     api
       .settings()
       .then((s) => {
-        if (!s.onboardedAt) setTour(true);
-        firstStart.current = !s.onboardedAt;
+        if (first) {
+          if (!s.onboardedAt) setTour(true);
+          firstStart.current = !s.onboardedAt;
+        }
         setKeepAwake(s.keepAwake);
         setAwakeFor({ awakeServer: s.awakeServer !== false, awakeComputerUse: s.awakeComputerUse !== false });
         setOnlyMine(!!s.onlyMine);
@@ -752,6 +758,12 @@ export function App() {
       })
       .catch(() => {});
   }, []);
+  useEffect(() => loadSettings(true), [loadSettings]);
+  useEffect(() => {
+    const again = () => loadSettings(false);
+    window.addEventListener(SETTINGS_EVENT, again);
+    return () => window.removeEventListener(SETTINGS_EVENT, again);
+  }, [loadSettings]);
   const tourRef = useRef(false);
   const limitSeen = useRef<Set<string> | null>(null);
   const [term, setTerm] = useState<TermSpec | null>(null);
@@ -1964,6 +1976,9 @@ export function App() {
         } else if (msg.type === "inbox") {
           // The Inbox changed (server/inbox.ts): the page and the sidebar's count read it again.
           window.dispatchEvent(new Event(INBOX_EVENT));
+        } else if (msg.type === "settings") {
+          // My settings changed (server/settings.ts): read them again, so a change made elsewhere applies at once.
+          window.dispatchEvent(new Event(SETTINGS_EVENT));
         } else if (msg.type === "todos") {
           // My to-do list changed (server/todos.ts).
           window.dispatchEvent(new Event(TODOS_EVENT));

@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { DATA_DIR } from './store.ts';
+import { DATA_DIR, broadcast } from './store.ts';
 import { cleanName, getPerson, isMultiplayer, renamePerson } from './people.ts';
 import { routeModeOf, type RouteMode } from './modelroute.ts';
 import { fallbackOf, type FallbackSettings } from './fallback.ts';
@@ -175,6 +175,8 @@ export function saveSettings(patch: Partial<Settings>, person: string | null = c
   fs.writeFileSync(`${file}.tmp`, JSON.stringify({ ...raw, ...next }, null, 2));
   fs.renameSync(`${file}.tmp`, file);
   cache.set(person ?? '', next);
+  // The person's open windows read their settings again at once (web/App.tsx, `settings`), also when an agent or another window changed one.
+  broadcast(person ? { type: 'settings', person } : { type: 'settings' });
   return next;
 }
 
