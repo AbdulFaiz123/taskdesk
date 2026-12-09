@@ -415,6 +415,8 @@ const rawApi = {
   /** Whether this Taskdesk has speech to text (voice messages need it). */
   speech: () => call<{ installed: boolean }>('GET', '/api/dictate'),
   replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice }),
+  /** "Transcribe again" on a voice message whose transcription failed (`event`: its chat row). */
+  retryVoice: (id: string, event: string) => call<{ ok: true }>('POST', `/api/tasks/${id}/voice-retry`, { event }),
   // A reply that is not a list (an empty or HTML body while the service restarts) must never replace the list (lists.ts).
   // The list without the archive (server/tasklist.ts); the archive comes in pages as the person scrolls.
   tasks: () => list<Task>('/api/tasks?archived=none', 'task list'),

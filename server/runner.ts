@@ -92,7 +92,7 @@ import {
   syncAsking,
   updateTask,
 } from './store.ts';
-import { joinVoice, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
+import { joinVoice, retriedForAgent, retryVoice, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
 import { resolveClaude } from './claudebin.ts';
 import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
@@ -1088,10 +1088,42 @@ async function resumeVoice(taskId: string, ev: Extract<ChatEvent, { kind: 'user'
   return deliver(task, ev, text, forAgent, ev.mode, ev.by, undefined, ev.person ?? null, {});
 }
 
-/** The second half of `send`: the event is in the chat; hand `agentText` to the running session or start a turn. */
-async function deliver(task: Task, ev: ChatEvent, text: string, agentText: string, mode: Mode, by: UserBy, askId: string | undefined, from: string | null, opts: { explain?: string }) {
+/** "Transcribe again" on a voice message whose transcription failed (or heard nothing): the bubble shows
+ *  "Transcribing…" again, the saved recording is transcribed once more, and the agent gets the text when it is ready.
+ *  Messages sent meanwhile wait for it (voiceGate), as after a new voice message. Returns an error, or null. */
+export function retryVoiceMessage(taskId: string, evId: string): string | null {
+  const ev = getEvents(taskId).find((e) => e.id === evId);
+  if (!ev || ev.kind !== 'user' || !ev.voice) return 'No such voice message in this task.';
+  const v = ev.voice;
+  if (v.state !== 'failed' && v.state !== 'empty') return v.state === 'pending' ? 'It is being transcribed already.' : 'This voice message is transcribed already.';
+  if (!retryVoice(v.id)) return 'The recording is gone or is being transcribed already.';
+  // The text of a failed or empty voice message is only the typed part; the agent read something of it when the
+  // transcription failed (the note with the audio's path) or when text was typed with it.
+  const typed = ev.text;
+  const told = v.state === 'failed' || !!typed.trim();
+  patchEvent(taskId, ev.id, { voice: voiceMeta(v) });
+  const gate = voiceGate(taskId, v.id);
+  void (async () => {
+    await gate.before;
+    const r = await gate.result!;
+    const text = joinVoice(typed, r.text);
+    patchEvent(taskId, ev.id, { text, voice: voiceMeta(v, r) });
+    const task = getTask(taskId);
+    const forAgent = task?.incognito ? (r.state === 'done' ? r.text.trim() : '') : retriedForAgent(typed, r, v.id, told);
+    if (!task || !forAgent || task.status === 'archived') return;
+    // As Taskdesk's own message, linked to no chat row: the person's message keeps its place (rewind, fork) and
+    // answers no card a second time.
+    await deliver(task, ev, text, forAgent, ev.mode, 'system', undefined, null, { unlinked: true });
+  })().catch((e) => console.error(`[${taskId}] transcribe again: ${String(e)}`));
+  return null;
+}
+
+/** The second half of `send`: the event is in the chat; hand `agentText` to the running session or start a turn.
+ *  `opts.unlinked`: the text belongs to no chat row of its own (a voice message transcribed again). */
+async function deliver(task: Task, ev: ChatEvent, text: string, agentText: string, mode: Mode, by: UserBy, askId: string | undefined, from: string | null, opts: { explain?: string; unlinked?: boolean }) {
   const taskId = task.id;
   const incog = !!task.incognito;
+  const ids = opts.unlinked ? [] : [ev.id];
   return asPerson(task.owner ?? null, async () => {
     // A slash command of the session (web/slash.ts) goes as typed: Claude Code runs it only when the message is the
     // command alone (no note of who wrote it, no "still open" lines after it). It answers no card. While a turn runs it
@@ -1109,7 +1141,7 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
     const run = run0?.parked ? undefined : run0;
     if (run) {
       if (opts.explain !== undefined) {
-        run.inbox.push(forAgent, [ev.id]);
+        run.inbox.push(forAgent, ids);
         return;
       }
       run.mode = mode;
@@ -1129,13 +1161,13 @@ async function deliver(task: Task, ev: ChatEvent, text: string, agentText: strin
       if (run.inbox.closed || running.get(taskId) !== run) {
         const now = running.get(taskId);
         const full = incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId));
-        if (now && !now.parked && !now.inbox.closed) return void now.inbox.push(full, [ev.id]);
-        return void (await runTurn(getTask(taskId) ?? task, incog || command ? text2 : text2 + note, mode, by, askId, false, who, [ev.id]));
+        if (now && !now.parked && !now.inbox.closed) return void now.inbox.push(full, ids);
+        return void (await runTurn(getTask(taskId) ?? task, incog || command ? text2 : text2 + note, mode, by, askId, false, who, ids));
       }
-      run.inbox.push(incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId)), [ev.id]);
+      run.inbox.push(incog || command ? text2 : text2 + note + (by === 'orchestrator' ? '' : stillOpen(taskId)), ids);
       return;
     }
-    await runTurn(task, forAgent, mode, by, askId, false, who, [ev.id], opts.explain !== undefined);
+    await runTurn(task, forAgent, mode, by, askId, false, who, ids, opts.explain !== undefined);
   });
 }
 

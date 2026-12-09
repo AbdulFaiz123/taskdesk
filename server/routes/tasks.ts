@@ -16,7 +16,7 @@ import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, label as modelLabel } from '../providers.ts';
 import { unsupported } from '../engines.ts';
@@ -221,6 +221,8 @@ async function slashData(task: Task, name: SlashOutName): Promise<SlashData> {
 function actionOf(method: string, action: string | undefined, body: Record<string, unknown>): Action | null {
   // A slash command's result in the chat (/context, /status, …): it adds a row to the chat, like a message.
   if (action === 'slash') return 'reply';
+  // "Transcribe again" on a failed voice message: like a reply (the agent gets its text).
+  if (action === 'voice-retry' && method === 'POST') return 'reply';
   // The folder's files and changes (side pane): they live in the owner's home, so the owner's alone, like the terminal.
   if (action === 'files' || action === 'changes' || action === 'file') return 'terminal';
   if (method === 'GET') return action === 'events' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
@@ -846,6 +848,13 @@ export function register(router: Router) {
       // A Bot's work list (worklist.ts): its one-off items in the order they show, and its routines.
       if (method === 'GET' && action === 'work') return json(res, 200, { work: sortWork(task.work ?? []), routines: (task.workflow?.jobs ?? []).map((j) => ({ id: j.id, title: j.title ?? null, about: j.about ?? null, cron: j.cron, nextRunAt: j.paused ? null : j.nextRunAt, lastRunAt: j.lastRunAt ?? null, last: j.last ?? null, paused: !!j.paused })) });
       if (method === 'POST') {
+        // A voice message whose transcription failed: transcribe the saved recording again (runner.ts). The person, or
+        // this task's own agent; never another task's agent.
+        if (action === 'voice-retry') {
+          if (byOf(ctx, task.id).foreign) return json(res, 403, { error: 'Only the person or this task\'s agent transcribes its voice messages again.' });
+          const err = retryVoiceMessage(task.id, String(body.event ?? ''));
+          return err ? json(res, 409, { error: err }) : json(res, 200, { ok: true });
+        }
         if (action === 'reply') {
           const picked = String(body.text ?? '').trim();
           const mode = body.mode === 'wait' ? 'wait' : 'continue';

@@ -217,7 +217,7 @@ export const AT_CLICK = [
  *  that has its own undo (the file editor's ⌘Z). */
 export const NO_STEP = [
   "saveFile", "rewindPreview", "inboxSession", "inboxSync", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
-  "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus",
+  "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice",
 ];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */

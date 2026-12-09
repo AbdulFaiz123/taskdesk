@@ -85,6 +85,7 @@ export const DE_MESSENGERS: Record<string, string> = {
   "Quote an older / newer message; esc drops the quote": "Ältere / neuere Nachricht zitieren; esc entfernt das Zitat",
   "Reference a folder: pick it, ↵ puts @path/ into the text": "Auf einen Ordner verweisen: wählen, ↵ setzt @pfad/ in den Text",
   "Voice message: ↵ sends, esc deletes": "Sprachnachricht: ↵ sendet, esc löscht",
+  "Transcribe a failed voice message again": "Fehlgeschlagene Sprachnachricht erneut transkribieren",
   "Pick an option, next step or command": "Option, nächsten Schritt oder Befehl wählen",
   "Tick several, then send them": "Mehrere ankreuzen, dann senden",
   "Ask the agent to explain an option": "Den Agenten bitten, eine Option zu erklären",

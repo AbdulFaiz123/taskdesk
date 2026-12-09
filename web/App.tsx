@@ -29,7 +29,7 @@ import {
   type PaletteCommand,
 } from "./dialogs.tsx";
 import { here, setMode } from "./mode.ts";
-import { VOICE_SETTING } from "./Voice.tsx";
+import { VOICE_RETRY, VOICE_SETTING } from "./Voice.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
 import { chime, SOUND_OFF_KEY } from "./sound.ts";
@@ -37,7 +37,7 @@ import { SoundPick } from "./SoundPick.tsx";
 import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
-import type { Recording } from "./voice.ts";
+import { retryableVoice, type Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
 import { I, RowMark } from "./icons.tsx";
 import { ROW_WORD_TEXT, rowKind, rowMark, rowWord } from "./rowstatus.ts";
@@ -3170,6 +3170,15 @@ export function App() {
         keys: "⌃⌥R",
         when: !!task && has("voice", caps),
         run: () => window.dispatchEvent(new Event("taskdesk:voice")),
+      },
+      {
+        id: "voice-retry",
+        label: tr("Transcribe the voice message again"),
+        group: "This task",
+        keys: "⌃⌥T",
+        hint: tr("Its transcription failed: the recording is transcribed once more and the agent gets the text"),
+        when: !!task && !!retryableVoice(events[task.id] ?? []),
+        run: () => window.dispatchEvent(new Event(VOICE_RETRY)),
       },
       {
         id: "remind",

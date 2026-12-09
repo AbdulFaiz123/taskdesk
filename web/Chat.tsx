@@ -3,8 +3,8 @@ import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { deleteRef, dropRef, goneRefs, imageRef, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
-import { useVoice, VoiceBar, VoiceHead, VoiceMic, isVoiceKey } from "./Voice.tsx";
-import type { Recording } from "./voice.ts";
+import { useVoice, VoiceBar, VoiceHead, VoiceMic, VOICE_RETRY, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
+import { retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
 import { workingText } from "./working.ts";
@@ -420,7 +420,7 @@ function PickedList({ picks }: { picks: PickedShown[] }) {
 }
 
 /** The person's message: the text, then attached images and videos as previews, other files as names. */
-function UserMsg({ text, author, label, voice, children, onQuote, quoteSource }: { text: string; author?: string; label?: string; voice?: VoiceMeta; children?: ReactNode; onQuote?: (q: Quote) => void; quoteSource?: (q: Quote) => string | undefined }) {
+function UserMsg({ text, author, label, voice, onVoiceRetry, children, onQuote, quoteSource }: { text: string; author?: string; label?: string; voice?: VoiceMeta; onVoiceRetry?: () => Promise<unknown>; children?: ReactNode; onQuote?: (q: Quote) => void; quoteSource?: (q: Quote) => string | undefined }) {
   useT(); // re-render on a language change (the image chips' texts)
   const { body: withPicks, files, refs } = splitAttachments(text);
   // Elements picked in the preview (picker.ts): a short list under the text, never the block the agent reads.
@@ -458,7 +458,7 @@ function UserMsg({ text, author, label, voice, children, onQuote, quoteSource }:
       {label && (
         <div className="msg-author">{label}</div>
       )}
-      {voice && <VoiceHead voice={voice} />}
+      {voice && <VoiceHead voice={voice} onRetry={onVoiceRetry} />}
       {quote && <QuoteBlock quote={quote} source={quoteSource?.(quote)} onClick={onQuote ? () => onQuote(quote) : undefined} />}
       {body && (
         <div className="msg-body" onClick={openRef}>
@@ -1703,6 +1703,29 @@ export function Chat(props: {
     window.addEventListener(QUOTE_MSG, on);
     return () => window.removeEventListener(QUOTE_MSG, on);
   }, []);
+  // ⌃⌥T and ⌘K "Transcribe the voice message again": the newest voice message whose transcription failed.
+  useEffect(() => {
+    const retry = () => {
+      const ev = retryableVoice(eventsRef.current ?? []);
+      if (!ev) return flashNote(tr("No voice message to transcribe again"));
+      api
+        .retryVoice(task.id, ev.id)
+        .then(() => scrollToEvent(ev.id))
+        .catch((e: Error) => flashNote(e.message));
+    };
+    const key = (e: KeyboardEvent) => {
+      if (!isVoiceRetryKey(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      retry();
+    };
+    window.addEventListener("keydown", key, true);
+    window.addEventListener(VOICE_RETRY, retry);
+    return () => {
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener(VOICE_RETRY, retry);
+    };
+  }, [task.id]);
   const composingRef = useRef(props.composing);
   composingRef.current = props.composing;
   // ⌘L (Ctrl+L) and ⌘K: reply quoting only the text selected in one message of this chat, not the message's start
@@ -2278,6 +2301,7 @@ export function Chat(props: {
           quoteSource={(q) => sourceOf(quotable, q)?.text}
           text={ev.explain ? explainText(ev.text) : ev.text}
           voice={ev.voice}
+          onVoiceRetry={ev.voice && !ev.local ? () => api.retryVoice(task.id, ev.id) : undefined}
           author={isMultiplayer() && ev.by === "person" ? authorOf(ev, task) : undefined}
           label={ev.by === "coordinator" ? (isMultiplayer() && ev.person && ev.person !== task.owner ? tr("from {name}’s Coordinator", { name: personName(ev.person) }) : tr("from Coordinator")) : undefined}
         >
