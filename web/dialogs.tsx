@@ -10,7 +10,7 @@ import { here, isServerMode, linkTarget } from './mode.ts';
 import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen } from './when.ts';
-import { CloseButton, Surface } from './surface.tsx';
+import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
 import { VENDORS, byVendor, providerLimit, providerWins, vendorOf, vendorOrder } from './vendors.ts';
 import { isTyping } from './typing.ts';
@@ -142,6 +142,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['#Taskdesk', ''],
     ['?', 'Keyboard shortcuts (this list)'],
     ['⌘,', 'Settings'],
+    ['⇧⌘,', 'Settings beside the chat, or full screen'],
     ['⌘F', 'Search all settings (in Settings; / too)'],
     ...(isMultiplayer()
       ? ([
@@ -511,6 +512,7 @@ export function AccountSwitch({
   useEffect(() => {
     if (choose || adding || keyFor || newEmail !== null) return;
     const onKey = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const cur = rows[active];
       const prov = cur?.type === 'prov' ? cur.p : null;
@@ -936,6 +938,7 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       const inField = isTyping(e);
       if (e.key === 'Escape') onClose();
       else if (e.key === 'Enter' && !e.shiftKey) submit();
@@ -1095,6 +1098,7 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       const down = e.key === 'ArrowDown' || (e.ctrlKey && e.key === 'n');
       const up = e.key === 'ArrowUp' || (e.ctrlKey && e.key === 'p');
       if (down) setActive((i) => Math.min(shown.length - 1, i + 1));
@@ -1194,6 +1198,7 @@ export function RemindDialog({ title, current, onPick, onClear, onClose }: { tit
   useEffect(() => inputRef.current?.focus(), []);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       // ⌘ (Ctrl outside the Mac) keys belong to the app; Ctrl+N/P/J/K move the pick only on the Mac, where Ctrl is free.
       if (modKey(e) || e.altKey) return;
       if (e.key === 'Escape') {

@@ -1,6 +1,7 @@
 // Settings › Memory (⇧J, ⌘K "Memory"): the person's Taskdesk memory (server/memory.ts, docs/memory.md), one store every
 // model shares. The mode (Taskdesk memory, each model its own, off), the notes with search, each note inline to read,
 // edit or forget (to the trash, with Undo), the trash, and the import of Claude Code's own memory. No dialogs.
+import { keyAway } from "./surface.tsx";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type MemoryState, type MemoryType } from "./api.ts";
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
@@ -54,6 +55,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
   // "/" searches the notes while this page is open (the app's own "/" is the task search).
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.key !== "/" || isTyping(e)) return;
       e.preventDefault();
       e.stopPropagation();

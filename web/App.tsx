@@ -1,4 +1,5 @@
 import { keyText, modKey } from "./keys.ts";
+import { keyAway } from "./surface.tsx";
 import { DesignGallery } from "./DesignGallery.tsx";
 import { StarPrompt, StarTick } from "./StarPrompt.tsx";
 import { noteSent } from "./star.ts";
@@ -436,6 +437,17 @@ export function App() {
     [go, closePage],
   );
   const opener = (id: SettingsId) => (v: boolean) => setSettings(v ? id : null);
+  // Settings beside the chat (⇧⌘,, the button in Settings' top bar): in the column right of the chat instead of over
+  // the whole window, so the task stays readable while a setting changes. Kept on this device; with no task open or
+  // on a phone Settings takes the window as before.
+  const [settingsBeside, setSettingsBesidePref] = useState(() => store.get("settings-beside") === "1");
+  const setSettingsBeside = useCallback((on: boolean) => {
+    store.set("settings-beside", on ? "1" : "0");
+    setSettingsBesidePref(on);
+  }, []);
+  const setSettingsBesideRef = useRef(setSettingsBeside);
+  const setSettingsRef = useRef(setSettings);
+  setSettingsRef.current = setSettings;
   const accounts = settings === "accounts";
   const setAccounts = useMemo(() => opener("accounts"), []); // eslint-disable-line react-hooks/exhaustive-deps
   const connectors = settings === "connectors";
@@ -1965,7 +1977,7 @@ export function App() {
           // `from`: the task whose agent asked (server/tools.ts `ui`).
           const from = String(msg.from ?? "");
           if (from && from !== selectedRef.current) {
-            if (msg.action === "open_artifact" && msg.taskId && msg.url) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: msg.url });
+            if (msg.action === "open_artifact" && msg.taskId && msg.url && !String(msg.url).startsWith("#/settings")) setPreviewFor(msg.taskId, { label: msg.label ?? "", url: msg.url });
             else if (msg.action === "close_artifact" && msg.taskId) setPreviewFor(msg.taskId, null);
             if (["select_task", "open_artifact", "open_browser"].includes(msg.action)) {
               const title = tasksRef.current.find((t) => t.id === from)?.title;
@@ -1985,6 +1997,15 @@ export function App() {
             const other = tasksRef.current.find((t) => t.id === target);
             if (!other || agentTarget(target, selectedRef.current)) setSelected(target);
             else flashRef.current(tr("This task points you to “{title}”", { title: other.title }), { open: target });
+          }
+          else if (msg.action === "open_artifact" && typeof msg.url === "string" && msg.url.startsWith("#/settings")) {
+            // Taskdesk's own Settings (`#/settings/<section>`): beside the chat, so the person reads the task while
+            // they change it. Only for the open task (checked above).
+            const r = parseRoute(msg.url);
+            if (r.page === "settings") {
+              setSettingsBesideRef.current(true);
+              setSettingsRef.current(r.section as SettingsId);
+            }
           }
           else if (msg.action === "open_artifact" && msg.taskId && msg.url) {
             // The preview shows: the docked server browser would hide it.
@@ -2970,10 +2991,42 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [browserOpen]);
   // The docked browser and an artifact preview share the column right of the chat; the browser wins while open.
-  const showPreview = !!(preview && task && !creating) && !browserDocked;
+  const besideSettings = !!settings && settingsBeside && !!task && !creating && !phone && !browserDocked;
+  // Settings opened beside the chat takes the column from the docked browser (the one opened last shows).
+  useEffect(() => {
+    if (settings && settingsBeside && task && !creating && !phone && browserDocked) setBrowserOpen(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!settings, settingsBeside]);
+  const showPreview = !!(preview && task && !creating) && !browserDocked && !besideSettings;
   const sidePane = task && !creating && !task.incognito ? sidePanes[task.id] ?? null : null;
   // The To-dos beside the task (⇧J) and this pane share the column: the one opened last shows.
-  const showSidePane = !!sidePane && !showPreview && !browserDocked && !side;
+  const showSidePane = !!sidePane && !showPreview && !browserDocked && !side && !besideSettings;
+  // Settings beside the chat shares the right column with the preview, the side pane, the docked browser and the
+  // details panel: the one opened last shows, so opening one of those (a key, a button, the agent) closes Settings.
+  // New task closes it too (it would take the whole window over New task).
+  const besideOn = useRef(false);
+  besideOn.current = settingsBeside && route.page === "settings";
+  // What the column held at the last render: only a change to "open" counts (not the first render, and for the
+  // task's own panes not a switch to another task that has one open).
+  const rightWas = useRef({ task: task?.id, creating, browserDocked, preview, sidePane, panel });
+  useEffect(() => {
+    const was = rightWas.current;
+    rightWas.current = { task: task?.id, creating, browserDocked, preview, sidePane, panel };
+    if (!besideOn.current) return;
+    const sameTask = was.task === task?.id;
+    const opened =
+      (creating && !was.creating) ||
+      (browserDocked && !was.browserDocked) ||
+      (sameTask && ((preview && preview !== was.preview) || (sidePane && sidePane !== was.sidePane) || (panel && !was.panel)));
+    if (opened) setSettings(null);
+  }, [task?.id, creating, browserDocked, preview, sidePane, panel, setSettings]);
+  // ⇧⌘,: Settings beside the chat, or back to full screen; closed, it opens beside the chat.
+  const toggleSettingsBeside = useCallback(() => {
+    if (routeRef.current.page !== "settings") {
+      setSettingsBeside(true);
+      setSettings("behavior");
+    } else setSettingsBeside(!settingsBeside);
+  }, [settingsBeside, setSettingsBeside, setSettings]);
   const setSidePane = useCallback((id: string, p: Pane | null) => setSidePanes((all) => {
     const next = { ...all };
     if (p) next[id] = p;
@@ -3974,6 +4027,15 @@ export function App() {
         run: () => setSettings("behavior"),
       },
       {
+        id: "settings-beside",
+        label: besideSettings ? tr("Settings full screen") : tr("Settings beside the chat"),
+        group: "Taskdesk",
+        keys: "⇧ ⌘ ,",
+        hint: tr("Read the task while you change a setting"),
+        when: !!task && !phone,
+        run: toggleSettingsBeside,
+      },
+      {
         id: "language",
         // i18n-ignore: each language names itself
         label: lang === "de" ? "Switch to English" : "Auf Deutsch umstellen",
@@ -4078,6 +4140,8 @@ export function App() {
     // Groups stay English above (they order the list); the palette shows them in the person's language.
     return c.filter((x) => x.when !== false).map((x) => ({ ...x, group: tr(x.group) }));
   }, [
+    besideSettings,
+    toggleSettingsBeside,
     devOn,
     fullContext,
     sideOff,
@@ -4306,6 +4370,12 @@ export function App() {
         switchTab(TABS[Number(e.key) - 1].id);
         return;
       }
+      // ⇧⌘,: Settings beside the chat or full screen (e.code: ⇧, gives "<" on many layouts).
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.code === "Comma") {
+        e.preventDefault();
+        toggleSettingsBeside();
+        return;
+      }
       // ⌘, (the Mac's own key for settings): Settings opens, or closes when it is open.
       if ((e.metaKey || e.ctrlKey) && e.key === ",") {
         e.preventDefault();
@@ -4327,16 +4397,14 @@ export function App() {
         if (browserOpen && !browserDockMode) return; // the full-screen browser handles its own Escape
         if (creating) setCreating(false);
         else if (help) setHelp(false);
-        else if (settings) {
+        else if (settings && !keyAway()) {
           // A dialog over Settings (add a provider, a key) closes first; the embedded dialogs handle their own Esc.
           if (!document.querySelector(".scrim")) setSettings(null);
         }
-        else if (providers) setProviders(false);
-        else if (accounts) setAccounts(false);
-        else if (connectors) setConnectors(false);
-        else if (loginsOpen) return; // Logins handles its own Escape
-        else if (macOpen) return; // MacDialog handles its own Escape
-        else if (pairOpen) return; // PairPhone handles its own Escape
+        else if (providers && !keyAway()) setProviders(false);
+        else if (accounts && !keyAway()) setAccounts(false);
+        else if (connectors && !keyAway()) setConnectors(false);
+        else if ((loginsOpen || macOpen || pairOpen) && !keyAway()) return; // Logins, MacDialog and PairPhone handle their own Escape
         else if (placesOpen) setPlacesOpen(false);
         else if (LIST_PAGES.has(routeRef.current.page) && !document.querySelector(".scrim")) closePage(routeRef.current.page);
         else if (taskModel) setTaskModel(false);
@@ -4362,14 +4430,8 @@ export function App() {
         isTyping() ||
         help ||
         linkPicker ||
-        settings ||
-        accounts ||
-        providers ||
-        connectors ||
-        loginsOpen ||
-        macOpen ||
-        pairOpen ||
-        folderRules ||
+        // Beside the chat, Settings (and its sections) take the keys only while the person works in it.
+        (settings && !keyAway()) ||
         placesOpen ||
         hire ||
         botEdit ||
@@ -4549,6 +4611,8 @@ export function App() {
     denied,
     mp,
     settings,
+    besideSettings,
+    toggleSettingsBeside,
     providers,
     folderRules,
     macOpen,
@@ -5298,7 +5362,16 @@ export function App() {
     setSettingJump(h.isSection ? null : { find: h.find, at: Date.now() });
   };
   const settingsScreen = (
-    <Settings sections={settingsSections} section={settingsId} onSection={setSettings} onClose={closeSettings} ctx={searchCtx} jump={settingJump}>
+    <Settings
+      sections={settingsSections}
+      section={settingsId}
+      onSection={setSettings}
+      onClose={closeSettings}
+      ctx={searchCtx}
+      jump={settingJump}
+      beside={besideSettings}
+      onBeside={task && !creating && !phone ? toggleSettingsBeside : undefined}
+    >
       {settingsPane}
     </Settings>
   );
@@ -5335,7 +5408,7 @@ export function App() {
   return (
     <TaskActions.Provider value={taskActions}>
     <div
-      className={`${sideOff && !phone ? "side-off " : ""}${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView && !taskThread ? " with-panel" : ""}` : showPreview || (showSidePane && !pageView) ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit && !taskThread ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
+      className={`${sideOff && !phone ? "side-off " : ""}${phone ? `phone ${phoneChat || creating || pageView ? "phone-chat" : `phone-list phone-${phoneTab}`} ` : ""}app ${browserDocked ? `with-preview with-browser${panelOn && task && !creating && !pageView && !taskThread ? " with-panel" : ""}` : showPreview || besideSettings || (showSidePane && !pageView) ? "with-preview" : panelOn && task && !creating && !pageView && !sideSplit && !taskThread ? "with-panel" : ""}${sideSplit ? " with-split" : ""}`}
       style={sideSplit ? ({ "--chat-col": `${1 - sideShare}fr`, "--side-col": `${sideShare}fr` } as CSSProperties) : undefined}
     >
       <Dividers />
@@ -5927,6 +6000,7 @@ export function App() {
           }}
         />
       ))}
+      {besideSettings && settingsScreen}
       {/* Server mode: mounted from the start (connected, hidden: parked), so ⇧B shows it at once; closing parks it. */}
       {server && (
         <ServerBrowser
@@ -5959,7 +6033,7 @@ export function App() {
           onTerminal={devOn ? () => void openShell() : undefined}
         />
       )}
-      {!showPreview && !(showSidePane && !pageView) && setupTaskOpen && !creating && !pageView && <SetupRail
+      {!showPreview && !besideSettings && !(showSidePane && !pageView) && setupTaskOpen && !creating && !pageView && <SetupRail
           flash={flash}
           onTerminal={(what, star) => {
             if (what === "github") void startTerm(tr("GitHub: sign in"), () => api.githubLogin(star), true);
@@ -5975,7 +6049,7 @@ export function App() {
             return true;
           }}
         />}
-      {!showPreview && !(showSidePane && !pageView) && panel && task && !setupTaskOpen && !creating && !pageView && !sideSplit && !taskThread && (
+      {!showPreview && !besideSettings && !(showSidePane && !pageView) && panel && task && !setupTaskOpen && !creating && !pageView && !sideSplit && !taskThread && (
         <Panel
           task={task}
           events={events[task.id]}
@@ -6034,7 +6108,7 @@ export function App() {
           }}
         />
       )}
-      {settings && settingsScreen}
+      {settings && !besideSettings && settingsScreen}
       {browserOpen && !server && (
         <MacBrowserDialog
           onClose={() => setBrowserOpen(null)}

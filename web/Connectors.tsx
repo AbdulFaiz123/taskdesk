@@ -5,7 +5,7 @@ import { api, type ConnectorSettings, type McpRule } from './api.ts';
 import { I } from './icons.tsx';
 import { here } from './mode.ts';
 import { isMultiplayer } from './team.ts';
-import { CloseButton, Surface } from './surface.tsx';
+import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { ConnectorCatalog } from './ConnectorCatalog.tsx';
 import type { CatalogEntry } from './connectorCatalog.ts';
 import { Notice, Chip } from "./ui.tsx";
@@ -149,6 +149,7 @@ export function Connectors({
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.key === 'Escape') onClose();
       if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save();
     };

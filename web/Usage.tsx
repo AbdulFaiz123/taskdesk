@@ -5,6 +5,7 @@
 // server/prices.ts): for Claude accounts it measures how fast the limits fill, not money. "Actually paid" is the money:
 // the calls paid per use (OpenRouter, an API key, a custom endpoint) plus the Claude accounts' monthly fees, spread over
 // the days shown (server/fees.ts: prices from claude.com/pricing, plans from Anthropic or picked in Subscriptions).
+import { keyAway } from "./surface.tsx";
 import { useEffect, useState } from "react";
 import { api, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
@@ -214,6 +215,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
   // Keys on this page: D steps through 7 / 14 / 30 days, M the month view, ← / → the month before / after, T this month.
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e)) return;
       const k = e.key.toLowerCase();
       if (k === "d") {

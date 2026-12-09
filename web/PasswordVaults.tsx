@@ -2,6 +2,7 @@
 // level (fills at once / asks you on your phone / never for agents), its items (logins, cards, notes), an import from
 // any common password manager's export file, and copying a connected vault in (once or kept in sync).
 // Keys on this page: N new vault, I import a file, / search the open vault, Esc closes the open item.
+import { keyAway } from "./surface.tsx";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { api, type PwItem, type PwLevel, type PwPage, type PwPreview, type PwSecrets } from "./api.ts";
 import { SetGroup, SetRow } from "./Settings.tsx";
@@ -56,6 +57,7 @@ export function OwnVaults({ flash }: { flash: (text: string) => void }) {
   }, [load]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
       if (e.key === "n" || e.key === "N") (e.preventDefault(), setCreating(true));
       else if (e.key === "i" || e.key === "I") (e.preventDefault(), setImporting(true));
@@ -213,6 +215,7 @@ function VaultView({ vault, all, flash, reload, onGone, phone }: { vault: Vault;
   useEffect(load, [load]);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.key === "/" && !typing(e)) (e.preventDefault(), search.current?.focus());
       else if ((e.key === "r" || e.key === "R") && !typing(e) && !e.metaKey && !e.ctrlKey && !e.altKey) (e.preventDefault(), setRenaming(true));
     };
@@ -367,7 +370,7 @@ function ItemEditor({ vault, item, all, onClose, flash }: { vault: Vault; item: 
   const [drop, setDrop] = useState(false);
   const free = vault.level === "free";
   useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === "Escape" && onClose(false);
+    const k = (e: KeyboardEvent) => !keyAway() && e.key === "Escape" && onClose(false);
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onClose]);

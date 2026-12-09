@@ -434,4 +434,14 @@ export const DE_SETTINGS: Record<string, string> = {
   "{n} task working": "{n} Aufgabe arbeitet",
   "{n} tasks working": "{n} Aufgaben arbeiten",
   "by {time} at the latest": "spätestens um {time}",
+  // Settings beside the chat (⇧⌘,)
+  "Beside the chat": "Neben dem Chat",
+  "Beside the chat · ⇧⌘,": "Neben dem Chat · ⇧⌘,",
+  "Full screen · ⇧⌘,": "Vollbild · ⇧⌘,",
+  "Close · ⌘,": "Schließen · ⌘,",
+  "Close Settings": "Einstellungen schließen",
+  "Settings beside the chat": "Einstellungen neben dem Chat",
+  "Settings full screen": "Einstellungen im Vollbild",
+  "Read the task while you change a setting": "Die Aufgabe lesen, während du etwas einstellst",
+  "Settings beside the chat, or full screen": "Einstellungen neben dem Chat oder im Vollbild",
 };

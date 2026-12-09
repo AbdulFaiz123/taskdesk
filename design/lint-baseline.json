@@ -217,7 +217,6 @@
   "web/Settings.tsx": {
     "btn-class": 5,
     "button-raw": 6,
-    "dialog-raw": 1,
     "part-class": 4
   },
   "web/SetupChecklist.tsx": {

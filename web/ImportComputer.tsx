@@ -2,6 +2,7 @@
 // (Claude, connectors and keys, memory, CLAUDE.md, git, GitHub, a password export file), a tick box each, then one
 // import. The same list in the welcome tour (a screen after the agent connection) and in Settings › Import from your
 // computer. Keys: S scans again, 1–9 tick a part, ⌘↵ imports. The person's own click only (the server refuses agents).
+import { keyAway } from "./surface.tsx";
 import { Button } from "./ui/parts.tsx";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { api, type ImportComputerState, type ImportPart, type ImportPartId, type ImportResult, type ImportScan } from "./api.ts";
@@ -137,6 +138,7 @@ export function ImportComputer({
       return () => bindKeys(null);
     }
     const on = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (fn(e)) e.preventDefault();
     };
     window.addEventListener("keydown", on);

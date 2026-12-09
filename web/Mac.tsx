@@ -8,7 +8,7 @@ import { record } from "./undo.ts";
 import { api, type ChromeBridgeStatus, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage, type UseMac } from "./api.ts";
 import { ago } from "./md.tsx";
 import { I } from "./icons.tsx";
-import { CloseButton, Surface } from './surface.tsx';
+import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { RowMenu, rowMenuOpen } from './RowMenu.tsx';
 import { clientOs, computerName } from "./device.ts";
 import { isTyping } from './typing.ts';
@@ -545,6 +545,7 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
   }, []);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.key !== "Escape" || rowMenuOpen()) return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -572,6 +573,7 @@ export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport
   useEffect(() => {
     if (!s) return;
     const on = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.metaKey || e.ctrlKey || e.altKey || isTyping(e)) return;
       const k = e.key.toLowerCase();
       if (k === "a") setAuto(!auto.on);
@@ -745,6 +747,7 @@ function ClosingRow({ cw }: { cw: string }) {
   }, [cw, tr]);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e) || e.key.toLowerCase() !== "c") return;
       e.preventDefault();
       close();
@@ -794,6 +797,7 @@ function UseMacRow({ cw }: { cw: string }) {
   }, []);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
+      if (keyAway()) return;
       if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || isTyping(e) || e.key.toLowerCase() !== "u" || !mode) return;
       e.preventDefault();
       pick(USE_MAC[(USE_MAC.findIndex(([m]) => m === mode) + 1) % USE_MAC.length][0]);

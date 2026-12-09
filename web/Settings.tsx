@@ -9,9 +9,10 @@ import { forgetLinkChoice, linkChoice, rememberLinkChoice, type LinkHow } from "
 import { canNotify } from "./notify.ts";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
-import { Embedded } from "./surface.tsx";
+import { Embedded, keyAway } from "./surface.tsx";
 import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
 import { InfoTip, shortNote } from "./ui.tsx";
+import { IconButton } from "./ui/parts.tsx";
 import { isTyping } from "./typing.ts";
 
 export type SettingsId =
@@ -63,6 +64,8 @@ export function Settings({
   onClose,
   ctx,
   jump,
+  beside = false,
+  onBeside,
   children,
 }: {
   sections: SettingsSection[];
@@ -73,9 +76,16 @@ export function Settings({
   ctx: SearchCtx;
   /** A row to show once its section is open (from ⌘K): the text to find on the page. */
   jump?: { find: string; at: number } | null;
+  /** Shown beside the chat (the column right of it) instead of over the whole window. */
+  beside?: boolean;
+  /** Switch between beside the chat and full screen (⇧⌘,); missing where only one fits (no task open, a phone). */
+  onBeside?: () => void;
   children: ReactNode;
 }) {
   const tr = useT();
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Beside the chat, Settings' own keys (⌘F, /) count only while the person works in it: the chat keeps its own.
+  const outside = keyAway;
   const navRef = useRef<HTMLElement>(null);
   const paneRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -144,13 +154,14 @@ export function Settings({
         return;
       }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+        if (outside()) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         searchRef.current?.focus();
         searchRef.current?.select();
         return;
       }
-      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || outside()) return;
       const el = document.activeElement as HTMLElement | null;
       if (isTyping(e)) return;
       window.setTimeout(() => {
@@ -202,6 +213,8 @@ export function Settings({
     navRef.current?.querySelector<HTMLButtonElement>(`[data-id="${marked}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [marked]);
   useEffect(() => {
+    // Beside the chat, a reply being typed keeps its focus (an agent may open Settings there).
+    if (beside && isTyping()) return;
     navRef.current?.querySelector<HTMLButtonElement>(`[data-id="${marked}"]`)?.focus({ preventScroll: true });
     // only when Settings opens
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -214,13 +227,25 @@ export function Settings({
     else groups.push({ name: s.group, items: [s] });
   }
   return (
-    <div className="settings" role="dialog" aria-label={tr("Settings")}>
+    <div ref={rootRef} className={beside ? "settings beside preview" : "settings"} role={beside ? "complementary" : "dialog"} aria-label={tr("Settings")}>
       <div className="settings-top">
-        <button type="button" className="page-back" onClick={onClose} data-tip={tr("Back · esc")}>
-          <I.back />
-          <span>{tr("Back")}</span>
-        </button>
+        {!beside && (
+          <button type="button" className="page-back" onClick={onClose} data-tip={tr("Back · esc")}>
+            <I.back />
+            <span>{tr("Back")}</span>
+          </button>
+        )}
         <h1>{tr("Settings")}</h1>
+        {onBeside && (
+          <IconButton label={beside ? tr("Full screen") : tr("Beside the chat")} tip={beside ? tr("Full screen · ⇧⌘,") : tr("Beside the chat · ⇧⌘,")} onClick={onBeside}>
+            {beside ? <I.expand /> : <I.panel />}
+          </IconButton>
+        )}
+        {beside && (
+          <IconButton label={tr("Close Settings")} tip={tr("Close · ⌘,")} onClick={onClose}>
+            <I.close />
+          </IconButton>
+        )}
       </div>
       <div className="settings-body">
         <nav className="settings-nav" ref={navRef} aria-label={tr("Sections")}>
