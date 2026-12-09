@@ -11,7 +11,7 @@ struct AddAccountFlow: Codable, Equatable {
     var running: Bool { state == "starting" || state == "url" || state == "code-sent" }
 }
 
-/// Usage › + : add AI provider accounts from the phone, as on the web (Team.tsx `AddAccount`, ModelsPage.tsx keys).
+/// Usage › + : add AI accounts and provider keys from the phone, all as equals, as on the web (Team.tsx `AddAccount`, ModelsPage.tsx keys).
 /// A Claude account: its email, Claude's sign-in page, the code it shows. Providers with a key (OpenRouter, an API
 /// endpoint): the person's own key. On a shared server and on a single computer (`Me.addsAccounts`); an older single
 /// computer or a single-user server takes both elsewhere.
@@ -35,6 +35,36 @@ struct AddAccountsView: View {
         return [("openrouter", "OpenRouter")].filter { k in !providers.contains { $0.kind == k.kind } }
     }
 
+    /// One thing to add: a Claude account, a provider's key, or a kind not set up yet.
+    private enum AddRow: Identifiable {
+        case claude
+        case key(ProviderUsage)
+        case missing(kind: String, name: String)
+        var id: String {
+            switch self {
+            case .claude: return "claude"
+            case .key(let p): return "key:\(p.id)"
+            case .missing(let kind, _): return "add:\(kind)"
+            }
+        }
+        var name: String {
+            switch self {
+            case .claude: return "Claude"
+            case .key(let p): return p.name
+            case .missing(_, let name): return name
+            }
+        }
+    }
+
+    /// All rows in name order, as equals (web/vendors.ts: no provider comes first by itself).
+    private var rows: [AddRow] {
+        let all: [AddRow] = [.claude] + keyed.map { .key($0) } + missingKinds.map { .missing(kind: $0.kind, name: $0.name) }
+        return all.enumerated().sorted { a, b in
+            let c = a.element.name.localizedCompare(b.element.name)
+            return c == .orderedSame ? a.offset < b.offset : c == .orderedAscending
+        }.map(\.element)
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -46,30 +76,32 @@ struct AddAccountsView: View {
                         Label(error, systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Palette.danger)
                     }
                     if !adds {
-                        Text("Here Claude accounts and provider keys are added on the computer (⇧A in the desktop app). Update Taskdesk there to add them from the phone too.")
+                        Text("Here accounts and keys are added on the computer (⇧A in the desktop app). Update Taskdesk there to add them from the phone too.")
                             .font(.footnote).foregroundStyle(Palette.inkMuted)
                     } else {
-                        Heading("Claude")
-                        AddClaudeCard { email in
-                            note = shared ? "\(email) added. Everyone's tasks can use it." : "\(email) added. New tasks use it now."
-                            onChange()
-                        }
+                        // Every kind as an equal, in name order (Claude, OpenRouter, the keys added): no special top place.
+                        Heading("Accounts and keys")
                         if providers == nil {
                             ProgressView().frame(maxWidth: .infinity).padding(.top, 12)
-                        } else if !keyed.isEmpty || !missingKinds.isEmpty {
-                            Heading(shared ? "Your keys" : "Keys").padding(.top, 8)
-                            ForEach(keyed) { p in
+                        }
+                        ForEach(rows) { row in
+                            switch row {
+                            case .claude:
+                                AddClaudeCard { email in
+                                    note = shared ? "\(email) added. Everyone's tasks can use it." : "\(email) added. New tasks use it now."
+                                    onChange()
+                                }
+                            case .key(let p):
                                 KeyCard(provider: p, shared: shared) { st in
                                     if st.ready { note = "\(st.name): key saved."; error = nil } else { error = "\(st.name): \(st.status)" }
                                     replace(st)
                                     onChange()
                                 }
-                            }
-                            ForEach(missingKinds, id: \.kind) { k in
-                                Button { addKind(k.kind) } label: {
+                            case .missing(let kind, let name):
+                                Button { addKind(kind) } label: {
                                     HStack {
                                         Image(systemName: "plus.circle").foregroundStyle(Palette.inkMuted)
-                                        Text(addingKind == k.kind ? "Adding \(k.name)…" : "Add \(k.name)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                        Text(addingKind == kind ? "Adding \(name)…" : "Add \(name)").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                                         Spacer()
                                     }
                                     .padding(14).raisedCard()

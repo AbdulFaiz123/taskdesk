@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
 private val EMAIL = Regex("""^[^\s@]+@[^\s@]+\.[^\s@]{2,}$""")
 
 /**
- * Settings › Usage › Add: AI provider accounts from the phone, as on the web (Team.tsx `AddAccount`, the Models page's
+ * Settings › Usage › Add: AI accounts and provider keys from the phone, all as equals, as on the web (Team.tsx `AddAccount`, the Models page's
  * keys) and the iPhone (AddAccountView.swift). A Claude account: its email, Claude's sign-in page, the code it shows.
  * Providers with a key (OpenRouter, an API endpoint): the person's own key. On a shared server and on a single computer
  * (`Me.addsAccounts`, `adds`); an older single computer or a single-user server takes both elsewhere.
@@ -88,34 +88,39 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChange
             error?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.danger) }
             if (!adds) {
                 Text(
-                    "Here Claude accounts and provider keys are added on the computer (⇧A in the desktop app). Update Taskdesk there to add them from the phone too.",
+                    "Here accounts and keys are added on the computer (⇧A in the desktop app). Update Taskdesk there to add them from the phone too.",
                     style = MaterialTheme.typography.bodyMedium, color = p.inkMuted,
                 )
                 return@Column
             }
-            Heading("Claude")
-            AddClaude(api) { email -> note = if (shared) "$email added. Everyone's tasks can use it." else "$email added. New tasks use it now."; error = null; onChanged() }
-            if (providers == null) {
-                CircularProgressIndicator(Modifier.size(20.dp).align(Alignment.CenterHorizontally), strokeWidth = 2.dp)
-            } else if (keyed.isNotEmpty() || missing.isNotEmpty()) {
-                HorizontalDivider(color = p.line)
-                Heading(if (shared) "Your keys" else "Keys")
-                keyed.forEach { pr ->
-                    KeyRow(api, pr, shared) { st ->
+            // Every kind as an equal, in name order (Claude, OpenRouter, the keys added): no special top place.
+            Heading("Accounts and keys")
+            if (providers == null) CircularProgressIndicator(Modifier.size(20.dp).align(Alignment.CenterHorizontally), strokeWidth = 2.dp)
+            // One row per thing to add: Claude, a provider's key, or a kind not set up yet; all sorted by name.
+            val rows = (listOf(AddRow("Claude")) + keyed.map { AddRow(it.name, key = it) } + missing.map { (kind, name) -> AddRow(name, kind = kind) })
+                .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.name })
+            rows.forEachIndexed { i, row ->
+              // Keyed, so a row keeps its state (a half-typed email) when the list around it changes.
+              androidx.compose.runtime.key(row.key?.id ?: row.kind ?: "claude") {
+                if (i > 0) HorizontalDivider(color = p.line)
+                val pr = row.key
+                val kind = row.kind
+                when {
+                    pr != null -> KeyRow(api, pr, shared) { st ->
                         if (st.ready) { note = "${st.name}: key saved."; error = null } else error = "${st.name}: ${st.status}"
                         replace(st)
                         onChanged()
                     }
-                }
-                missing.forEach { (kind, name) ->
-                    OutlinedButton(onClick = {
+                    kind != null -> OutlinedButton(onClick = {
                         addingKind = kind
                         scope.launch {
                             runCatching { api.addProvider(kind) }.onSuccess { replace(it); error = null; onChanged() }.onFailure { error = it.message }
                             addingKind = null
                         }
-                    }, enabled = addingKind == null) { Text(if (addingKind == kind) "Adding $name…" else "Add $name") }
+                    }, enabled = addingKind == null) { Text(if (addingKind == kind) "Adding ${row.name}…" else "Add ${row.name}") }
+                    else -> AddClaude(api) { email -> note = if (shared) "$email added. Everyone's tasks can use it." else "$email added. New tasks use it now."; error = null; onChanged() }
                 }
+              }
             }
             if (signsIn.isNotEmpty()) {
                 val one = signsIn.size == 1
@@ -127,6 +132,9 @@ fun AddAccountScreen(api: Api, shared: Boolean, adds: Boolean = shared, onChange
         }
     }
 }
+
+/** One thing to add on this page: a Claude account (neither field), a provider's `key`, or a `kind` not set up yet. */
+private data class AddRow(val name: String, val key: ProviderUsage? = null, val kind: String? = null)
 
 @Composable
 private fun Heading(text: String) {

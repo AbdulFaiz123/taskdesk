@@ -12,7 +12,7 @@ import type { ReactNode } from 'react';
 import { at, DAY, nextWeekday, suggestWhen, whenText } from './when.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
-import { VENDORS, byVendor, providerLimit, providerWins, vendorOf } from './vendors.ts';
+import { VENDORS, byVendor, providerLimit, providerWins, vendorOf, vendorOrder } from './vendors.ts';
 import { isTyping } from './typing.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
@@ -142,7 +142,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
       ? ([
           ['O', 'Mine / Everyone'],
           ['⇧O', 'Only my tasks'],
-          ['⇧A', 'Claude accounts and models'],
+          ['⇧A', 'AI models and providers'],
           ['⇧M   or   ⇧L', 'Connectors'],
         ] as [string, string][])
       : ([
@@ -150,7 +150,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
           ['⇧M', 'Connectors per folder'],
         ] as [string, string][])),
     ['⇧P', `Places: ${here()} or another machine`],
-    ['⇧Y', 'Usage: where the Claude limits go'],
+    ['⇧Y', 'Usage: where the limits go'],
     ['⇧J', 'Memory: what agents remember about you'],
     ['⇧D', 'Your computer'],
     ['⇧D, C', "I'm closing my computer: its tasks push their work and go on on this server"],
@@ -342,14 +342,13 @@ export function AccountSwitch({
   const [newEmail, setNewEmail] = useState<string | null>(null);
 
   // In vendor sections (Google, OpenAI, open source), the order the keys and the numbers follow too.
-  const others = byVendor(providers.filter((p) => p.id !== 'claude')).flatMap((s) => s.providers);
+  // Vendors in the one order of vendors.ts: ready ones first, then by name.
+  const others = vendorOrder(byVendor(providers.filter((p) => p.id !== 'claude')).map((s) => ({ id: s.vendor.id, label: s.vendor.label, ready: s.providers.some((p) => p.ready), list: s.providers }))).flatMap((s) => s.list);
   const shownAccounts = providersOnly ? [] : (accounts ?? []);
-  const rows: Row[] = [
-    ...shownAccounts.map((a) => ({ type: 'acct' as const, a })),
-    ...(accounts && !server && !providersOnly ? [{ type: 'newAcct' as const }] : []),
-    ...others.map((p) => ({ type: 'prov' as const, p })),
-    { type: 'add' },
-  ];
+  const providersFirst = others.some((p) => p.ready) && !shownAccounts.some((a) => !a.expired);
+  const claudeRows: Row[] = shownAccounts.map((a) => ({ type: 'acct' as const, a }));
+  const provRows: Row[] = others.map((p) => ({ type: 'prov' as const, p }));
+  const rows: Row[] = [...(providersFirst ? [...provRows, ...claudeRows] : [...claudeRows, ...provRows]), ...(accounts && !server && !providersOnly ? [{ type: 'newAcct' as const }] : []), { type: 'add' }];
 
   const loadProviders = useCallback(() => {
     api
@@ -550,7 +549,7 @@ export function AccountSwitch({
         onAdded={(p) => {
           setAdding(false);
           loadProviders();
-          setActive((accounts?.length ?? 0) + (server ? 0 : 1) + others.length);
+          setActive((accounts?.length ?? 0) + others.length);
           // The next step right away: the key or the ChatGPT sign-in.
           if (!p.ready && signsIn(p) && p.loginCommand) terminal(p, 'login');
           else if (!p.ready && p.key) terminal(p, 'key');
@@ -560,66 +559,10 @@ export function AccountSwitch({
 
   let n = 0;
   const num = () => ++n;
-  return (
-      <Surface onClose={() => !busy && onClose()} className="acct-dialog">
-        <h2 className="acct-title">
-          {providersOnly ? 'Other providers' : 'AI models and providers'}
-          <button type="button" className={`acct-refresh ${loading ? 'busy' : ''}`} onClick={() => !loading && !busy && load()} data-tip="Check the usage again · R" aria-label="Refresh">
-            {loading ? <span className="spin sm" /> : <span className="acct-refresh-icon"><I.refresh /></span>}
-            <span>{loading ? 'Checking usage…' : 'Refresh'}</span>
-          </button>
-        </h2>
-        <p className="dialog-lede">
-          {loginExpired && loginExpired === waiting
-            ? `The Claude login expired, so ${waiting > 1 ? `${waiting} tasks wait` : '1 task waits'}. Sign in again (S on the account) or pick another account, then reply to go on.`
-            : waiting
-            ? `${waiting} task${waiting > 1 ? 's wait' : ' waits'} for a usage limit. Pick an account or a model and ${waiting > 1 ? 'they go' : 'it goes'} on.`
-            : providersOnly
-            ? 'Models besides Claude: OpenRouter, OpenAI Codex, local models or any Anthropic-compatible endpoint. Pick one and new tasks run on it; the Claude accounts are under Claude accounts.'
-            : 'New tasks run on the account or provider you pick.'}
-        </p>
-        <div className={`pick-list ${loading && accounts ? 'refreshing' : ''}`}>
-          {!accounts && !error && !providersOnly && (
-            <>
-              <div className="acct-section">Claude</div>
-              {[0, 1].map((k) => (
-                <div key={k} className="acct-row skel" aria-hidden>
-                  <span className="kbd-space" />
-                  <span className="acct-head">
-                    <span className="skel-line w40" />
-                  </span>
-                  <span className="acct-bars">
-                    <span className="skel-bar" />
-                    <span className="skel-bar" />
-                  </span>
-                </div>
-              ))}
-            </>
-          )}
-          {privateSide && fromServer?.on && !providersOnly && (
-            <>
-              <div className="acct-section">From your Taskdesk server</div>
-              {!fromServer.reachable ? (
-                <p className="acct-note acct-server-note">The server is not reachable right now. Private sessions use this computer's accounts below until it is back.</p>
-              ) : !fromServer.accounts.length ? (
-                <p className="acct-note acct-server-note">The server has no Claude account for you. Private sessions use this computer's accounts below.</p>
-              ) : (
-                fromServer.accounts.map((a) => (
-                  <div key={a.id} className="acct-row server-acct" aria-disabled>
-                    <span className="kbd-space" />
-                    <span className="acct-head">
-                      <Logo kind="claude" />
-                      <span className="acct-email">{a.name}</span>
-                      {a.state === 'problem' && <span className="badge bad" data-tip={a.problem ?? undefined}>Not usable</span>}
-                      {a.state === 'limited' && <span className="badge bad">Limited{a.until ? ` · ${resetText(a.until)}` : ''}</span>}
-                      <span className="acct-sub">{a.plan}</span>
-                    </span>
-                    {a.usage ? <UsageBars usage={a.usage} /> : <span className="acct-note">Usage shows after its first session</span>}
-                  </div>
-                ))
-              )}
-            </>
-          )}
+  // The Claude accounts and the other providers as equals (vendors.ts): the providers come first while one of them is
+  // ready and no Claude account is; `rows` follows the same order.
+  const claudeBlock = () => (
+    <>
           {shownAccounts.length > 0 && <div className="acct-section">{privateSide && fromServer?.on ? 'On this computer' : 'Claude'}</div>}
           {shownAccounts.map((a) => {
             const i = num() - 1;
@@ -666,55 +609,6 @@ export function AccountSwitch({
               </button>
             );
           })}
-          {accounts &&
-            !server &&
-            !providersOnly &&
-            (() => {
-              const i = num() - 1;
-              if (newEmail !== null)
-                return (
-                  <form
-                    className="acct-row add on"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      // Read the field itself: computer use can set it without an input event (React state stays old).
-                      const field = (e.currentTarget as HTMLFormElement).querySelector('input');
-                      const value = (field?.value ?? newEmail).trim();
-                      if (/^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]{2,}$/.test(value)) signIn(value, true);
-                    }}
-                  >
-                    <span className="kbd-space" />
-                    <span className="acct-head">
-                      <input
-                        autoFocus
-                        type="email"
-                        placeholder="Email of the Claude account"
-                        value={newEmail}
-                        onChange={(e) => setNewEmail(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Escape') {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setNewEmail(null);
-                          }
-                        }}
-                      />
-                      <button type="submit" className="btn primary" aria-label="Sign in to the new Claude account">
-                        Sign in
-                      </button>
-                    </span>
-                  </form>
-                );
-              return (
-                <button type="button" className={`acct-row add ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => setNewEmail('')}>
-                  {i < 9 ? <kbd>{i + 1}</kbd> : <span className="kbd-space" />}
-                  <span className="acct-head">
-                    <span className="acct-email">Add a Claude account</span>
-                    <span className="acct-sub">Sign in in the browser · N</span>
-                  </span>
-                </button>
-              );
-            })()}
           {!providersOnly && accounts && accounts.length === 1 && others.length === 0 && (
             <p className="acct-note">
               Several Claude accounts
@@ -725,7 +619,10 @@ export function AccountSwitch({
               </InfoTip>
             </p>
           )}
-          {accounts && !providersOnly && !others.length && <div className="acct-section">Other providers</div>}
+    </>
+  );
+  const providerBlock = () => (
+    <>
           {accounts &&
             others.map((p, j) => {
               const i = num() - 1;
@@ -785,6 +682,128 @@ export function AccountSwitch({
                 </Fragment>
               );
             })}
+    </>
+  );
+  return (
+      <Surface onClose={() => !busy && onClose()} className="acct-dialog">
+        <h2 className="acct-title">
+          {providersOnly ? 'AI providers' : 'AI models and providers'}
+          <button type="button" className={`acct-refresh ${loading ? 'busy' : ''}`} onClick={() => !loading && !busy && load()} data-tip="Check the usage again · R" aria-label="Refresh">
+            {loading ? <span className="spin sm" /> : <span className="acct-refresh-icon"><I.refresh /></span>}
+            <span>{loading ? 'Checking usage…' : 'Refresh'}</span>
+          </button>
+        </h2>
+        <p className="dialog-lede">
+          {loginExpired && loginExpired === waiting
+            ? `The Claude login expired, so ${waiting > 1 ? `${waiting} tasks wait` : '1 task waits'}. Sign in again (S on the account) or pick another account, then reply to go on.`
+            : waiting
+            ? `${waiting} task${waiting > 1 ? 's wait' : ' waits'} for a usage limit. Pick an account or a model and ${waiting > 1 ? 'they go' : 'it goes'} on.`
+            : providersOnly
+            ? 'Google Antigravity, OpenAI Codex, OpenRouter, local models or any Anthropic-compatible endpoint. Pick one and new tasks run on it.'
+            : 'New tasks run on the account or provider you pick.'}
+        </p>
+        <div className={`pick-list ${loading && accounts ? 'refreshing' : ''}`}>
+          {!accounts && !error && !providersOnly && (
+            <>
+              {[0, 1].map((k) => (
+                <div key={k} className="acct-row skel" aria-hidden>
+                  <span className="kbd-space" />
+                  <span className="acct-head">
+                    <span className="skel-line w40" />
+                  </span>
+                  <span className="acct-bars">
+                    <span className="skel-bar" />
+                    <span className="skel-bar" />
+                  </span>
+                </div>
+              ))}
+            </>
+          )}
+          {privateSide && fromServer?.on && !providersOnly && (
+            <>
+              <div className="acct-section">From your Taskdesk server</div>
+              {!fromServer.reachable ? (
+                <p className="acct-note acct-server-note">The server is not reachable right now. Private sessions use this computer's accounts below until it is back.</p>
+              ) : !fromServer.accounts.length ? (
+                <p className="acct-note acct-server-note">The server has no Claude account for you. Private sessions use this computer's accounts below.</p>
+              ) : (
+                fromServer.accounts.map((a) => (
+                  <div key={a.id} className="acct-row server-acct" aria-disabled>
+                    <span className="kbd-space" />
+                    <span className="acct-head">
+                      <Logo kind="claude" />
+                      <span className="acct-email">{a.name}</span>
+                      {a.state === 'problem' && <span className="badge bad" data-tip={a.problem ?? undefined}>Not usable</span>}
+                      {a.state === 'limited' && <span className="badge bad">Limited{a.until ? ` · ${resetText(a.until)}` : ''}</span>}
+                      <span className="acct-sub">{a.plan}</span>
+                    </span>
+                    {a.usage ? <UsageBars usage={a.usage} /> : <span className="acct-note">Usage shows after its first session</span>}
+                  </div>
+                ))
+              )}
+            </>
+          )}
+          {providersFirst ? (
+            <>
+              {providerBlock()}
+              {claudeBlock()}
+            </>
+          ) : (
+            <>
+              {claudeBlock()}
+              {providerBlock()}
+            </>
+          )}
+          {/* The Add rows together at the end: a Claude account and any other provider, side by side. */}
+          {accounts &&
+            !server &&
+            !providersOnly &&
+            (() => {
+              const i = num() - 1;
+              if (newEmail !== null)
+                return (
+                  <form
+                    className="acct-row add on"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      // Read the field itself: computer use can set it without an input event (React state stays old).
+                      const field = (e.currentTarget as HTMLFormElement).querySelector('input');
+                      const value = (field?.value ?? newEmail).trim();
+                      if (/^[^\s@'"]+@[^\s@'"]+\.[^\s@'"]{2,}$/.test(value)) signIn(value, true);
+                    }}
+                  >
+                    <span className="kbd-space" />
+                    <span className="acct-head">
+                      <input
+                        autoFocus
+                        type="email"
+                        placeholder="Email of the Claude account"
+                        value={newEmail}
+                        onChange={(e) => setNewEmail(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Escape') {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            setNewEmail(null);
+                          }
+                        }}
+                      />
+                      <button type="submit" className="btn primary" aria-label="Sign in to the new Claude account">
+                        Sign in
+                      </button>
+                    </span>
+                  </form>
+                );
+              return (
+                <button type="button" className={`acct-row add ${i === active ? 'on' : ''}`} onMouseEnter={() => setActive(i)} onClick={() => setNewEmail('')}>
+                  {i < 9 ? <kbd>{i + 1}</kbd> : <span className="kbd-space" />}
+                  <span className="acct-head">
+                    <span className="acct-email">Add a Claude account</span>
+                    <span className="acct-sub">Sign in in the browser · N</span>
+                  </span>
+                </button>
+              );
+            })()}
           {accounts &&
             (() => {
               const i = num() - 1;
@@ -793,7 +812,7 @@ export function AccountSwitch({
                   {i < 9 ? <kbd>{i + 1}</kbd> : <span className="kbd-space" />}
                   <span className="acct-head">
                     <span className="acct-email">Add a provider</span>
-                    <span className="acct-sub">Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio, any endpoint</span>
+                    <span className="acct-sub">Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio, any endpoint · A</span>
                   </span>
                 </button>
               );

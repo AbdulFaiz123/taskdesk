@@ -98,11 +98,36 @@ object SettingsRules {
         }
     }
 
-    data class VendorSection(val id: String, val label: String, val providers: List<ProviderUsage>)
+    data class VendorSection(val id: String, val label: String, val providers: List<ProviderUsage>) {
+        /** Something in it is ready to use now. */
+        val ready: Boolean get() = providers.any { it.ready }
+    }
+
+    /** The order of the sections (web/vendors.ts `vendorOrder`): no provider comes first by itself. Sections with
+     *  something ready to use first, then the rest, each part by name. Empty sections are left out by the caller. */
+    fun <S> vendorOrder(sections: List<S>, label: (S) -> String, ready: (S) -> Boolean): List<S> =
+        // The same name key as web/vendors.ts `nameKey`: lower case, no spaces ("OpenAI" before "Open source").
+        sections.sortedWith(compareBy<S> { if (ready(it)) 0 else 1 }.thenBy { label(it).lowercase().filterNot { c -> c.isWhitespace() } })
+
+    /** The text a list shows while no AI provider is set up (web/vendors.ts `NO_PROVIDER`): every provider named, none first. */
+    const val NO_PROVIDER = "No AI provider yet. Add one: Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio or any endpoint."
+
+    /** One section of Settings › Usage: the Claude accounts or a vendor of providers, all as equals. */
+    sealed class UsageSection(val key: String, val label: String, val ready: Boolean) {
+        class Claude(val accounts: List<AccountUsage>, ready: Boolean) : UsageSection("claude", "Claude", ready)
+        class Vendor(val vendor: VendorSection) : UsageSection(vendor.id, vendor.label, vendor.ready)
+    }
+
+    /** The sections of Settings › Usage in `vendorOrder`; Claude only when it has accounts to show. */
+    fun usageSections(shown: List<AccountUsage>, providers: List<ProviderUsage>, now: Double = System.currentTimeMillis().toDouble()): List<UsageSection> {
+        val all = byVendor(providers).map { UsageSection.Vendor(it) } +
+            (if (shown.isNotEmpty()) listOf(UsageSection.Claude(shown, shown.any { it.effectiveState(now) == "ok" })) else emptyList())
+        return vendorOrder(all, { it.label }, { it.ready })
+    }
 
     fun vendorOf(kind: String): String = when (kind) { "antigravity" -> "google"; "codex" -> "openai"; else -> "open" }
 
-    /** Providers other than Claude by vendor (Google, OpenAI, Open source), in their order; empty sections left out. */
+    /** Providers other than the Claude accounts (which have a list of their own) by vendor (Google, OpenAI, Open source), in their order; empty sections left out. */
     fun byVendor(list: List<ProviderUsage>): List<VendorSection> {
         val others = list.filter { it.id != "claude" && it.kind != "claude" }
         return listOf("google" to "Google", "openai" to "OpenAI", "open" to "Open source").mapNotNull { (id, label) ->

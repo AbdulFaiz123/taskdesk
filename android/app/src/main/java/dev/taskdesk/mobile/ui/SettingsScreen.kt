@@ -179,7 +179,7 @@ fun SettingsScreen(
 
             item { Head("AI") }
             item { SettingsRow("Usage", onClick = { SettingsNav.page = "usage" }) }
-            item { SetFoot("Your Claude accounts and other models: how much of each limit is used, and what the work cost.") }
+            item { SetFoot("Your AI accounts and providers: how much of each limit is used, and what the work cost.") }
 
             if (actions.connectors != null || actions.protected != null) {
                 item { Head("Access") }

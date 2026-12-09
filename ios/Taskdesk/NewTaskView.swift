@@ -301,7 +301,7 @@ struct SettingsView: View {
                     }
                     .foregroundStyle(Palette.ink)
                 } header: { Text("AI") } footer: {
-                    Text("Your Claude accounts and other models: how much of each limit is used, and what the work cost.")
+                    Text("Your AI accounts and providers: how much of each limit is used, and what the work cost.")
                 }
                 if store.multiplayer || store.showProtected {
                 Section {

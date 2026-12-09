@@ -1,7 +1,8 @@
 // ⇧A on a shared server: Models. One quiet list: what new tasks use, then one section per vendor (Claude accounts,
-// Google, OpenAI, open source; vendors.ts). Each row shows its name, a status and the one usage that limits it where
+// Google, OpenAI, open source; vendors.ts), all as equals: only sections with something in them, ready ones first,
+// then by name (`vendorOrder`). Each row shows its name, a status and the one usage that limits it where
 // the plan reports one (Claude, Antigravity); everything else sits in the
-// row's ⋯ menu (order, sharing, key, edit, remove). One "Add" button adds a Claude account or a provider.
+// row's ⋯ menu (order, sharing, key, edit, remove). One "Add" button adds any of them, Claude in the same list.
 import { I } from './icons.tsx';
 import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { record } from './undo.ts';
@@ -13,7 +14,7 @@ import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
-import { byVendor, fullest, providerGroups, providerLimit, type Win } from './vendors.ts';
+import { NO_PROVIDER, byVendor, fullest, providerGroups, providerLimit, vendorOrder, type Section, type Win } from './vendors.ts';
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
 const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
@@ -177,6 +178,17 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const usable = sortByRank((accounts ?? []).filter((a) => a.mayUse));
   const notShared = (accounts ?? []).filter((a) => !a.mayUse);
   const others = providers.filter((p) => p.id !== 'claude');
+  // Every vendor as an equal (vendors.ts): the Claude accounts only once there is one, like any other section.
+  type Shown = Section & { list: ProviderStatus[] };
+  const sections: Shown[] = vendorOrder([
+    ...((accounts ?? []).length ? [{ id: 'claude' as const, label: 'Claude', ready: usable.length > 0, list: [] }] : []),
+    ...byVendor(others).map(({ vendor, providers: list }) => ({ id: vendor.id, label: vendor.label, ready: list.some((p) => p.ready), list })),
+  ]);
+  // The Add list: Claude among the vendors, by name.
+  const addSections = vendorOrder([
+    { id: 'claude' as const, label: 'Claude', ready: false, kinds: [] as typeof KIND_INFO },
+    ...byVendor(KIND_INFO).map(({ vendor, providers: kinds }) => ({ id: vendor.id, label: vendor.label, ready: false, kinds })),
+  ]);
   const current = use ?? cached.use;
   const fail = (e: unknown) => setError((e as Error).message);
   const providersChanged = () => (loadProviders(), void refreshModels());
@@ -239,8 +251,8 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     if (adding || addKind) return false;
     if (e.key === 'Escape') return (typing() ? (document.activeElement as HTMLElement).blur() : onClose(), true);
     if (typing()) return false;
-    if (e.key === 'a') return (setAdding({}), true);
-    if (e.key === 'n') return (setAddOpen(true), true);
+    // A (and N, its old key for a provider) opens the one Add list.
+    if (e.key === 'a' || e.key === 'n') return (setAddOpen(true), true);
     if (e.key === 'm') return (setPicker(true), true);
     if (e.key === 'r') return (load(true), true);
     return false;
@@ -391,22 +403,25 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           {loading ? <span className="spin sm" /> : <I.refresh />} Refresh
         </button>
         <span className="rowmenu" ref={addRef}>
-          <button type="button" className="btn sm primary" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((o) => !o)} data-tip="Add a Claude account (A) or a provider (N)">
+          <button type="button" className="btn sm primary" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((o) => !o)} data-tip="Add an AI provider · A">
             <I.plus /> Add
           </button>
           {addOpen && (
             <span className="rowmenu-list" role="menu">
-              <button type="button" role="menuitem" onClick={() => (setAddOpen(false), setAdding({}))}>
-                <Logo kind="claude" size={14} /> Claude account
-              </button>
-              {byVendor(KIND_INFO).map(({ vendor, providers: kinds }) => (
-                <span key={vendor.id} className="rowmenu-group">
-                  <span className="rowmenu-sep" />
-                  {kinds.map((k) => (
-                    <button key={k.kind} type="button" role="menuitem" onClick={() => (setAddOpen(false), setAddKind(k.kind))}>
-                      <Logo kind={k.kind} size={14} /> {k.label}
+              {addSections.map((sec, i) => (
+                <span key={sec.id} className="rowmenu-group">
+                  {i > 0 && <span className="rowmenu-sep" />}
+                  {sec.id === 'claude' ? (
+                    <button type="button" role="menuitem" onClick={() => (setAddOpen(false), setAdding({}))}>
+                      <Logo kind="claude" size={14} /> Claude account
                     </button>
-                  ))}
+                  ) : (
+                    sec.kinds.map((k) => (
+                      <button key={k.kind} type="button" role="menuitem" onClick={() => (setAddOpen(false), setAddKind(k.kind))}>
+                        <Logo kind={k.kind} size={14} /> {k.label}
+                      </button>
+                    ))
+                  )}
                 </span>
               ))}
             </span>
@@ -420,7 +435,10 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           <span className="mrow-fill" />
           <span className="rowmenu">
             <button type="button" className="models-select" onClick={() => setPicker((o) => !o)} data-tip="The model new tasks start on · M" aria-haspopup="dialog">
-              {current && <Logo kind={providers.find((p) => p.id === current.provider)?.kind ?? cached.providerKind(current.provider) ?? 'claude'} size={14} />}
+              {current && (() => {
+                const kind = providers.find((p) => p.id === current.provider)?.kind ?? cached.providerKind(current.provider);
+                return kind ? <Logo kind={kind} size={14} /> : null;
+              })()}
               {current ? (models.length || providers.length ? modelName(models, providers, current) : cached.label(current)) : 'Model'} <span className="muted">▾</span>
             </button>
             {picker && (
@@ -447,15 +465,33 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
       {error && <div className="field-error">{error}</div>}
 
-      <div className="mgroup">
-        <div className="mgroup-head">
-          Claude <span className="muted">· tasks use the first account with room</span>
+      {!accounts && !error && (
+        <div className="mgroup">
+          <div className="mrow skel"><span className="skel-line w40" /></div>
         </div>
-        {!accounts && !error && <div className="mrow skel"><span className="skel-line w40" /></div>}
-        {usable.map((a, i) => accountRow(a, i))}
-        {notShared.map((a) => accountRow(a, -1))}
-        {accounts && !accounts.length && <div className="mrow muted">No Claude account yet. Add one with Add.</div>}
-      </div>
+      )}
+      {sections.map((sec) =>
+        sec.id === 'claude' ? (
+          <div key="claude" className="mgroup">
+            <div className="mgroup-head">
+              Claude <span className="muted">· tasks use the first account with room</span>
+            </div>
+            {usable.map((a, i) => accountRow(a, i))}
+            {notShared.map((a) => accountRow(a, -1))}
+          </div>
+        ) : (
+          <div key={sec.id} className="mgroup">
+            <div className="mgroup-head">{sec.label}</div>
+            {sec.list.map(providerRow)}
+            {sec.list.some((p) => p.kind === 'openrouter') && <p className="mgroup-note">Hosted open models run on other companies' servers. Keep customer data out of tasks on them.</p>}
+          </div>
+        ),
+      )}
+      {accounts && !sections.length && (
+        <div className="mgroup">
+          <div className="mrow muted">{NO_PROVIDER}</div>
+        </div>
+      )}
       {adding && (
         <AddAccount
           again={adding.again}
@@ -468,19 +504,6 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         />
       )}
 
-      {byVendor(others).map(({ vendor, providers: list }) => (
-        <div key={vendor.id} className="mgroup">
-          <div className="mgroup-head">{vendor.label}</div>
-          {list.map(providerRow)}
-          {list.some((p) => p.kind === 'openrouter') && <p className="mgroup-note">Hosted open models run on other companies' servers. Keep customer data out of tasks on them.</p>}
-        </div>
-      ))}
-      {!others.length && (
-        <div className="mgroup">
-          <div className="mgroup-head">Other providers</div>
-          <div className="mrow muted">None yet. Google Antigravity, OpenAI Codex and open models (OpenRouter, Ollama, LM Studio): Add.</div>
-        </div>
-      )}
 
       {addKind && (
         <AddProvider
@@ -498,8 +521,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
       <div className="dialog-bar">
         <span className="composer-hint">
-          <span className="hint-item"><kbd>A</kbd> account</span>
-          <span className="hint-item"><kbd>N</kbd> provider</span>
+          <span className="hint-item"><kbd>A</kbd> add</span>
           <span className="hint-item"><kbd>M</kbd> default</span>
         </span>
         <span className="mrow-fill" />

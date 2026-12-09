@@ -140,14 +140,14 @@ private fun RadioRow(title: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
-/** Settings › Usage, like the iPhone's UsageView: every Claude account and the other providers, by vendor. */
+/** Settings › Usage, like the iPhone's UsageView: every AI provider as an equal, Claude accounts and the others by vendor. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun UsagePage(me: Me?, accounts: List<AccountUsage>, providers: List<ProviderUsage>, offline: Boolean, refreshing: Boolean, actions: SettingsActions, onBack: () -> Unit) {
     val p = LocalPalette.current
     LaunchedEffect(Unit) { actions.loadUsage() }
     val shown = SettingsRules.shownAccounts(accounts)
-    val vendors = SettingsRules.byVendor(providers)
+    val sections = SettingsRules.usageSections(shown, providers)
     SettingsPage("Usage", onBack, actions = {
         actions.addAccount?.let { a -> IconButton(onClick = a) { Icon(Icons.Filled.Add, "Add account") } }
     }) { pad ->
@@ -170,41 +170,46 @@ internal fun UsagePage(me: Me?, accounts: List<AccountUsage>, providers: List<Pr
                 if (accounts.isEmpty() && providers.isEmpty()) {
                     item { Box(Modifier.fillMaxWidth().padding(top = 40.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = p.inkFaint) } }
                 } else {
-                    if (shown.isNotEmpty() || vendors.isEmpty()) {
-                        if (vendors.isNotEmpty()) item { SectionHeading("Claude") }
-                        if (shown.isEmpty() && vendors.isEmpty()) item { Text("No Claude account yet.", color = p.inkFaint, modifier = Modifier.padding(top = 24.dp)) }
-                        items(shown, key = { "a-" + (it.id ?: it.email) }) { a -> AccountCard(a) }
-                        actions.switchAccount?.takeIf { shown.size > 1 }?.let { a ->
-                            item {
-                                UsageCardBox(Modifier.clickable(onClick = a)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text("Switch account", fontWeight = FontWeight.SemiBold, color = p.ink)
-                                            Text("Put another account first for new tasks; tasks that wait on a usage limit go on with it", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                    if (sections.isEmpty()) item {
+                        Text(SettingsRules.NO_PROVIDER, color = p.inkFaint, modifier = Modifier.padding(top = 24.dp))
+                    }
+                    // Claude is a section like the others: shown only with accounts, in the same order (ready first, then by name).
+                    sections.forEach { section ->
+                        item(key = "s-" + section.key) { SectionHeading(section.label) }
+                        when (section) {
+                            is SettingsRules.UsageSection.Claude -> {
+                                items(section.accounts, key = { "a-" + (it.id ?: it.email) }) { a -> AccountCard(a) }
+                                actions.switchAccount?.takeIf { section.accounts.size > 1 }?.let { a ->
+                                    item(key = "switch") {
+                                        UsageCardBox(Modifier.clickable(onClick = a)) {
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text("Switch account", fontWeight = FontWeight.SemiBold, color = p.ink)
+                                                    Text("Put another account first for new tasks; tasks that wait on a usage limit go on with it", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                                                }
+                                                Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint)
+                                            }
                                         }
-                                        Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = p.inkFaint)
                                     }
                                 }
-                            }
-                        }
-                        actions.addAccount?.let { a ->
-                            item {
-                                UsageCardBox(Modifier.clickable(onClick = a)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Filled.Add, null, tint = p.inkMuted, modifier = Modifier.padding(end = 10.dp))
-                                        Text("Add a Claude account or a key", fontWeight = FontWeight.SemiBold, color = p.ink)
-                                    }
+                                item(key = "order-note") {
+                                    Text("Your tasks use the first account in your order that has room. Pull down to check every account now.",
+                                        style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(horizontal = 4.dp))
                                 }
                             }
-                        }
-                        if (shown.isNotEmpty()) item {
-                            Text("Your tasks use the first account in your order that has room. Pull down to check every account now.",
-                                style = MaterialTheme.typography.bodySmall, color = p.inkFaint, modifier = Modifier.padding(horizontal = 4.dp))
+                            is SettingsRules.UsageSection.Vendor ->
+                                items(section.vendor.providers, key = { "p-" + it.id }) { pr -> ProviderCard(pr) }
                         }
                     }
-                    vendors.forEach { v ->
-                        item(key = "v-" + v.id) { SectionHeading(v.label) }
-                        items(v.providers, key = { "p-" + it.id }) { pr -> ProviderCard(pr) }
+                    actions.addAccount?.let { a ->
+                        item(key = "add") {
+                            UsageCardBox(Modifier.clickable(onClick = a)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.Add, null, tint = p.inkMuted, modifier = Modifier.padding(end = 10.dp))
+                                    Text("Add an account or key", fontWeight = FontWeight.SemiBold, color = p.ink)
+                                }
+                            }
+                        }
                     }
                 }
                 item { Box(Modifier.height(16.dp)) }

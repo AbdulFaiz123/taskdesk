@@ -659,12 +659,12 @@ export function Onboarding({
               </li>
               {server ? (
                 <li>
-                  <b>Agents test in headless browsers</b> on the server and show you screenshots and videos. <b>Bottom left</b> shows the Claude login and your connectors; <kbd>⇧A</kbd> shows each account's usage.
+                  <b>Agents test in headless browsers</b> on the server and show you screenshots and videos. <b>Bottom left</b> shows your AI account and your connectors; <kbd>⇧A</kbd> shows each account's usage.
                 </li>
               ) : (
                 <>
                   <li>
-                    <b>Bottom left</b> shows the Claude login{inElectron && setup?.chrome !== false ? ', the Chrome profile' : ''} and your connectors. <kbd>⇧A</kbd> shows the usage that is left.
+                    <b>Bottom left</b> shows your AI account{inElectron && setup?.chrome !== false ? ', the Chrome profile' : ''} and your connectors. <kbd>⇧A</kbd> shows the usage that is left.
                   </li>
                 </>
               )}
@@ -1115,7 +1115,7 @@ function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () =>
                   ['New task', 'C'],
                   ['Remind me later…', 'H'],
                   ['Terminal in the task folder', 'T'],
-                  ['Switch the Claude account…', '⇧A'],
+                  ['AI models and providers…', '⇧A'],
                   ['Welcome tour', ''],
                 ].map(([l, k]) => (
                   <div key={l} className="demo-pal-row">

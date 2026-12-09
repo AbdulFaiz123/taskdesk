@@ -17,8 +17,8 @@ export const TOUR_MODEL_NEXT = 'tour-model-next';
 type Pick = 'claude' | 'codex' | 'antigravity' | 'openrouter' | 'local';
 const CHOICES: { id: Pick; label: string; note: string; kind: ProviderKind }[] = [
   { id: 'claude', label: 'Claude', note: 'Your Claude plan (Pro or Max): sign in in the browser.', kind: 'claude' },
-  { id: 'codex', label: 'OpenAI Codex', note: 'Your ChatGPT plan: sign in in the browser.', kind: 'codex' },
   { id: 'antigravity', label: 'Google Antigravity', note: 'Your Google AI plan (Gemini): sign in with Google.', kind: 'antigravity' },
+  { id: 'codex', label: 'OpenAI Codex', note: 'Your ChatGPT plan: sign in in the browser.', kind: 'codex' },
   { id: 'openrouter', label: 'OpenRouter', note: 'Sign in or use an API key. Models are billed per use.', kind: 'openrouter' },
   { id: 'local', label: 'Local model', note: 'Ollama or LM Studio on this computer. No account.', kind: 'ollama' },
 ];
@@ -240,7 +240,7 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
           teamClaude ? <AddAccount openBrowser onDone={(m) => { setNote(m); onConnected(); }} onCancel={() => setTeamClaude(false)} /> : (
             <button type="button" className="btn primary" onClick={() => setTeamClaude(true)}>Sign in with Claude</button>
           )
-        ) : <p className="tm-note">An admin can connect Claude for this server. You can connect another provider here.</p>
+        ) : <p className="tm-note">A Claude account on this server is added by an admin. Every other provider you can connect here.</p>
       )}
 
       {needsInstall && !server && (

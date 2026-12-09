@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { byVendor, fullest, providerGroups, providerLimit, providerWins, vendorOf } from './vendors.ts';
+import { byVendor, fullest, vendorOrder, providerGroups, providerLimit, providerWins, vendorOf } from './vendors.ts';
 
 test('providers group by vendor: Google, OpenAI, open source; empty sections are left out', () => {
   assert.equal(vendorOf('antigravity'), 'google');
@@ -81,4 +81,26 @@ test('providerGroups and providerLimit: per-group limits, provider-wide limits a
   // Expired limit or expired 100% window is no longer limited.
   assert.equal(providerLimit({ limitedUntil: now - 1 }, now), null);
   assert.equal(providerLimit({ usage: [{ group: 'Codex', window: '5h', pct: 100, resetsAt: now - 1 }] }, now), null);
+});
+
+test('sections are equals: ready ones first, then by name; Claude has no place of its own', () => {
+  const order = (xs: { id: 'claude' | 'google' | 'openai' | 'open'; label: string; ready: boolean }[]) => vendorOrder(xs).map((x) => x.id);
+  assert.deepEqual(
+    order([
+      { id: 'claude', label: 'Claude', ready: false },
+      { id: 'openai', label: 'OpenAI', ready: true },
+      { id: 'google', label: 'Google', ready: false },
+    ]),
+    ['openai', 'claude', 'google'],
+  );
+  assert.deepEqual(
+    order([
+      { id: 'open', label: 'Open source', ready: true },
+      { id: 'claude', label: 'Claude', ready: true },
+      { id: 'google', label: 'Google', ready: true },
+    ]),
+    ['claude', 'google', 'open'],
+  );
+  // The same on every platform: no spaces, lower case, so OpenAI comes before Open source.
+  assert.deepEqual(order([{ id: 'open', label: 'Open source', ready: false }, { id: 'openai', label: 'OpenAI', ready: false }]), ['openai', 'open']);
 });

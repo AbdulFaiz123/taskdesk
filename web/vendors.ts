@@ -1,5 +1,5 @@
-// The providers on the Accounts page and ⇧A, grouped by who makes the models: Claude (its own list of accounts),
-// then Google, OpenAI and open source. One rule for both lists; pure, tested in vendors.test.ts.
+// The providers on the Models page and ⇧A, grouped by who makes the models: Claude (its own list of accounts),
+// Google, OpenAI and open source, all as equals (`vendorOrder`). One rule for both lists; pure, tested in vendors.test.ts.
 import type { ProviderKind, ProviderStatus } from './api.ts';
 
 export type Vendor = 'google' | 'openai' | 'open';
@@ -12,10 +12,25 @@ export const VENDORS: { id: Vendor; label: string }[] = [
 
 export const vendorOf = (kind: ProviderKind): Vendor => (kind === 'antigravity' ? 'google' : kind === 'codex' ? 'openai' : 'open');
 
-/** The providers other than Claude in sections, each in the order they were added; empty sections left out. */
+/** The providers other than the Claude accounts (which have a list of their own) in sections, each in the order they were added; empty sections left out. */
 export function byVendor<P extends Pick<ProviderStatus, 'kind'>>(providers: P[]): { vendor: (typeof VENDORS)[number]; providers: P[] }[] {
   return VENDORS.map((vendor) => ({ vendor, providers: providers.filter((p) => vendorOf(p.kind) === vendor.id) })).filter((s) => s.providers.length);
 }
+
+/** One section of the Models page or ⇧A: the Claude accounts (`claude`) or a vendor of providers. */
+export type Section = { id: 'claude' | Vendor; label: string; ready: boolean };
+
+/** The order of the sections: no provider comes first by itself. Sections with something ready to use first, then
+ * the rest, each part by name. A section with nothing in it is not shown at all (the caller leaves it out). */
+/** The name a section sorts by: lower case, no spaces, so every platform sorts the same ("OpenAI" before "Open source"). */
+export const nameKey = (label: string) => label.toLowerCase().replace(/\s+/g, '');
+
+export function vendorOrder<S extends Section>(sections: S[]): S[] {
+  return [...sections].sort((a, b) => Number(b.ready) - Number(a.ready) || (nameKey(a.label) < nameKey(b.label) ? -1 : nameKey(a.label) > nameKey(b.label) ? 1 : 0));
+}
+
+/** The text a list shows while no AI provider is set up: every provider named, none first. */
+export const NO_PROVIDER = 'No AI provider yet. Add one: Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio or any endpoint.';
 
 /** A plan window as the usage bar shows it: `name` "5 h", "day", "week" or "month", with the model group when flattened. */
 export type Win = { name: string; pct: number; resetsAt: number | null };

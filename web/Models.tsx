@@ -57,6 +57,9 @@ export function ModelPicker({
     // Only the first models of a big list (OpenRouter has hundreds) until the person searches.
     const per = new Map<string, number>();
     const shown = needle ? list.slice(0, 80) : list.filter((m) => (per.set(m.provider, (per.get(m.provider) ?? 0) + 1), per.get(m.provider)! <= (only ? 60 : 8)));
+    // Every provider as an equal (vendors.ts): ready ones first, then by name; the service lists Claude first.
+    const rank = (id: string) => (ready(id) ? 0 : 1);
+    shown.sort((x, y) => rank(x.provider) - rank(y.provider) || name(x.provider).localeCompare(name(y.provider)));
     // A typed id the lists do not have: use it on the provider in view (or the one of the current model).
     const target = only ?? (current.provider && current.provider !== 'claude' ? current.provider : providers.find((p) => p.id !== 'claude')?.id);
     const typed =
@@ -110,7 +113,7 @@ export function ModelPicker({
             <div key={`${r.typed ? 't' : ''}${r.provider}/${r.id}`}>
               {head && (
                 <div className="pick-section">
-                  <Logo kind={providers.find((x) => x.id === r.provider)?.kind ?? 'claude'} size={13} />
+                  {(() => { const kind = providers.find((x) => x.id === r.provider)?.kind ?? (r.provider === 'claude' ? 'claude' : undefined); return kind ? <Logo kind={kind} size={13} /> : null; })()}
                   {head}
                   {!ready(r.provider) && <span className="pick-warn"> · not ready</span>}
                 </div>

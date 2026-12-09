@@ -82,6 +82,8 @@ struct ProviderUsage: Codable, Identifiable {
         var id: String
         var label: String
         var providers: [ProviderUsage]
+        /// Something in it is ready to use now.
+        var ready: Bool { providers.contains { $0.ready } }
     }
 
     struct LimitState: Equatable {
@@ -106,7 +108,7 @@ struct ProviderUsage: Codable, Identifiable {
         }
     }
 
-    /// Groups non-Claude providers by vendor (Google, OpenAI, Open source), preserving order; empty sections omitted.
+    /// Groups the providers other than the Claude accounts (which have a list of their own) by vendor (Google, OpenAI, Open source), preserving order; empty sections omitted.
     static func byVendor(_ list: [ProviderUsage]) -> [VendorSection] {
         let others = list.filter { $0.id != "claude" && $0.kind != "claude" }
         let vendors: [(String, String)] = [("google", "Google"), ("openai", "OpenAI"), ("open", "Open source")]
@@ -115,6 +117,22 @@ struct ProviderUsage: Codable, Identifiable {
             return matches.isEmpty ? nil : VendorSection(id: id, label: label, providers: matches)
         }
     }
+
+    /// The order of the sections (web/vendors.ts `vendorOrder`): no provider comes first by itself. Sections with
+    /// something ready to use first, then the rest, each part by name. Empty sections are left out by the caller.
+    static func vendorOrder<S>(_ sections: [S], label: (S) -> String, ready: (S) -> Bool) -> [S] {
+        sections.enumerated().sorted { a, b in
+            let ra = ready(a.element), rb = ready(b.element)
+            if ra != rb { return ra }
+            // The same name key as web/vendors.ts `nameKey`: lower case, no spaces ("OpenAI" before "Open source").
+            let ka = label(a.element).lowercased().filter { !$0.isWhitespace }, kb = label(b.element).lowercased().filter { !$0.isWhitespace }
+            if ka != kb { return ka < kb }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
+
+    /// The text a list shows while no AI provider is set up (web/vendors.ts `NO_PROVIDER`): every provider named, none first.
+    static let noProvider = "No AI provider yet. Add one: Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio or any endpoint."
 
     /// The provider's usage grouped by model group (e.g. Antigravity's Gemini vs Claude and GPT), preserving order.
     func groups(now: Double = Date().timeIntervalSince1970 * 1000) -> [Group] {
@@ -146,7 +164,7 @@ struct ProviderUsage: Codable, Identifiable {
     }
 }
 
-/// Every Claude account the person's tasks may use plus the other configured providers (Google Antigravity, OpenAI Codex,
+/// Every AI provider the person's tasks may use, all as equals (Claude accounts, Google Antigravity, OpenAI Codex,
 /// OpenRouter, …): where each stands at its usage limits, when they reset, and whether tasks can use it now.
 struct UsageView: View {
     @EnvironmentObject var store: Store
@@ -163,6 +181,25 @@ struct UsageView: View {
 
     private var vendorSections: [ProviderUsage.VendorSection] {
         ProviderUsage.byVendor(providers ?? [])
+    }
+
+    /// One section of the page: the Claude accounts or a vendor of providers, all as equals.
+    private enum UsageSection: Identifiable {
+        case claude
+        case vendor(ProviderUsage.VendorSection)
+        var id: String { if case .vendor(let v) = self { return v.id }; return "claude" }
+    }
+
+    private var sections: [UsageSection] {
+        var all: [UsageSection] = vendorSections.map { .vendor($0) }
+        if !shown.isEmpty { all.append(.claude) }
+        return ProviderUsage.vendorOrder(all, label: { s in
+            if case .vendor(let v) = s { return v.label }
+            return "Claude"
+        }, ready: { s in
+            if case .vendor(let v) = s { return v.ready }
+            return shown.contains { $0.effectiveState == "ok" }
+        })
     }
 
     var body: some View {
@@ -192,40 +229,41 @@ struct UsageView: View {
                     if accounts == nil && error == nil {
                         ProgressView().padding(.top, 40)
                     } else {
-                        if !shown.isEmpty || vendorSections.isEmpty {
-                            if !vendorSections.isEmpty {
-                                SectionHeading(title: "Claude")
-                            }
-                            if shown.isEmpty && vendorSections.isEmpty && !loadingProviders {
-                                Text("No Claude account yet.").font(.subheadline).foregroundStyle(Palette.inkFaint).padding(.top, 40)
-                            }
-                            ForEach(shown) { a in UsageCard(account: a) }
-                            if store.addsAccounts {
-                                Button { adding = true } label: {
-                                    HStack(spacing: 10) {
-                                        Image(systemName: "plus.circle").foregroundStyle(Palette.inkMuted)
-                                        Text("Add a Claude account or a key").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
-                                        Spacer(minLength: 4)
-                                    }
-                                    .padding(14)
-                                    .raisedCard()
-                                }
-                                .buttonStyle(.plain)
-                            }
-                            if !shown.isEmpty {
+                        if shown.isEmpty && vendorSections.isEmpty && !loadingProviders {
+                            Text(ProviderUsage.noProvider).font(.subheadline).foregroundStyle(Palette.inkFaint)
+                                .multilineTextAlignment(.center).padding(.top, 40)
+                        }
+                        // Claude is a section like the others: shown only with accounts, in the same order (ready first, then by name).
+                        ForEach(sections) { section in
+                            switch section {
+                            case .claude:
+                                SectionHeading(title: "Claude").padding(.top, 6)
+                                ForEach(shown) { a in UsageCard(account: a) }
                                 Text("Your tasks use the first account in your order that has room. Pull down to check every account now.")
                                     .font(.caption).foregroundStyle(Palette.inkFaint)
                                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 4).padding(.top, 4)
+                            case .vendor(let v):
+                                SectionHeading(title: v.label).padding(.top, 6)
+                                ForEach(v.providers) { p in ProviderUsageCard(provider: p) }
                             }
                         }
-                        ForEach(vendorSections) { section in
-                            SectionHeading(title: section.label).padding(.top, 6)
-                            ForEach(section.providers) { p in ProviderUsageCard(provider: p) }
+                        if store.addsAccounts {
+                            Button { adding = true } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "plus.circle").foregroundStyle(Palette.inkMuted)
+                                    Text("Add an account or key").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
+                                    Spacer(minLength: 4)
+                                }
+                                .padding(14)
+                                .raisedCard()
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.top, 6)
                         }
                         if loadingProviders && vendorSections.isEmpty && accounts != nil {
                             HStack(spacing: 8) {
                                 ProgressView().controlSize(.small)
-                                Text("Checking other providers…").font(.caption).foregroundStyle(Palette.inkFaint)
+                                Text("Checking providers…").font(.caption).foregroundStyle(Palette.inkFaint)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 4).padding(.top, 6)
@@ -240,7 +278,7 @@ struct UsageView: View {
             .navigationTitle("Usage")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                // Add a Claude account or a provider key (AddAccountView.swift); a shared server or a single computer.
+                // Add an account or a provider key (AddAccountView.swift); a shared server or a single computer.
                 if store.addsAccounts {
                     ToolbarItem(placement: .topBarLeading) {
                         Button { adding = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add account")

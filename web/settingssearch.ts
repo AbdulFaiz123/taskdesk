@@ -116,7 +116,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "accounts", label: "OpenAI Codex", group: "Providers", words: "openai codex gpt chatgpt", find: "OpenAI" },
   { section: "accounts", label: "OpenRouter", group: "Providers", words: "openrouter open models api key", find: "Open source" },
   { section: "accounts", label: "Ollama and LM Studio", group: "Providers", words: "ollama lm studio local models offline llama", find: "Open source" },
-  { section: "accounts", label: "Custom endpoint", group: "Providers", words: "custom anthropic compatible endpoint base url proxy", find: "Other providers" },
+  { section: "accounts", label: "Custom endpoint", group: "Providers", words: "custom anthropic compatible endpoint base url proxy", find: "Add" },
   // Places
   { section: "places", label: "Places", words: "where agents run ssh machine host add a place default" },
   // Memory

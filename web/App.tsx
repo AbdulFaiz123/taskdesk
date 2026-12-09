@@ -3430,7 +3430,7 @@ export function App() {
       },
       {
         id: "usage",
-        label: "Usage: where the Claude limits go…",
+        label: "Usage: where the limits go…",
         group: "Taskdesk",
         keys: "⇧ Y",
         hint: undefined,
@@ -3570,7 +3570,7 @@ export function App() {
       {
         id: "add-provider",
         label: "Add a provider…",
-        hint: "OpenRouter, Codex, Ollama, LM Studio",
+        hint: "Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio",
         group: "Taskdesk",
         // Multiplayer: ⇧A shows the team's Claude accounts; P opens the providers, where A adds one.
         keys: mp ? "⇧ A, P, A" : "⇧ A, A",

@@ -69,6 +69,12 @@ class SettingsRulesTest {
         ))
         val list = listOf(ProviderUsage(id = "claude", kind = "claude"), agy, ProviderUsage(id = "or", kind = "openrouter"), ProviderUsage(id = "cx", kind = "codex"))
         assertEquals(listOf("Google", "OpenAI", "Open source"), SettingsRules.byVendor(list).map { it.label })
+        // vendorOrder (web/vendors.ts): ready sections first, then by name; Claude has no place of its own.
+        val order = SettingsRules.vendorOrder(listOf("Claude" to false, "OpenAI" to true, "Google" to true, "Open source" to false), { it.first }, { it.second })
+        assertEquals(listOf("Google", "OpenAI", "Claude", "Open source"), order.map { it.first })
+        val ready = AccountUsage(email = "a@example.com")
+        assertEquals(listOf("Claude", "Google", "OpenAI", "Open source"), SettingsRules.usageSections(listOf(ready), list, now).map { it.label })
+        assertEquals(listOf("Google", "OpenAI", "Open source"), SettingsRules.usageSections(emptyList(), list, now).map { it.label })
         val g = SettingsRules.groups(agy, now)
         assertEquals(listOf("Gemini", "Claude"), g.map { it.name })
         assertTrue(g[0].limited)
