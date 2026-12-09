@@ -894,7 +894,14 @@ export function App() {
     setTimeout(() => composerRef.current?.focus(), 0);
   }, []);
   const closeComposer = useCallback(() => setComposing(false), []);
-  useEffect(() => setComposing(false), [selected]);
+  // A task just started from New task opens with the reply box open and focused, so the next message can follow at once.
+  const openOnSelect = useRef<string | null>(null);
+  useEffect(() => {
+    if (selected && openOnSelect.current === selected) {
+      openOnSelect.current = null;
+      openComposer();
+    } else setComposing(false);
+  }, [selected, openComposer]);
   // Dictation (hold fn, Mac app): the live text streams into the box at the cursor (else the reply box) and stays
   // editable; at the end the cleaned-up text replaces it. If the person edits the live text, that edit wins.
   useEffect(() => {
@@ -1287,6 +1294,7 @@ export function App() {
       setCreateError(null);
       setEvents((all) => (all[t.id] ? all : { ...all, [t.id]: [] }));
       setTab("working");
+      openOnSelect.current = t.id;
       setSelected(t.id);
       noteSent();
       // Z: the agent stops, the task goes, and its text comes back into New task (Tim, 07.12.2026).
@@ -2720,10 +2728,13 @@ export function App() {
   // Only a task that is put away (`away`: Archive, a merge, a reminder) moves on to that task at once, with autoNext on.
   const listRef = useRef(list);
   listRef.current = list;
-  const decided = useCallback((from: Task, what: string, undoable: boolean, away = false) => {
+  const decided = useCallback((from: Task, what: string, undoable: boolean, away = false, keepBox = false) => {
     // The task is decided: the reply box lets go, so the keys are shortcuts again (→ Next task, Z Undo) without esc.
-    leftComposer.current = true;
-    setComposing(false);
+    // Not after a typed reply (`keepBox`): the cursor stays in the box for the next message, like a chat app.
+    if (!keepBox) {
+      leftComposer.current = true;
+      setComposing(false);
+    }
     setLeftId(from.id);
     leftAt.current = listRef.current.findIndex((t) => t.id === from.id);
     const now = Date.now();
@@ -2928,7 +2939,7 @@ export function App() {
         sendNow(task.id, text, mode, askId, async () => api.reply(task.id, full ? await full() : text, mode, askId)),
       );
       noteSent();
-      if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false);
+      if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false, false, true);
       await p.catch((e) => {
         keepDraft(task.id, text);
         flash(tr("Not sent: {error}", { error: (e as Error).message }));
@@ -2955,7 +2966,7 @@ export function App() {
         ),
       );
       noteSent();
-      if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false);
+      if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false, false, true);
       void p.catch((e) => {
         if (text) keepDraft(task.id, text);
         flash(tr("Voice message not sent: {error}", { error: (e as Error).message }));

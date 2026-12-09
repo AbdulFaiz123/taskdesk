@@ -1987,7 +1987,21 @@ export function Chat(props: {
   };
 
   // After a send the cursor stays in the reply box (also after a click on Send), like a chat app.
-  const keepComposing = () => requestAnimationFrame(() => composerRef.current?.focus());
+  // The box can re-render, remount or be closed by a state change that lands after the send (a task leaving Needs you, the
+  // optimistic update, files uploading), so one focus call is not enough: try again over the next half second, and open
+  // the box again if something closed it. Stops at once when the person put the cursor somewhere else on purpose.
+  const composingNow = useRef(composing);
+  composingNow.current = composing;
+  const keepComposing = () => {
+    const want = (el: Element | null) => !el || el === document.body || el === composerRef.current || !!el.closest(".composer");
+    for (const ms of [0, 50, 150, 400]) {
+      setTimeout(() => {
+        if (!want(document.activeElement)) return;
+        if (!composingNow.current) onOpenComposer();
+        else composerRef.current?.focus();
+      }, ms);
+    }
+  };
 
   // A voice message: the mic (or ⌃⌥R) records, Send (↵ or ⌃⌥R) sends it at once with the typed text and files.
   const sendVoice = (rec: Recording | null) => {
