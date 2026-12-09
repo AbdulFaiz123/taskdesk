@@ -93,6 +93,7 @@ import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { MessengerPage } from "./Messenger.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { PasswordsPage } from "./Passwords.tsx";
+import { ImportComputer } from "./ImportComputer.tsx";
 import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
@@ -1871,6 +1872,9 @@ export function App() {
         } else if (msg.type === "setup-items") {
           // The setup checklist changed: a mark, a skip, or the setup agent ticked an item (routes/setup.ts).
           window.dispatchEvent(new Event(SETUP_ITEMS_EVENT));
+        } else if (msg.type === "import-computer-open") {
+          // The setup agent opens the import list for the person (routes/computerimport.ts, POST /api/import-computer/open).
+          setSettings("import");
         } else if (msg.type === "site-logins") {
           // A website-login request opened or was decided, or the Mac's logins key changed (routes/sitelogins.ts).
           window.dispatchEvent(new Event(SITE_LOGINS_EVENT));
@@ -3470,6 +3474,14 @@ export function App() {
               run: () => setMacOpen(true),
             },
             {
+              id: "import-computer",
+              label: "Import from your computer",
+              group: "Taskdesk",
+              keys: "⇧ D, I",
+              hint: "Connectors, keys, memory and rules",
+              run: () => setSettings("import"),
+            },
+            {
               id: "mac-log",
               label: "What ran on my computer",
               group: "Taskdesk",
@@ -4538,6 +4550,7 @@ export function App() {
     ...(passwordsOn ? [{ id: "passwords" as const, label: "Passwords", group: "Access" }] : []),
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? "Server browser" : "Taskdesk Chrome", group: "Access", keys: "⇧B" }] : []),
     ...(server ? [{ id: "mac" as const, label: "Your computer", group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
+    ...(server ? [{ id: "import" as const, label: "Import from your computer", group: "Devices", parent: "mac" as const, keys: "⇧D, I" }] : []),
     ...(has("iphone", caps) ? [{ id: "phone" as const, label: "Phone app", group: "Devices", keys: "⇧I" }] : []),
     ...(placesShown || caps.mesh ? [{ id: "places" as const, label: "Places", group: "Devices", keys: "⇧P" }] : []),
   ];
@@ -4917,7 +4930,21 @@ export function App() {
       case "passwords":
         return <PasswordsPage flash={flash} />;
       case "mac":
-        return <MacDialog onClose={closeSettings} />;
+        return <MacDialog onClose={closeSettings} onImport={() => setSettings("import")} />;
+      case "import":
+        return (
+          <>
+            <SetTitle title="Import from your computer" sub="Connectors and their keys, memory, your rules and git from your paired computer. Logins are not copied: sign in here once." />
+            <ImportComputer
+              serverHost={location.hostname}
+              onOpen={(what) => {
+                if (what === "accounts") setAccounts(true);
+                else if (what === "github") void startTerm("GitHub: sign in", () => api.githubLogin(starOnSignIn), true);
+                else setSettings(what === "passwords" ? "passwords" : "mac");
+              }}
+            />
+          </>
+        );
       case "phone":
         return (
           <>

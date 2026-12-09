@@ -51,8 +51,13 @@ export function tryRun(cmd, args, opts = {}) {
   return { ok: r.status === 0, out: r.stdout ?? '', err: r.stderr ?? '' }
 }
 
+/** A program name a connector may require (`requires`): a plain name, nothing a shell reads as code. */
+export const PROGRAM_NAME = /^[a-z0-9._-]+$/
+
+/** Is this program on the PATH? The name goes to the shell as an argument, never as code. */
 export function has(cmd) {
-  return tryRun('/bin/sh', ['-c', `command -v ${cmd}`]).ok
+  if (typeof cmd !== 'string' || !PROGRAM_NAME.test(cmd)) return false
+  return tryRun('/bin/sh', ['-c', 'command -v "$1"', 'sh', cmd]).ok
 }
 
 export const slug = s =>

@@ -30,6 +30,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   care: "health repair failures nightly updates server updates self heal maintenance bug report issue feedback idea github problem",
   accounts: "claude anthropic login subscription models providers api key llm ai",
   providers: "claude anthropic models providers",
+  import: "import move bring setup from my computer connectors keys memory rules claude.md git export-to migrate",
   places: "where agents run machines ssh hosts remote network devices join",
   usage: "cost spend limits tokens price money billing",
   logins: "connectors integrations mcp tools sign in keys apps services",
@@ -162,6 +163,11 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "mac", label: "Your Chrome", group: "Your computer", words: "chrome extension browser_mac tabs bridge connect install web store add to chrome connect code pair", only: ["server"] },
   { section: "mac", label: "Website logins", group: "Your computer", words: "approve logins touch id 1password", only: ["server"] },
   { section: "mac", label: "What ran", words: "log history commands ran", only: ["server"] },
+  { section: "mac", label: "Import from your computer", words: "import move bring setup connectors keys memory claude.md rules git export-to migrate copy", only: ["server"] },
+  // Import from your computer
+  { section: "import", label: "Connect your computer", group: "Import from your computer", words: "pair desktop app connect", only: ["server"] },
+  { section: "import", label: "Or from a terminal on your computer", group: "Import from your computer", words: "export-to ssh command line fallback", only: ["server"] },
+  { section: "import", label: "Which file, into which vault", group: "Import from your computer", words: "password export file vault csv 1pux import", only: ["server"] },
   // Phone app
   { section: "phone", label: "Connect the phone app", words: "iphone android qr code pair connect scan testflight install", find: "Phone app" },
   // Taskdesk network

@@ -2,6 +2,7 @@
 // or "Approve for later" while the Mac is away), the person's Mac state, and ⇧D: pair the Mac, the log of what ran.
 // An agent's run_on_mac asks on a card (Run on my computer / Always run on my computer / Don't run) unless the person switched on
 // "Run on my computer without asking" here (or with "Always run on my computer" on a card).
+import { Button } from "./ui/parts.tsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { record } from "./undo.ts";
 import { api, type ChromeBridgeStatus, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage, type UseMac } from "./api.ts";
@@ -502,7 +503,7 @@ let logWish = false;
 export const openMacLog = () => void (logWish = true);
 
 /** ⇧D: the Mac channel. */
-export function MacDialog({ onClose }: { onClose: () => void }) {
+export function MacDialog({ onClose, onImport }: { onClose: () => void; onImport?: () => void }) {
   const mac = useMac();
   const [error, setError] = useState("");
   const [allLog, setAllLog] = useState(false);
@@ -564,12 +565,13 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
       const k = e.key.toLowerCase();
       if (k === "a") setAuto(!auto.on);
       else if (k === "w") setLogOpen((o) => !o);
+      else if (k === "i" && onImport) onImport();
       else return;
       e.preventDefault();
     };
     window.addEventListener("keydown", on);
     return () => window.removeEventListener("keydown", on);
-  }, [s, auto.on, setAuto]);
+  }, [s, auto.on, setAuto, onImport]);
   return (
       <Surface onClose={onClose} className="team-dialog mac-dialog">
         <div className="mpage-head">
@@ -658,6 +660,16 @@ export function MacDialog({ onClose }: { onClose: () => void }) {
               </label>
               {rows.some((m) => (m.platform ?? "mac") !== "windows") && <UseMacRow cw={cw} />}
               {rows.some((m) => m.online) && <ClosingRow cw={cw} />}
+              {onImport && rows.length > 0 && (
+                <div className="mrow set-row" data-tip={`Connectors and their keys, memory, your rules and git from your ${cw} · I`}>
+                  <span className="set-label">
+                    Import from your {cw} <kbd>I</kbd>
+                  </span>
+                  <Button size="sm" onClick={onImport}>
+                    Open ›
+                  </Button>
+                </div>
+              )}
               <MacGuard guard={s.guard ?? null} online={s.online} />
               <ChromeBridgeRow online={s.online} />
               <MacLogins />

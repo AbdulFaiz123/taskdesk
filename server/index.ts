@@ -78,6 +78,7 @@ import * as meshRoutes from './routes/mesh.ts';
 import * as publishRoutes from './routes/publish.ts';
 import * as memoryRoutes from './routes/memory.ts';
 import * as careRoutes from './routes/care.ts';
+import * as computerImportRoutes from './routes/computerimport.ts';
 import { flushUsage } from './usagelog.ts';
 import { startPrices } from './prices.ts';
 import { startPlanPrices } from './fees.ts';
@@ -110,7 +111,7 @@ if (SOCKET && (await probeSocket(SOCKET)) === 'live') {
 }
 
 const router = new Router();
-for (const m of [publishRoutes, tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, inboxRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes]) m.register(router);
+for (const m of [publishRoutes, tasks, system, media, accounts, places, settings, mac, connectors, logins, browser, agents, notify, mobilePair, siteLogins, passwordRoutes, todosRoutes, inboxRoutes, issuesRoutes, whatsappRoutes, channelRoutes, usageRoutes, botRoutes, setupRoutes, updateRoutes, errorRoutes, reportRoutes, meshRoutes, memoryRoutes, careRoutes, computerImportRoutes]) m.register(router);
 
 /** Server-wide changes that are the admin's in multiplayer (in route modules that do not check it themselves). */
 const adminOnly = (method: string, parts: string[]) => parts[1] === 'places' && method !== 'GET';

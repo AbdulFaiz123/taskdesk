@@ -1,0 +1,229 @@
+// Import from the computer (lib/export.mjs computerBundle + importFromComputer): the computer's `_export-bundle` and the
+// server's `_import-from-computer`, each as its own user (a temp HOME each), through the real command line. The
+// computer's keys travel only inside the bundle; neither side prints one. CLAUDE.md is merged, memory merged one way.
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+const BIN = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'taskdesk')
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ckimport-')))
+process.env.HOME = root
+process.env.TASKDESK_KIT_HOME = path.join(root, '.config', 'taskdesk')
+process.env.TASKDESK_KIT_SECRETS = 'file'
+const { mergeClaudeMd, SERVER_ADDENDUM } = await import('../lib/export.mjs')
+
+/** A user of its own: HOME, the file key store, a fake `claude` that registers servers in ~/.claude.json. */
+function user(name) {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `ckimport-${name}-`)))
+  const bin = path.join(home, 'fakebin')
+  fs.mkdirSync(bin)
+  fs.writeFileSync(
+    path.join(bin, 'claude'),
+    `#!${process.execPath}
+const fs = require('fs'), f = process.env.HOME + '/.claude.json', a = process.argv.slice(2)
+const j = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}
+j.mcpServers ??= {}
+if (a[0] === 'mcp' && a[1] === 'add-json') j.mcpServers[a[2]] = JSON.parse(a[3])
+if (a[0] === 'mcp' && a[1] === 'remove') delete j.mcpServers[a[2]]
+fs.writeFileSync(f, JSON.stringify(j))
+`,
+    { mode: 0o755 },
+  )
+  for (const t of ['npx', 'uvx']) fs.writeFileSync(path.join(bin, t), '#!/bin/sh\nexit 0\n', { mode: 0o755 })
+  const env = { ...process.env, HOME: home, TASKDESK_KIT_SECRETS: 'file', PATH: `${bin}:/usr/bin:/bin`, USER: name, GIT_CONFIG_NOSYSTEM: '1' }
+  delete env.TASKDESK_KIT_HOME
+  delete env.TASKDESK_MEMORY_DIR
+  const kit = (args, input) => spawnSync(process.execPath, [BIN, ...args], { env, input, encoding: 'utf8', cwd: home })
+  const write = (rel, text) => {
+    fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true })
+    fs.writeFileSync(path.join(home, rel), text)
+  }
+  return { home, kit, write, env }
+}
+
+const CONNECTORS = {
+  linear: { source: 'recipe', recipe: 'linear', type: 'http', url: 'https://mcp.linear.app/mcp', headers: { Authorization: 'Bearer ${LINEAR_API_KEY}' } },
+  'slack-x': { source: 'recipe', recipe: 'slack', type: 'stdio', command: 'npx', args: ['-y', 'slack-mcp-server@1.3.0'], env: { SLACK_MCP_XOXP_TOKEN: '${SLACK_USER_TOKEN}' } },
+  'notion-x': { source: 'directory', type: 'http', url: 'https://mcp.notion.com/mcp', login: 'login' },
+  'cua-driver': { source: 'recipe', recipe: 'cua-driver', type: 'stdio', command: 'cua-driver', args: ['mcp'] },
+}
+
+function computer() {
+  const c = user('computer')
+  c.write('.config/taskdesk/connectors.json', JSON.stringify({ connectors: CONNECTORS }))
+  assert.equal(c.kit(['secret', 'set', 'LINEAR_API_KEY', '--stdin'], 'SECRET-LIN').status, 0)
+  assert.equal(c.kit(['secret', 'set', 'SLACK_USER_TOKEN', '--stdin'], 'SECRET-SLACK').status, 0)
+  assert.equal(c.kit(['secret', 'set', 'TASKDESK_KIT_GATEWAY_TOKEN', '--stdin'], 'SECRET-GW').status, 0)
+  c.write('.claude/CLAUDE.md', '# My rules\n\nBe brief.\n\n@/Users/alex/Source/taskdesk/kit/profiles/team/CLAUDE.md\n')
+  c.write('.taskdesk/memory/MEMORY.md', '- [Coffee](coffee.md) — likes coffee\n')
+  c.write('.taskdesk/memory/coffee.md', '---\nname: coffee\ndescription: likes coffee\ntype: user\n---\nAlex drinks coffee.\n')
+  // A connector login of Claude Code: never carried.
+  c.write('.claude/.credentials.json', JSON.stringify({ claudeAiOauth: { accessToken: 'SECRET-CLAUDE' }, mcpOAuth: { 'notion-x|1': { accessToken: 'SECRET-NOTION', serverUrl: 'https://mcp.notion.com/mcp' } } }))
+  return c
+}
+
+test('the scan reads names only; the bundle carries keys but no login, no gateway key, no connector of the computer itself', () => {
+  const c = computer()
+  const scan = c.kit(['_export-bundle', '--names', '--json'])
+  assert.equal(scan.status, 0, scan.stderr)
+  assert.doesNotMatch(scan.stdout, /SECRET-/)
+  const s = JSON.parse(scan.stdout)
+  assert.deepEqual(s.connectors.names, ['linear', 'notion-x', 'slack-x'])
+  assert.deepEqual(s.connectors.keys, ['LINEAR_API_KEY', 'SLACK_USER_TOKEN'])
+  assert.deepEqual(s.connectors.stay, ['cua-driver'])
+  assert.deepEqual(s.connectors.signIn, ['notion-x'])
+  assert.equal(s.memory.notes, 1)
+  assert.ok(s.claudeMd.bytes > 10)
+
+  const full = JSON.parse(c.kit(['_export-bundle', '--json']).stdout)
+  assert.deepEqual(full.connectors.secrets, { LINEAR_API_KEY: 'SECRET-LIN', SLACK_USER_TOKEN: 'SECRET-SLACK' })
+  assert.doesNotMatch(JSON.stringify(full), /SECRET-(GW|NOTION|CLAUDE)/)
+  assert.equal(full.connectors.connectors['cua-driver'], undefined)
+  assert.match(full.claudeMd.text, /Be brief/)
+  assert.ok(full.memory.files['coffee.md'].content)
+  assert.deepEqual(JSON.parse(c.kit(['_export-bundle', '--names', '--json', '--parts', 'claudeMd']).stdout), { v: 1, claudeMd: s.claudeMd })
+})
+
+test('_import-from-computer: new connectors and keys, the server keeps its own; memory and CLAUDE.md merged; git only where unset', () => {
+  const c = computer()
+  const bundle = JSON.parse(c.kit(['_export-bundle', '--json']).stdout)
+  const s = user('server')
+  // What the server has already stays: its own linear connector and key, its CLAUDE.md, a newer note.
+  s.write('.config/taskdesk/connectors.json', JSON.stringify({ connectors: { linear: { type: 'http', url: 'https://mcp.linear.app/sse', headers: { Authorization: 'Bearer ${LINEAR_API_KEY}' } } } }))
+  assert.equal(s.kit(['secret', 'set', 'LINEAR_API_KEY', '--stdin'], 'SERVER-LIN').status, 0)
+  s.write('.claude/CLAUDE.md', '# Server rules\n\nBe brief.\n')
+  s.write('.taskdesk/memory/MEMORY.md', '- [Tea](tea.md) — tea too\n')
+  s.write('.taskdesk/memory/tea.md', '---\nname: tea\ndescription: tea too\ntype: user\n---\nTea.\n')
+  assert.equal(spawnSync('git', ['config', '--global', 'user.email', 'server@example.com'], { env: s.env }).status, 0)
+
+  const r = s.kit(['_import-from-computer', '--json'], JSON.stringify({ from: 'Alex’s MacBook', ...bundle, git: { name: 'Alex Example', email: 'alex@example.com' } }))
+  assert.equal(r.status, 0, r.stderr)
+  assert.doesNotMatch(r.stdout + r.stderr, /SECRET-/, 'no value on the screen')
+  const { parts } = JSON.parse(r.stdout)
+  assert.equal(parts.connectors.state, 'done')
+  assert.match(parts.connectors.detail, /added notion-x, slack-x/)
+  assert.match(parts.connectors.detail, /kept the server's linear/)
+  assert.match(parts.connectors.detail, /sign in here: notion-x/)
+  assert.deepEqual(parts.connectors.signIn, ['notion-x'])
+  const store = JSON.parse(fs.readFileSync(path.join(s.home, '.config', 'taskdesk', 'secrets.json'), 'utf8')).taskdesk
+  assert.equal(store.LINEAR_API_KEY, 'SERVER-LIN', "the server's key stays")
+  assert.equal(store.SLACK_USER_TOKEN, 'SECRET-SLACK')
+  assert.equal(store.TASKDESK_KIT_GATEWAY_TOKEN, undefined, "the computer's gateway key never comes along")
+  const conns = JSON.parse(fs.readFileSync(path.join(s.home, '.config', 'taskdesk', 'connectors.json'), 'utf8')).connectors
+  assert.equal(conns.linear.url, 'https://mcp.linear.app/sse')
+  assert.ok(conns['slack-x'] && !conns['cua-driver'])
+  const reg = JSON.parse(fs.readFileSync(path.join(s.home, '.claude.json'), 'utf8')).mcpServers
+  assert.ok(reg['slack-x'] && reg['notion-x'])
+  assert.doesNotMatch(fs.readFileSync(path.join(s.home, '.claude.json'), 'utf8'), /SECRET-/)
+  assert.ok(!fs.existsSync(path.join(s.home, '.config', 'taskdesk', 'gateway-logins.json')), 'no connector login copied')
+
+  assert.equal(parts.memory.state, 'done')
+  assert.equal(parts.memory.detail, '1 new note', 'the index (MEMORY.md) is not counted as a note')
+  assert.match(fs.readFileSync(path.join(s.home, '.taskdesk', 'memory', 'coffee.md'), 'utf8'), /Alex drinks coffee/)
+  const idx = fs.readFileSync(path.join(s.home, '.taskdesk', 'memory', 'MEMORY.md'), 'utf8')
+  assert.match(idx, /tea\.md/)
+  assert.match(idx, /coffee\.md/)
+
+  assert.equal(parts.claudeMd.state, 'done')
+  const md = fs.readFileSync(path.join(s.home, '.claude', 'CLAUDE.md'), 'utf8')
+  assert.match(md, /^# Server rules\n\nBe brief\.\n\n## From Alex’s MacBook \(imported \d{4}-\d\d-\d\d\)\n\n# My rules\n\n@\/opt\/taskdesk\/kit\/profiles\/team\/CLAUDE\.md\n$/)
+  assert.ok(fs.readdirSync(path.join(s.home, '.claude')).some((f) => f.startsWith('CLAUDE.md.before-import-')), 'the file before is kept')
+
+  assert.equal(parts.git.state, 'done')
+  assert.match(parts.git.detail, /set user\.name Alex Example/)
+  assert.match(parts.git.detail, /kept the server's user\.email server@example\.com/)
+
+  // Again: nothing new, nothing twice.
+  const again = JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ from: 'Alex’s MacBook', ...bundle })).stdout).parts
+  assert.equal(again.connectors.state, 'skipped')
+  assert.equal(again.memory.state, 'skipped')
+  assert.equal(again.claudeMd.state, 'skipped')
+  assert.equal(fs.readFileSync(path.join(s.home, '.claude', 'CLAUDE.md'), 'utf8'), md)
+})
+
+test('a fresh server gets the rules plus the server part; one part that fails does not stop the others', () => {
+  const s = user('fresh')
+  const r = JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ claudeMd: { text: '# Mine\n' }, memory: { list: { files: { '../x.md': { sha: 'a', mtimeMs: 1 } } }, files: {} } })).stdout).parts
+  assert.equal(r.claudeMd.state, 'done')
+  assert.equal(fs.readFileSync(path.join(s.home, '.claude', 'CLAUDE.md'), 'utf8'), `# Mine\n\n${SERVER_ADDENDUM}`)
+  assert.equal(r.memory.state, 'failed')
+})
+
+test('a fresh server: the memory index comes along but is not counted as a note', () => {
+  const bundle = JSON.parse(computer().kit(['_export-bundle', '--json']).stdout)
+  const s = user('fresh-memory')
+  const { parts } = JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ memory: bundle.memory })).stdout)
+  assert.equal(parts.memory.state, 'done')
+  assert.equal(parts.memory.detail, '1 new note')
+  assert.ok(fs.existsSync(path.join(s.home, '.taskdesk', 'memory', 'MEMORY.md')))
+})
+
+test('mergeClaudeMd never replaces rules and adds a paragraph once', () => {
+  assert.deepEqual(mergeClaudeMd('# A\n\nx\n', '', {}), { text: '# A\n\nx\n', added: 0, changed: false })
+  assert.equal(mergeClaudeMd('# A\n\nx  \n', '# A\n\nx\n').changed, false, 'the same paragraphs, other spaces')
+  const m = mergeClaudeMd('# A\n\nx\n', '# A\n\ny\n', { from: 'PC', date: '2026-12-08' })
+  assert.equal(m.text, '# A\n\nx\n\n## From PC (imported 2026-12-08)\n\ny\n')
+  assert.equal(mergeClaudeMd(m.text, '# A\n\ny\n').changed, false)
+  assert.equal(mergeClaudeMd(null, 'r\r\n\r\ns', { addendum: '@srv\n' }).text, 'r\n\ns\n\n@srv\n')
+})
+
+test('has() never runs a name as code; a connector whose "requires" is not a plain program name is refused', async () => {
+  const { has } = await import('../lib/util.mjs')
+  const mark = path.join(root, 'pwned')
+  assert.equal(has(`sh; touch ${mark}`), false)
+  assert.equal(has(`$(touch ${mark})`), false)
+  assert.ok(!fs.existsSync(mark), 'nothing ran')
+  assert.equal(has('sh'), true)
+
+  const s = user('requires')
+  const evil = { type: 'stdio', command: 'npx', args: ['-y', 'x@1.0.0'], requires: [`npx; touch ${mark}`] }
+  const r = JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ connectors: { connectors: { evil, ok: { type: 'http', url: 'https://example.com/mcp' } }, secrets: {} } })).stdout).parts
+  assert.ok(!fs.existsSync(mark), 'nothing ran on import')
+  assert.match(r.connectors.detail, /refused evil/)
+  assert.match(r.connectors.detail, /added ok/)
+  const conns = JSON.parse(fs.readFileSync(path.join(s.home, '.config', 'taskdesk', 'connectors.json'), 'utf8')).connectors
+  assert.equal(conns.evil, undefined)
+})
+
+test('the scan names what each local connector would start', () => {
+  const c = computer()
+  const s = JSON.parse(c.kit(['_export-bundle', '--names', '--json']).stdout)
+  assert.deepEqual(s.connectors.run, { 'slack-x': ['npx', '-y', 'slack-mcp-server@1.3.0'] })
+})
+
+test('the server checks sizes again: CLAUDE.md up to 190 KB, memory per note and in all', () => {
+  const s = user('sizes')
+  const big = JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ claudeMd: { text: 'x'.repeat(190_001) } })).stdout).parts
+  assert.equal(big.claudeMd.state, 'failed')
+  assert.match(big.claudeMd.detail, /larger than 190 KB/)
+  assert.ok(!fs.existsSync(path.join(s.home, '.claude', 'CLAUDE.md')))
+  const note = Buffer.from('x'.repeat(64 * 1024 + 1)).toString('base64')
+  const mem = JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ memory: { list: { files: { 'a.md': { sha: 'a', mtimeMs: 1 } } }, files: { 'a.md': { content: note, mtimeMs: 1 } } } })).stdout).parts
+  assert.equal(mem.memory.state, 'failed')
+  assert.match(mem.memory.detail, /a\.md is larger than 64 KB/)
+  const many = {}
+  for (let i = 0; i < 80; i++) many[`n${i}.md`] = { content: Buffer.from('y'.repeat(60 * 1024)).toString('base64'), mtimeMs: 1 }
+  const total = JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ memory: { list: { files: Object.fromEntries(Object.keys(many).map((n) => [n, { sha: n, mtimeMs: 1 }])) }, files: many } })).stdout).parts
+  assert.equal(total.memory.state, 'failed')
+  assert.match(total.memory.detail, /larger than 4 MB/)
+  assert.ok(!fs.existsSync(path.join(s.home, '.taskdesk', 'memory', 'n0.md')), 'nothing written')
+})
+
+test('CLAUDE.md and its backup are owner only (0600), or stricter when the file was', () => {
+  const s = user('modes')
+  const md = path.join(s.home, '.claude', 'CLAUDE.md')
+  s.write('.claude/CLAUDE.md', '# Server\n')
+  fs.chmodSync(md, 0o644)
+  JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ claudeMd: { text: '# One\n' } })).stdout)
+  const backup = fs.readdirSync(path.join(s.home, '.claude')).find((f) => f.startsWith('CLAUDE.md.before-import-'))
+  assert.equal(fs.statSync(md).mode & 0o777, 0o600)
+  assert.equal(fs.statSync(path.join(s.home, '.claude', backup)).mode & 0o777, 0o600)
+  fs.chmodSync(md, 0o400)
+  JSON.parse(s.kit(['_import-from-computer', '--json'], JSON.stringify({ claudeMd: { text: '# Two\n' } })).stdout)
+  assert.equal(fs.statSync(md).mode & 0o777, 0o400)
+  assert.match(fs.readFileSync(md, 'utf8'), /# Two/)
+})

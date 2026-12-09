@@ -7,7 +7,7 @@ import { protectConnector } from '../lib/protected.mjs'
 import { addConnector, annotate, renameConnector, applyAll, blockers, describe, loadConnectors, printHeaders, removeConnector, runServer, secretsOf } from '../lib/connectors.mjs'
 import { DEFAULT_SERVICE, checkItem, deleteItem, deleteSecret, getItem, listItems, listSecrets, promptSecret, secretBackend, setItem, setSecret, setSecrets } from '../lib/secrets.mjs'
 import { checkSecret, hasCheck } from '../lib/secretcheck.mjs'
-import { exportTo, importBundle, useLocal, useServer } from '../lib/export.mjs'
+import { COMPUTER_PARTS, computerBundle, exportTo, importBundle, importFromComputer, useLocal, useServer } from '../lib/export.mjs'
 import { TOKEN_NAME, checkConnector, ensureToken, loginState, finishLogin, gatewayConfig, gatewayPort, isOpen, loadLogins, login as gatewayLogin, ownPerson, serveWhenReady, startLogin } from '../lib/gateway.mjs'
 import { LOG, agentStatus, watchStatus, availableProfiles, loadConfig, needs, setup, strictMode, strictState } from '../lib/setup.mjs'
 import { applyStrict, strictSeenAt } from '../lib/strict.mjs'
@@ -361,6 +361,23 @@ async function main() {
       // The server side of export-to: a JSON bundle on stdin. Prints names only, never a value.
       const lines = importBundle(JSON.parse(fs.readFileSync(0, 'utf8')))
       console.log(lines.join('\n'))
+      return
+    }
+    case '_export-bundle': {
+      // Taskdesk's Import from your computer, on the computer (server/computerimport.ts reads it over the computer
+      // channel). --names: names and counts only, no key value read. --parts connectors,memory,claudeMd.
+      const parts = (opt('--parts') ?? COMPUTER_PARTS.join(',')).split(',').filter(p => COMPUTER_PARTS.includes(p))
+      process.stdout.write(JSON.stringify(computerBundle({ names: flag('--names'), parts })))
+      return
+    }
+    case '_import-from-computer': {
+      // Its server side, as the person: the bundle on stdin, a JSON report (names and counts, never a value) out.
+      try {
+        console.log(JSON.stringify(importFromComputer(JSON.parse(fs.readFileSync(0, 'utf8')))))
+      } catch (err) {
+        console.log(JSON.stringify({ ok: false, error: err.message }))
+        process.exitCode = 1
+      }
       return
     }
     case 'secret': {

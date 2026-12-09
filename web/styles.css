@@ -3826,6 +3826,19 @@ a.ib-at:hover { text-decoration: underline; }
 .srow.unread .srow-title { font-weight: 700; }
 .phone .srow.unread .srow-title { font-weight: 800; }
 
+/* Import from your computer (web/ImportComputer.tsx): the tick box with its key, and the bar under the list. */
+.import-tick { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.import-tick input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.import-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0 4px; }
+/* In the tour: the whole list, one line per part (the detail cut, whole in its tooltip); the page scrolls, not the list. */
+.tour-card .import-list { text-align: left; min-width: 0; contain: inline-size; } /* its one-line rows must not widen the card on a phone */
+.tour-card .import-list .mgroup > * { flex-shrink: 0; }
+.tour-card .import-list .mgroup-head { padding-top: 10px; padding-bottom: 10px; }
+.tour-card .import-list .set-row { padding-top: 7px; padding-bottom: 7px; min-height: 0; }
+.tour-card .import-list .set-label-2 { min-width: 0; flex: 1; overflow: hidden; }
+.tour-card .import-list .set-sub { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.import-runs { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding-top: 0; font-size: var(--fs-xs); }
+.import-runs code { font-size: var(--fs-xs); word-break: break-all; }
 .tm-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tm-alternatives { font-size: var(--fs-sm); color: var(--ink-muted); }
 .tm-alternatives summary { cursor: pointer; }

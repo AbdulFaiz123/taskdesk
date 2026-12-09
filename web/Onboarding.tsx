@@ -2,6 +2,7 @@
 // already: paste its join code right here; a new server: the setup page; or this computer). Then name, the agent connection (one model account), GitHub (optional), the shortcuts (a practice inbox
 // where every step waits for the real key), then the app opens on the setup task: an agent sets up the rest with the
 // person, its checklist on the right (SetupRail). From ⌘K › Welcome tour: optional computer permissions, then practice and tips.
+import { Button } from "./ui/parts.tsx";
 import { keyText, modKey } from './keys.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type OnboardingState, type SetupInfo } from './api.ts';
@@ -11,6 +12,8 @@ import { ConnectModel, TOUR_MODEL_NEXT } from './TourModel.tsx';
 import { ConnectGithub } from './TourGithub.tsx';
 import { AllowMac, canAllowMac } from './AllowMac.tsx';
 import { forgetScreen, keepScreen, resumeScreen } from './tourresume.ts';
+import { ImportComputer, type ImportControls } from './ImportComputer.tsx';
+import { tourButton } from './importcomputer.ts';
 import { isTyping } from './typing.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
@@ -20,11 +23,13 @@ type ServerApp = { joinServer?: (code: string) => Promise<{ ok: boolean; error?:
 /** The desktop app's calls for the "Where should your agents run?" screen (electron/preload.cjs); older apps lack them. */
 const serverApp = (): ServerApp | undefined => (inElectron ? (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp : undefined);
 
-type Screen = 'where' | 'hello' | 'use' | 'model' | 'github' | 'computer' | 'access' | 'practice' | 'ready';
+type Screen = 'where' | 'hello' | 'use' | 'model' | 'import' | 'github' | 'computer' | 'access' | 'practice' | 'ready';
 // Computer use only where the Mac app can show its permissions (Mac, Electron): first the question whether agents may
 // use apps on this computer at all ('computer'); only a yes shows the permissions it needs ('access'), a no asks nothing.
 // 'use': everyday work or software development; it sets the Developer switch (web/features.ts, Settings › Features).
 const FIRST_RUN: Screen[] = canAllowMac() ? ['hello', 'use', 'model', 'github', 'computer', 'access', 'practice'] : ['hello', 'use', 'model', 'github', 'practice'];
+/** On a server, after the agent connection: what the person's computer has (connectors, keys, memory, rules), to bring along. */
+const withImport = (s: Screen[]): Screen[] => s.flatMap((x) => (x === 'model' ? ['model', 'import'] : [x]));
 /** The answers of the "How will you use Taskdesk?" screen. */
 const USES: { id: 'everyday' | 'dev'; key: string; title: string; about: string }[] = [
   { id: 'everyday', key: '1', title: 'Everyday work', about: 'Research, email, documents, planning, errands. Taskdesk keeps folders, code and model details out of your way.' },
@@ -56,19 +61,26 @@ export function Onboarding({
   firstRun?: boolean;
 }) {
   // The steps the server's tour knows (server/onboarding.ts). The 'where' screen is this desktop app's own, not one of them.
-  const STEPS = firstRun ? FIRST_RUN : TOUR;
   const [setup, setSetup] = useState<SetupInfo | null>(null);
+  // On a server the first run has the import screen after the model (not a server step, this app's own).
+  const STEPS = useMemo(() => (firstRun ? (setup?.mode === 'server' ? withImport(FIRST_RUN) : FIRST_RUN) : TOUR), [firstRun, setup?.mode]);
   // First start in the desktop app on its own computer (not a server, not the private window): ask first where agents
   // run, so someone who just set up a server pastes its code at once instead of going through this computer's setup.
   const askWhere = firstRun && !!serverApp()?.joinServer && setup?.mode !== 'server' && !setup?.private;
   const SCREENS = useMemo<Screen[]>(() => (askWhere ? ['where', ...STEPS] : STEPS), [askWhere, STEPS]);
   // First start: go on where the tour was before a restart (macOS reopens the app after some permissions).
+  // The import screen is only known once the setup info is in, so resume against the list that has it.
   const store = typeof localStorage === 'undefined' ? null : localStorage;
-  const [screen, setScreen] = useState<Screen>(() => (firstRun ? resumeScreen(SCREENS, store) : SCREENS[0]));
+  const [screen, setScreen] = useState<Screen>(() => (firstRun ? resumeScreen(withImport(FIRST_RUN), store) : SCREENS[0]));
   useEffect(() => {
     if (firstRun) keepScreen(screen, store);
   }, [firstRun, screen, store]);
   const [name, setName] = useState('');
+  // The import screen's own keys (S, 1–9, ⌘↵): every key passes the tour first.
+  const importKeys = useRef<((e: KeyboardEvent) => boolean) | null>(null);
+  const bindImportKeys = useCallback((fn: ((e: KeyboardEvent) => boolean) | null) => void (importKeys.current = fn), []);
+  // The import screen's one primary button: "Import and continue" while parts are ticked, else "Continue".
+  const [importCtl, setImportCtl] = useState<ImportControls | null>(null);
   // The 'where' screen: the pick, the pasted join code, and what went wrong with it.
   const [where, setWhere] = useState<'join' | 'new' | 'here' | null>(null);
   const [code, setCode] = useState('');
@@ -96,7 +108,8 @@ export function Onboarding({
   }, [screen]);
   /** Records the person's done or skip on the server (the step's effect runs there too; it is the same as the app's). */
   const record = useCallback((step: Screen, action: 'done' | 'skip', value?: unknown) => {
-    if (!firstRun || remote.current === false || step === 'ready') return;
+    // 'import' is this app's own screen, not a step of the server's tour.
+    if (!firstRun || remote.current === false || step === 'ready' || step === 'import') return;
     void api
       .onboardingStep(step, action, value)
       .then((st) => {
@@ -228,8 +241,12 @@ export function Onboarding({
       const cur = screenRef.current;
       const at = (st.current && (STEPS as string[]).includes(st.current) ? st.current : null) as Screen | null;
       if (start) {
+        // The import screen is not a server step: resumed on it, stay while the server's next step is the one after it.
+        // (The full server list: the setup info, and with it SCREENS' import screen, may not be in yet.)
+        const withIt = withImport(FIRST_RUN);
+        const onImport = cur === 'import' && at === withIt[withIt.indexOf('import') + 1];
         // The 'where' question comes first: the server's tour goes on once the person picked this computer.
-        if (at && cur !== 'where') setScreen(at);
+        if (at && cur !== 'where' && !onImport) setScreen(at);
         return;
       }
       const m = st.steps.find((x) => x.id === cur);
@@ -294,6 +311,11 @@ export function Onboarding({
       return SCREENS[Math.max(0, to)];
     });
   }, [SCREENS, cu]);
+  const importBtn = tourButton({ ticked: importCtl?.ticked ?? 0, busy: importCtl?.busy ?? false, results: importCtl?.results ?? null });
+  const importPrimary = useCallback(() => {
+    if (importBtn.action === 'import') importCtl?.run();
+    else if (importBtn.action === 'next') next();
+  }, [importBtn.action, importCtl, next]);
 
   // Every key belongs to the tour while it is open: nothing reaches the app behind it.
   useEffect(() => {
@@ -301,6 +323,15 @@ export function Onboarding({
       if (screen === 'model' && connecting && !ready) return;
       if (screen === 'github' && ghTerm) return;
       e.stopPropagation();
+      if (screen === 'import' && importKeys.current?.(e)) {
+        e.preventDefault();
+        return;
+      }
+      if (screen === 'import' && e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        importPrimary();
+        return;
+      }
       // Skip: ⌘S on the name screen (its field takes letters), S on the other screens without a skip key of their own.
       if (screen === 'hello' && modKey(e) && !e.altKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
@@ -396,7 +427,7 @@ export function Onboarding({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [screen, name, setup, ready, connecting, ghTerm, ghLogin, next, back, finish, end, toggleUse, confirmUse, server, cu, pickComputer, skip, pickWhere]);
+  }, [screen, name, setup, ready, connecting, ghTerm, ghLogin, next, back, finish, end, toggleUse, confirmUse, server, cu, pickComputer, skip, importPrimary, pickWhere]);
 
   const first = (name.trim() || setup?.name || '').split(/\s+/)[0];
 
@@ -612,12 +643,31 @@ export function Onboarding({
               <Footer onNext={next} onBack={back} />
             ) : (
               <div className="tour-foot">
-                {connecting && <button type="button" className="btn ghost" onClick={back}>Back</button>}
+                {connecting && <Button variant="ghost" onClick={back}>Back</Button>}
                 <button type="button" className="btn ghost" onClick={skip} title="Connect later: it stays on the setup checklist (S)">
                   Connect later <kbd>S</kbd>
                 </button>
               </div>
             )}
+          </section>
+        )}
+
+        {screen === 'import' && (
+          <section className="tour-card">
+            <p className="tour-eyebrow">Your computer</p>
+            <h1>Bring your setup along.</h1>
+            <p className="tour-lede">Connectors, keys, memory and rules from your computer, so agents here work as they do there. Logins are not copied. Later: Settings › Your computer.</p>
+            <div className="import-list">
+              <ImportComputer bindKeys={bindImportKeys} serverHost={location.hostname} onControls={setImportCtl} />
+            </div>
+            <div className="tour-foot">
+              <button type="button" className="btn ghost" onClick={back}>
+                Back <kbd>←</kbd>
+              </button>
+              <Button variant="primary" disabled={importBtn.action === 'wait'} onClick={importPrimary}>
+                {importBtn.label} {importBtn.keys && <kbd>{importBtn.keys}</kbd>}
+              </Button>
+            </div>
           </section>
         )}
 

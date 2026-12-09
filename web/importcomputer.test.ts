@@ -1,0 +1,23 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { firstTicks, partKeys, tourButton } from "./importcomputer.ts";
+import type { ImportPart } from "./api.ts";
+
+const part = (id: ImportPart["id"], importable: boolean, tick: boolean): ImportPart => ({ id, title: id, detail: "", importable, tick });
+
+test("the password export starts unticked, also when the scan ticks it", () => {
+  const parts = [part("connectors", true, true), part("memory", true, false), part("github", false, false), part("passwords", true, true)];
+  assert.deepEqual([...firstTicks(parts)], ["connectors"]);
+});
+
+test("keys 1–9 go to the parts with a tick box, in list order", () => {
+  const parts = [part("claude", false, false), part("connectors", true, true), part("memory", true, true), part("passwords", true, false)];
+  assert.deepEqual(partKeys(parts), { connectors: "1", memory: "2", passwords: "3" });
+});
+
+test("the tour has one primary button", () => {
+  assert.deepEqual(tourButton({ ticked: 3, busy: false, results: null }), { label: "Import and continue", keys: "⌘↵", action: "import" });
+  assert.deepEqual(tourButton({ ticked: 0, busy: false, results: null }), { label: "Continue", keys: "↵", action: "next" });
+  assert.equal(tourButton({ ticked: 3, busy: true, results: null }).action, "wait");
+  assert.deepEqual(tourButton({ ticked: 3, busy: false, results: [{ id: "memory", state: "done", detail: "" }] }), { label: "Continue", keys: "↵", action: "next" });
+});

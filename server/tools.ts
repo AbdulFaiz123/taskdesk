@@ -157,6 +157,7 @@ async function api(): Promise<Router> {
     import('./routes/reports.ts'),
     import('./routes/memory.ts'),
     import('./routes/care.ts'),
+    import('./routes/computerimport.ts'),
   ]);
   for (const m of mods) m.register(r);
   router = r;

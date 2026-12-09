@@ -617,6 +617,12 @@ const rawApi = {
   /** An export file on the person's paired computer (absolute or ~/ path; `mac`: which one, default the default one), read by Taskdesk itself: agents import without the file's secrets passing through their chat. */
   passwordPreviewFromComputer: (macPath: string, mac?: string, format?: string) => call<PwPreview>('POST', '/api/passwords/preview', { macPath, mac, format }),
   passwordImportFromComputer: (slug: string, macPath: string, mac?: string, format?: string) => call<{ added: number; updated: number; failed: number; skipped: number }>('POST', '/api/passwords/import', { slug, macPath, mac, format }),
+  /** Import from your computer (server/routes/computerimport.ts): the person's own click only (403 for agents). */
+  importComputer: () => call<ImportComputerState>('GET', '/api/import-computer'),
+  importComputerScan: (mac?: string) => call<ImportScan>('POST', '/api/import-computer/scan', { mac }),
+  importComputerRun: (parts: ImportPartId[], passwords?: { path: string; vault: string }, mac?: string) => call<{ results: ImportResult[]; summary: string; computer: ImportComputerInfo }>('POST', '/api/import-computer/run', { parts, passwords, mac }),
+  /** Opens the import list (Settings › Import from your computer) in the person's open windows. Agents may call it (the setup checklist's `import` item); the import itself stays the person's click. Server only. */
+  openImportComputer: () => call<{ ok: boolean; note: string }>('POST', '/api/import-computer/open', {}),
   passwordCopy: (from: string, to: string, sync: boolean) => call<{ added: number; updated: number; failed: number }>('POST', '/api/passwords/copy', { from, to, sync }),
   passwordStopSync: (slug: string) => call<{ ok: boolean }>('POST', '/api/passwords/stop-sync', { slug }),
   passwordGenerate: (length = 24) => call<{ password: string }>('POST', '/api/passwords/generate', { length }),
@@ -958,6 +964,27 @@ export type SystemStatus = {
 };
 export type AwakeStatus = { on: boolean; working: number; holding: boolean; ready: boolean; command: string | null };
 export type CuaPermissions = { installed: boolean; accessibility: boolean; screenRecording: boolean };
+/** Import from your computer: the paired computer, what a scan found there, and the last import's results. */
+export type ImportPartId = 'claude' | 'connectors' | 'memory' | 'claudeMd' | 'git' | 'github' | 'passwords';
+export type ImportComputerInfo = { id: string; name: string; platform: 'mac' | 'windows' | 'linux'; online: boolean };
+export type ImportPart = {
+  id: ImportPartId;
+  title: string;
+  detail: string;
+  importable: boolean;
+  tick: boolean;
+  why?: string;
+  guide?: { label: string; open: 'accounts' | 'github' | 'passwords' };
+  here?: boolean;
+  files?: { path: string; name: string; size: number }[];
+  vaults?: { slug: string; name: string }[];
+  /** Connectors: what each local connector that is not a tested recipe would start on the server. */
+  runs?: string[];
+};
+export type ImportScan = { computer: ImportComputerInfo; at: number; parts: ImportPart[] };
+export type ImportResult = { id: ImportPartId; state: 'done' | 'skipped' | 'failed'; detail: string };
+export type ImportComputerState = { available: boolean; computer: ImportComputerInfo | null; scan: ImportScan | null; result: { at: number; computer: string; results: ImportResult[] } | null };
+
 export type SetupInfo = {
   name: string;
   claude: boolean;
