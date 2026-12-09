@@ -141,10 +141,24 @@ const DE = {
   'Join {host}': '{host} beitreten',
   'Paste the join link of your Taskdesk server (taskdesk://join?…): the one its setup gave you, or a new one from Settings › Taskdesk network. Taskdesk starts again on it. On a tailnet, the server’s https address works too.':
     'Füge den Beitrittslink deines Taskdesk-Servers ein (taskdesk://join?…): den aus seiner Einrichtung oder einen neuen aus Einstellungen › Taskdesk-Netzwerk. Taskdesk startet dann neu darauf. In einem Tailnet geht auch die https-Adresse des Servers.',
-  'Move Taskdesk to your Applications folder?': 'Taskdesk in deinen Programme-Ordner bewegen?',
-  'Taskdesk keeps working in the background from there, starts at login and updates itself.':
-    'Von dort arbeitet Taskdesk im Hintergrund weiter, startet bei der Anmeldung und aktualisiert sich selbst.',
-  'Move to Applications': 'In „Programme“ bewegen',
+  // Install Taskdesk (install.cjs)
+  'Install Taskdesk': 'Taskdesk installieren',
+  'Taskdesk goes into your Applications folder, starts at login and updates itself.':
+    'Taskdesk kommt in deinen Programme-Ordner, startet bei der Anmeldung und aktualisiert sich selbst.',
+  'Install and open': 'Installieren und öffnen',
+  'Installing Taskdesk…': 'Taskdesk wird installiert …',
+  'Taskdesk opens again from your Applications folder in a moment.': 'Taskdesk öffnet sich gleich wieder aus deinem Programme-Ordner.',
+  'Taskdesk could not be installed': 'Taskdesk konnte nicht installiert werden',
+  'macOS did not allow the move.': 'macOS hat das Verschieben nicht erlaubt.',
+  'Drag Taskdesk into your Applications folder instead, then open it from there.':
+    'Zieh Taskdesk stattdessen in deinen Programme-Ordner und öffne es dort.',
+  'Try again': 'Nochmal versuchen',
+  'Taskdesk is already open': 'Taskdesk ist schon offen',
+  'Quit it and install the new one?': 'Beenden und das neue installieren?',
+  'Quit and install': 'Beenden und installieren',
+  'Your Mac may ask for your password.': 'Dein Mac fragt evtl. nach deinem Passwort.',
+  'Moving to Applications…': 'Wird in „Programme“ verschoben …',
+  'Open Taskdesk from here this time': 'Taskdesk diesmal von hier öffnen',
   'Taskdesk {version} is out': 'Taskdesk {version} ist da',
   "Your system's updates install it ({command}). Click for the release notes.":
     'Die Updates deines Systems installieren es ({command}). Klicke für die Versionshinweise.',
