@@ -632,7 +632,7 @@ export function App() {
   autoNextRef.current = autoNext;
   // "Bring Taskdesk to the front" (the person's own setting, on by default): the Mac app comes forward when a task
   // newly lands in Needs you.
-  const [bringToFront, setBringToFront] = useState(true);
+  const [bringToFront, setBringToFront] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
   const [showBots, setShowBots] = useState(true);
   const who: Who = onlyMine ? "mine" : whoPick;
@@ -706,7 +706,7 @@ export function App() {
         setFeaturesLoaded(true);
         setGitSeen(s.gitSeen === true);
         setFullContext(s.fullContext === true);
-        setBringToFront(s.bringToFront !== false);
+        setBringToFront(s.bringToFront === true);
         setVoiceOn(s.voice !== false);
         setShowBots(s.bots !== false);
         // The UI language is the person's own (server); localStorage only makes the first paint right.
