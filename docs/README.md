@@ -29,7 +29,7 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 - [security-model.md](security-model.md): who can reach Taskdesk, what agents can see, what leaves the machine
 - [server-parity.md](server-parity.md): what works on a server compared with a local install
 - [iphone.md](iphone.md): build the iPhone and iPad app with your own Apple ID, pair it, push (optional)
-- [android.md](android.md): the Android app (Google Play coming soon, APK for now): build it, pair it, push
+- [android.md](android.md): the Android app (Google Play coming soon, internal test until then): build it, pair it, push
 - [logins.md](logins.md): website logins, payment cards and SMS codes for agents
 - [bots.md](bots.md), [whatsapp.md](whatsapp.md), [todos.md](todos.md)
 - [channels.md](channels.md): the assistant's own bot or mailbox in Telegram, Slack, Discord or email, next to WhatsApp: how to connect each one, who may write to it, privacy
