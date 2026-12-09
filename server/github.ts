@@ -1,21 +1,32 @@
 // The GitHub step of the setup checklist (setupitems.ts `github`): which GitHub login the agents use (`gh`, the
-// GitHub CLI), and the command that signs it in from the app's terminal (a device code: the person opens
-// github.com/login/device on any device). Multiplayer: `gh` runs as the person, with their own login in their home.
+// GitHub CLI), the command that signs it in from the app's terminal (a device code through Taskdesk's GitHub App: the
+// person opens github.com/login/device on any device, then picks the repositories), and the renewal of its 8-hour
+// tokens. Multiplayer: `gh` runs as the person, with their own login in their home.
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { cleanEnv } from './env.ts';
 import type { Person } from './people.ts';
 import { runAs } from './runas.ts';
+import { isServer } from './mode.ts';
+import { kitText } from './kit.ts';
+import { isMultiplayer, listPeople } from './people.ts';
 
-/** What the terminal runs: the web sign-in (one-time code) with the scopes agents need (repos, workflows), then git's
- *  credential helper, so `git push` over https uses the same login. `GH_PROMPT_DISABLED=1`: in a home without a gh
- *  config, gh would first ask "Authenticate Git with your GitHub credentials? (Y/n)" (and query the terminal), which
- *  the welcome tour never answers; without prompts it prints the code and "Open this URL to continue in your web
- *  browser: https://github.com/login/device" and waits for the approval (web/tourSignIn.ts). The terminal runs on a
- *  server without a browser: `GH_BROWSER=true` makes gh's "open the browser" step succeed silently (instead of failing
- *  with xdg-open errors); the app opens github.com/login/device in the person's own browser (web/api.ts `githubLogin`). */
-export const GH_LOGIN_COMMAND = 'GH_PROMPT_DISABLED=1 GH_BROWSER=true gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git';
+/** Where the kit is (its `taskdesk` command): on a server the copy every person can run, else this checkout's. */
+export const kitDir = () => (isServer() ? '/opt/taskdesk/kit' : path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'kit'));
+
+/** What the terminal runs: the sign-in through Taskdesk's own GitHub App ("Taskdesk Agents", `kit/lib/github.mjs`).
+ *  It prints a one-time code and github.com/login/device (web/tourSignIn.ts finds both), waits for the approval, hands
+ *  the token to `gh` and git's credential helper, then asks the person to pick the repositories on GitHub. Unlike the
+ *  GitHub CLI's own login (`repo`: every repository the person can reach, plus `read:org` and `gist`), the token only
+ *  reaches the repositories picked at the app's installation, with the app's permissions. The tour opens
+ *  github.com/login/device in the person's own browser (web/api.ts `githubLogin`). */
+export const ghLoginCommand = () => `'${kitDir()}/bin/taskdesk' github login`;
+/** The same for an agent's card: `taskdesk` is on the PATH of every session. */
+export const GH_LOGIN_CARD = 'taskdesk github login';
+/** Where the person changes which repositories Taskdesk may use. */
+export const GH_REPOS_URL = 'https://github.com/apps/taskdesk-agents/installations/new';
 
 /** The login name from `gh api user --jq .login` output; null for anything that is not one. */
 export function parseLogin(out: string): string | null {
@@ -80,4 +91,27 @@ export const forgetGithubLogin = (person: Person | undefined) => void cache.dele
 export async function githubLoginNow(person: Person | undefined): Promise<string | null> {
   githubLogin(person);
   return (await cache.get(person?.id ?? '')?.run) ?? cache.get(person?.id ?? '')?.login ?? null;
+}
+
+/** The app's user tokens last 8 hours: renew them before they end (`taskdesk github refresh`, a no-op for a login
+ *  without the app's token file, e.g. an older `gh auth login`). Every 30 minutes and at start, as each person. */
+async function refreshOne(person: Person | undefined): Promise<void> {
+  try {
+    const out = person
+      ? await kitText(person, ['github', 'refresh', '--quiet'])
+      : await new Promise<string>((resolve, reject) =>
+          execFile(process.execPath, [path.join(kitDir(), 'bin', 'taskdesk'), 'github', 'refresh', '--quiet'], { env: cleanEnv(), timeout: 60_000 }, (err, stdout) => (err && err.code !== 2 ? reject(err) : resolve(String(stdout)))));
+    if (/renewed|ended/.test(out)) forgetGithubLogin(person);
+  } catch (e) {
+    console.error(`[github] refresh${person ? ` for ${person.id}` : ''}: ${(e as Error).message.slice(0, 200)}`);
+  }
+}
+
+export function startGithubRefresh(): void {
+  const run = () => {
+    const people = isMultiplayer() ? listPeople() : [undefined];
+    void (async () => { for (const p of people) await refreshOne(p); })();
+  };
+  setTimeout(run, 20_000).unref?.();
+  setInterval(run, 30 * 60_000).unref?.();
 }

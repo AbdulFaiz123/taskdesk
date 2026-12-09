@@ -40,7 +40,7 @@ import { send } from '../runner.ts';
 import { setupBase } from './system.ts';
 import { dictationStatus } from '../dictate.ts';
 import { cuaPermissions, startCuaGrant } from '../macperms.ts';
-import { GH_LOGIN_COMMAND, forgetGithubLogin, githubLoginSettled } from '../github.ts';
+import { GH_LOGIN_CARD, forgetGithubLogin, ghLoginCommand, githubLoginSettled } from '../github.ts';
 import { openTerminal } from '../terminal.ts';
 import { ACTIONS, applyAction, isItemId, isMailConnector, itemsFor, loadStored, openItems, resolve, saveStored, type Action, type Detected, type ItemId, type Platform } from '../setupitems.ts';
 
@@ -233,7 +233,7 @@ async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unk
         return value;
       }
       const gh = await githubLoginSettled(isMultiplayer() ? ctxPerson(ctx) : undefined);
-      if (!gh) throw new Refused('GitHub is not signed in yet: the person signs in (`gh auth login --web`, or the tour\'s Sign in). Or skip this step.');
+      if (!gh) throw new Refused(`GitHub is not signed in yet: the person signs in (\`${GH_LOGIN_CARD}\`, or the tour's Sign in). Or skip this step.`);
       return gh;
     }
     case 'computer': {
@@ -327,7 +327,7 @@ export function register(router: Router) {
     const star = (await readBody(req).catch(() => ({} as Record<string, unknown>))).star === true;
     const person = ctx.person ?? null;
     forgetGithubLogin(who);
-    const id = openTerminal({ cwd: homeOf(ctx), command: GH_LOGIN_COMMAND, onExit: (code) => {
+    const id = openTerminal({ cwd: homeOf(ctx), command: ghLoginCommand(), onExit: (code) => {
       forgetGithubLogin(who);
       broadcast({ type: 'setup-items', ...(person ? { person } : {}) });
       if (star && code === 0 && getSettings(person).githubStar !== 'starred') void starRepo(who).then((ok) => { if (ok) saveSettings({ githubStar: 'starred' }, person); });

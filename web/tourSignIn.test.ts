@@ -39,3 +39,11 @@ test('GitHub without prompts (GH_PROMPT_DISABLED): the code and link show, nothi
   assert.deepEqual(tourSignIn(output, 'github'), { url, code: '434E-C9C5', pasteCode: false });
   assert.deepEqual(tourSignIn(output + '\r\n', 'github'), { url, code: '434E-C9C5', pasteCode: false });
 });
+
+test('GitHub App sign-in (taskdesk github login): the code and the device page, also once the repo choice link follows', () => {
+  const url = 'https://github.com/login/device';
+  const signIn = `Sign in to GitHub for Taskdesk.\nYour one-time code: BE80-FB21\nType it at ${url} (on any device), then authorize "Taskdesk Agents".\n`;
+  assert.deepEqual(tourSignIn(signIn, 'github'), { url, code: 'BE80-FB21', pasteCode: false });
+  const later = `${signIn}Signed in as octocat.\n\nNow pick the repositories Taskdesk may work in (all, or only some):\nhttps://github.com/apps/taskdesk-agents/installations/new\n`;
+  assert.deepEqual(tourSignIn(later, 'github'), { url, code: 'BE80-FB21', pasteCode: false });
+});

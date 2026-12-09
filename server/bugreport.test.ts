@@ -136,7 +136,7 @@ test('githubReportPrompt: the repo, the guide, the masked report, a card before 
   assert.match(p, /taskdeskdev\/taskdesk/);
   assert.match(p, /CONTRIBUTING\.md/);
   assert.match(p, /> It broke\n> after Archive/);
-  assert.match(p, /gh auth login/);
+  assert.match(p, /taskdesk github login/);
   assert.match(p, /before you post/);
   assert.doesNotMatch(p, /git commit -s/);
   assert.match(p, /Do not merge/);

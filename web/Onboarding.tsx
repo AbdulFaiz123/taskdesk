@@ -677,8 +677,8 @@ export function Onboarding({
             <h1>{ghLogin ? 'Agents can work on GitHub as you.' : 'Let agents work on GitHub as you.'}</h1>
             <p className="tour-lede">
               {ghLogin
-                ? 'They clone your repos, push branches and open pull requests with this login. It is also how you report a Taskdesk bug best.'
-                : 'Agents clone your repos, push branches and open pull requests as you. It is also how you report a Taskdesk bug or idea best: an agent opens the issue and, when it can, the fix. Not on GitHub? Skip it.'}
+                ? 'They clone, push branches and open pull requests with this login, only in the repositories you pick. It is also how you report a Taskdesk bug best.'
+                : 'Agents clone, push branches and open pull requests as you, only in the repositories you pick. It is also how you report a Taskdesk bug or idea best: an agent opens the issue and, when it can, the fix. Not on GitHub? Skip it.'}
             </p>
             <ConnectGithub onKeys={setGhTerm} onLogin={setGhLogin} />
             {ghLogin ? (

@@ -27,6 +27,7 @@ import { memorySync, saveMemoryConfig, loadMemoryConfig, CONFIG_FILE as MEMORY_C
 import { watch } from '../lib/watch.mjs'
 import { afterFirstLogin, startFirstLoginWatch } from '../lib/first-login.mjs'
 import { login } from '../lib/login.mjs'
+import { githubCommand } from '../lib/github.mjs'
 import { googleAccount, recordSignin, setMaxAge, signinState } from '../lib/signin.mjs'
 import { update, versionLines } from '../lib/update.mjs'
 import { BIN, CONFIG_DIR, HOME, KIT, NODE, readJson, tryRun, writeJson } from '../lib/util.mjs'
@@ -91,6 +92,12 @@ Keys (macOS Keychain, service "taskdesk"; on Linux ~/.config/taskdesk/secrets.js
   secret check <NAME>        one cheap request to the service: does the key still work? (secret-checks.json, prefixes)
   secret import <file>       store a Google OAuth client file (client_secret_….json)
   secret rm <NAME>           delete a key
+
+GitHub (Taskdesk's GitHub App: only the repositories you pick, lib/github.mjs)
+  github login [--no-wait]   sign in with a one-time code, hand the token to gh and git, then pick the repositories
+  github refresh [--quiet]   renew the 8-hour token when it ends within the hour (--force: now); signs out
+                             any gh login that did not come through the app (the only way allowed)
+  github status              who is signed in, until when, and the repositories Taskdesk can use
 
 Accounts
   accounts                   saved terminal logins (* = active)
@@ -464,6 +471,11 @@ async function main() {
       const [name] = positional()
       if (!name) throw new Error('taskdesk login <name> [--fresh]')
       return login(name, { fresh: flag('--fresh') })
+    }
+    case 'github': {
+      // GitHub sign-in through Taskdesk's GitHub App (lib/github.mjs): only the repositories the person picks.
+      const [sub] = positional()
+      return githubCommand(sub, { quiet: flag('--quiet'), force: flag('--force'), noWait: flag('--no-wait') })
     }
     case 'max-age': {
       // A Google account connector signed in for at most <days> (lib/signin.mjs): then the kit forgets the sign-in.

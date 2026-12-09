@@ -20,6 +20,7 @@ import path from 'node:path';
 import { pipeline } from 'node:stream';
 import { WebSocketServer } from 'ws';
 import { recover, startTimers, handleMcp, drain, nameJobs, careSweep } from './runner.ts';
+import { startGithubRefresh } from './github.ts';
 import { handleVaultMcp } from './vaultmcp.ts';
 import { handleEngineMcp } from './enginemcp.ts';
 import { runMigrations } from './migrate.ts';
@@ -465,6 +466,8 @@ server.listen(PORT, '127.0.0.1', () => {
   if (isServer() && !DEMO) planBrowsers();
   recover();
   startTimers();
+  // GitHub App tokens last 8 hours: renewed every 30 minutes for every person (github.ts).
+  if (!DEMO) startGithubRefresh();
   // Older tasks' PR links for the search (Task.prs, web/prs.ts), once, in the background.
   setTimeout(() => void indexPrs().catch((e) => console.error('[prs] index failed', e)), 30_000);
   inboxRoutes.startInboxTimer();

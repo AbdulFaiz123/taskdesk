@@ -1,6 +1,7 @@
 // The tour's optional GitHub step (first start, after the model): the same device-code sign-in as the setup
 // checklist's GitHub item (`POST /api/github/login`, a terminal in the card), so agents can clone, push and open pull
-// requests as the person. Skippable: "Skip for now" marks the item Later on the checklist. A working `gh` login ticks
+// requests as the person. It goes through Taskdesk's GitHub App (`taskdesk github login`, kit/lib/github.mjs): the
+// login only reaches the repositories the person picks on GitHub (R, "Pick repositories", after the sign-in). Skippable: "Skip for now" marks the item Later on the checklist. A working `gh` login ticks
 // the item by itself (the checklist's own check, server/routes/setup.ts); the step checks again every 3 s.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
@@ -8,7 +9,12 @@ import { I } from './icons.tsx';
 import { StarTick } from './StarPrompt.tsx';
 import type { TermSpec } from './Terminal.tsx';
 import { TourSignIn } from './TourSignIn.tsx';
+import { Button } from './ui.tsx';
 import { reserveLoginTab } from './tourSignIn.ts';
+
+/** GitHub's page to install Taskdesk's GitHub App and pick the repositories (or change them later). */
+export const GITHUB_REPOS_URL = 'https://github.com/apps/taskdesk-agents/installations/new';
+const openRepos = () => window.open(GITHUB_REPOS_URL, '_blank', 'noopener');
 
 /** `onKeys`: true while the terminal has the keys (the tour's own keys rest). `onLogin`: the GitHub login once known. */
 export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => void; onLogin: (login: string | null) => void }) {
@@ -39,6 +45,18 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
     const t = setInterval(look, 3000);
     return () => clearInterval(t);
   }, [look]);
+
+  // R picks the repositories once signed in.
+  useEffect(() => {
+    if (!login) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'r' || e.metaKey || e.ctrlKey || e.altKey || (e.target as HTMLElement | null)?.tagName === 'INPUT') return;
+      e.preventDefault();
+      openRepos();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [login]);
 
   // G signs in, like the button (the tour's own keys still go to Back, Skip and Continue).
   useEffect(() => {
@@ -87,6 +105,18 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
             <b>GitHub</b>
             <span>{login}</span>
           </span>
+        </li>
+        <li className="tour-check warn">
+          <span className="tour-check-mark">
+            <I.check />
+          </span>
+          <span className="tour-check-text">
+            <b>Repositories</b>
+            <span>Agents only reach the ones you pick. Change them any time on GitHub.</span>
+          </span>
+          <Button className="tour-check-act" kbd="R" onClick={openRepos} title="Pick the repositories agents may use (R)">
+            Pick repositories
+          </Button>
         </li>
       </ul>
     );

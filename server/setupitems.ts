@@ -55,11 +55,11 @@ export const SETUP_ITEMS: SetupItem[] = [
     manual: {
       terminal: 'github',
       label: 'Sign in to GitHub',
-      steps: ['Sign in to GitHub opens a terminal here and github.com/login/device in your browser. Type the code the terminal shows on that page.', 'Agents then use that login for git and the GitHub CLI, also for Taskdesk bug reports and fixes (Report a bug, ⇧Q).'],
+      steps: ['Sign in to GitHub opens a terminal here and github.com/login/device in your browser. Type the code the terminal shows on that page and authorize "Taskdesk Agents".', 'Then pick the repositories agents may work in (all, or only some) on the page the terminal links. Only those: change them any time at github.com/settings/installations.', 'Agents then use that login for git and the GitHub CLI, also for Taskdesk bug reports and fixes (Report a bug, ⇧Q).'],
     },
     agent: {
-      how: 'Check `gh auth status`. When it is not signed in, put the sign-in on a command card for the person: `GH_PROMPT_DISABLED=1 GH_BROWSER=true gh auth login --hostname github.com --git-protocol https --web --scopes workflow && gh auth setup-git` (the terminal shows a one-time code; the person types it at github.com/login/device). Never ask for a token in the chat.',
-      you: 'Type a one-time code at github.com/login/device',
+      how: 'Check `gh auth status`. When it is not signed in, put the sign-in on a command card for the person: `taskdesk github login` (Taskdesk\'s GitHub App: the terminal shows a one-time code, the person types it at github.com/login/device, then picks the repositories agents may use). A repository agents cannot reach later: the person adds it at github.com/settings/installations (Taskdesk Agents › Configure). Never ask for a token in the chat.',
+      you: 'Type a one-time code at github.com/login/device and pick the repositories',
       check: '`gh auth status` shows the login; `GET /api/setup-items`: github done',
     },
   },
@@ -129,7 +129,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     about: 'The folders tasks start in: your git repos under ~/Source.',
     manual: { label: 'Show steps', steps: ['Clone your repos into ~/Source (gh repo clone <owner>/<repo> ~/Source/<repo>).', 'New tasks pick the folder by themselves (Auto), or you pick one.'] },
     agent: {
-      how: 'Ask which repos the person works on (one card, input). Clone each into ~/Source with `gh repo clone` (sign in to GitHub first with `gh auth login` in the embedded terminal if needed).',
+      how: 'Ask which repos the person works on (one card, input). Clone each into ~/Source with `gh repo clone` (sign in to GitHub first with `taskdesk github login` in the embedded terminal if needed; a repo it cannot reach: the person adds it to Taskdesk Agents at github.com/settings/installations).',
       you: 'Name the repos; sign in to GitHub once',
       check: '`GET /api/setup`: folders ≥ 1; `git -C ~/Source/<repo> status` works',
     },
