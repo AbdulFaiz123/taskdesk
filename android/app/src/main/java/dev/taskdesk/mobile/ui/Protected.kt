@@ -594,7 +594,8 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
             item {
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Computer guard: ${if (g.id == null) "computer offline" else if (g.connected) (if (on) "On" else "Off") else "${if (on) "On" else "Off"} · computer offline"}", color = if (on) p.live else p.inkMuted)
-                    Text("This phone: ${if (here) "Paired" else if (g.unpairQueued == true) "Unpaired (the computer hears it when back)" else if (g.paired) "Not the paired one" else "Not paired"}")
+                    // The phone app is paired with Taskdesk already; this line only says which phone approves the guard's requests.
+                    if (g.paired || g.unpairQueued == true) Text("Approvals: ${if (here) "On this phone" else if (g.unpairQueued == true) "Ending (the computer hears it when back)" else "On another phone"}")
                     if (here && on) TextButton(onClick = { pickWindow = true }) { Text("One approval lasts: ${Signed.windows.firstOrNull { it.first == window }?.second ?: "2 hours"}") }
                     if (here) {
                         val c = confirm
@@ -611,20 +612,20 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
                         } else if (toAdd != null && g.loginsMac != toAdd && page?.logins?.macToAdd != null) {
                             Button(onClick = { vm.addMacLoginsLater(toAdd) }, enabled = busy == null) { Text("Approve website logins on the computer too") }
                         } else if (g.loginsMac == null && g.pair2 == true && page?.logins != null) {
-                            Button(onClick = vm::pair, enabled = busy == null && g.connected) { Text("Pair again for website logins on the computer") }
+                            Button(onClick = vm::pair, enabled = busy == null && g.connected) { Text("Confirm again for website logins on the computer") }
                         }
                         if (on) OutlinedButton(onClick = { vm.unpair(g, keep = false) }, enabled = busy == null && g.connected) { Text("Turn Computer guard off", color = p.danger) }
                     } else {
                         Button(onClick = vm::pair, enabled = busy == null && g.connected, modifier = Modifier.fillMaxWidth()) {
-                            if (busy == "pair") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(if (g.paired) "Pair this phone instead" else "Pair with your computer")
+                            if (busy == "pair") CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp) else Text(if (g.paired) "Approve on this phone instead" else if (on) "Approve on this phone too" else "Turn on Computer guard")
                         }
-                        if (!g.connected) Text("Your computer must be online to pair.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
+                        if (!g.connected) Text("Your computer must be online for this.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                     }
                     code?.let {
                         Text(it, style = MaterialTheme.typography.titleLarge, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)
                         Text("Your computer shows a dialog now. Click Trust there only if it shows exactly this code.", style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
                     }
-                    if (g.unpairQueued != true) TextButton(onClick = { vm.unpair(g, keep = true) }, enabled = busy == null) { Text("Unpair this phone", color = p.danger) }
+                    if (here && g.unpairQueued != true) TextButton(onClick = { vm.unpair(g, keep = true) }, enabled = busy == null) { Text("Stop approvals on this phone", color = p.danger) }
                 }
             }
             item { Foot(guardFooter(g, here, on, window)) }
@@ -648,13 +649,13 @@ fun ComputerScreen(vm: VaultModel, onBack: () -> Unit) {
 }
 
 private fun guardFooter(g: VaultMac, here: Boolean, on: Boolean, window: Int): String {
-    val set = "You turn the guard on or off on your computer (⇧D or ⌘K in Taskdesk there), each time with its fingerprint or password."
-    if (!g.connected && g.id != null && here) return "Your computer is offline right now; this is what it said last. This phone stays paired and approves its requests again as soon as it is back. $set"
+    val set = "You can also turn the guard on or off on your computer (⇧D or ⌘K in Taskdesk there), each time with its fingerprint or password."
+    if (!g.connected && g.id != null && here) return "Your computer is offline right now; this is what it said last. This phone approves its requests again as soon as it is back. $set"
     if (on && here) return if (window == 0) "Your computer runs nothing for the server (commands, sessions, Cua) without your approval: on the computer, or here with your ${dev.taskdesk.mobile.secure.Auth.NAME}, one for every step. The computer checks it itself, so a hacked server cannot get past it. $set"
     else "Your computer runs nothing for the server (commands, sessions, Cua) without your approval: on the computer, or here with your ${dev.taskdesk.mobile.secure.Auth.NAME}. One approval opens it for all tasks for ${Signed.windowText(window)}; then it asks again. The computer checks the signature and the time itself. $set"
-    if (on) return "On: your computer runs nothing for the server without your approval there. Pair this phone to approve here too, and website logins on request on the computer. $set"
-    if (here) return "Off: the server may use your computer without asking. This phone stays paired. $set"
-    return if (g.connected) "Pairing is optional: then you can approve your computer's requests here, and website logins on request on the computer. Pairing turns the guard on. $set" else "Your computer is not connected to Taskdesk right now. $set"
+    if (on) return "On: your computer runs nothing for the server without your approval there. With “Approve on this phone too” you approve here as well, and website logins on request on the computer. $set"
+    if (here) return "Off: the server may use your computer without asking. This phone approves again once the guard is on. $set"
+    return if (g.connected) "Off: the server may use your computer without asking. Turn it on to approve your computer's requests here, and website logins on request on the computer. $set" else "Your computer is not connected to Taskdesk right now. $set"
 }
 
 @Composable

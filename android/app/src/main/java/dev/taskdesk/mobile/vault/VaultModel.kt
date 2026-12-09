@@ -330,8 +330,8 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 if ((o["ok"] as? JsonPrimitive)?.booleanOrNull == true) {
                     if (loginsKey != null) {
                         confirmLogins.value = loginsKey to code
-                        note.value = Note(true, "Your computer says it is paired. Confirm the code below.")
-                    } else note.value = Note(true, "Paired, if your computer showed $code and you clicked Trust. Your computer now asks here before it runs anything for the server.")
+                        note.value = Note(true, "Your computer says yes. Confirm the code below.")
+                    } else note.value = Note(true, "Computer guard is on, if your computer showed $code and you clicked Trust. Your computer now asks here before it runs anything for the server.")
                 } else note.value = Note(false, o["error"]?.jsonPrimitive?.contentOrNull ?: "The computer did not confirm.")
             } catch (e: Exception) {
                 pairCode.value = null
@@ -346,7 +346,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
         val c = confirmLogins.value ?: return
         confirmLogins.value = null
         if (!same) {
-            note.value = Note(false, "Then something between your phone and your computer is wrong: nothing was sealed. Unpair this phone below and pair again.")
+            note.value = Note(false, "Then something between your phone and your computer is wrong: nothing was sealed. Stop approvals on this phone below and turn them on again.")
             return
         }
         pairedLoginsKey = c.first
@@ -389,7 +389,7 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 var signed: Pair<String, String>? = null
                 if (g.id != null && GuardKey.existingPublicKey() != null) {
                     val text = Signed.unpair(g.id, keep)
-                    signed = text to GuardKey.sign(text, if (keep) "Unpair this phone from your computer" else "Turn the Computer guard off", if (keep) "Your computer forgets this phone" else "The server may use your computer without asking again")
+                    signed = text to GuardKey.sign(text, if (keep) "Stop approving your computer's requests on this phone" else "Turn the Computer guard off", if (keep) "Your computer forgets this phone" else "The server may use your computer without asking again")
                 } else if (!keep) return@launch
                 pairedLoginsKey = null
                 confirmLogins.value = null
@@ -399,10 +399,10 @@ class VaultModel(private val app: Application, private val scope: CoroutineScope
                 val ok = (o["ok"] as? JsonPrimitive)?.booleanOrNull == true
                 if (!ok) runCatching { a.call("/api/vault/logins/mac/remove", "POST", emptyMap()) }
                 note.value = when {
-                    ok && (o["queued"] as? JsonPrimitive)?.booleanOrNull == true -> Note(true, "Unpaired here. Your computer forgets this phone as soon as it is online again.")
-                    ok -> Note(true, if (keep) "Unpaired. Your Computer guard stays as it is: ${if (g.on == true) "requests now ask on the computer" else "off"}." else "Computer guard is off and this phone is unpaired.")
-                    signed == null -> Note(true, "Unpaired here.")
-                    else -> Note(false, "Unpaired here, but your computer did not take it (${o["error"]?.jsonPrimitive?.contentOrNull ?: "no answer"}). On the computer: Taskdesk ⇧D › Computer guard › Forget the phone. Pairing again also replaces it.")
+                    ok && (o["queued"] as? JsonPrimitive)?.booleanOrNull == true -> Note(true, "Stopped here. Your computer forgets this phone as soon as it is online again.")
+                    ok -> Note(true, if (keep) "This phone no longer approves. Your Computer guard stays as it is: ${if (g.on == true) "requests now ask on the computer" else "off"}." else "Computer guard is off.")
+                    signed == null -> Note(true, "Stopped here.")
+                    else -> Note(false, "Stopped here, but your computer did not take it (${o["error"]?.jsonPrimitive?.contentOrNull ?: "no answer"}). On the computer: Taskdesk ⇧D › Computer guard › Forget the phone. Turning it on again here also replaces it.")
                 }
             } catch (_: Cancelled) {
             } catch (e: Exception) {

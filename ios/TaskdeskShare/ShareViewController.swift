@@ -19,12 +19,16 @@ final class ShareViewController: UIViewController {
         let stack = UIStackView(arrangedSubviews: [spinner, label])
         stack.axis = .vertical
         stack.spacing = 12
+        stack.alignment = .center
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
+        // Both sides pinned: with only a leading minimum the label's width was free, and while the sheet animated in
+        // it could collapse to a few points, one letter per line.
         NSLayoutConstraint.activate([
-            stack.centerXAnchor.constraint(equalTo: view.centerXAnchor),
             stack.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            stack.leadingAnchor.constraint(greaterThanOrEqualTo: view.leadingAnchor, constant: 24),
+            stack.leadingAnchor.constraint(equalTo: view.layoutMarginsGuide.leadingAnchor, constant: 8),
+            stack.trailingAnchor.constraint(equalTo: view.layoutMarginsGuide.trailingAnchor, constant: -8),
+            label.widthAnchor.constraint(equalTo: stack.widthAnchor),
         ])
         spinner.startAnimating()
     }

@@ -95,7 +95,10 @@ struct MacView: View {
                 // Offline: what the Mac said last (the server keeps it), so a paired iPhone still shows as paired.
                 Text(g.id == nil ? "Computer offline" : g.connected ? (on ? "On" : "Off") : "\(on ? "On" : "Off") · Computer offline").foregroundStyle(on ? Color.green : .secondary)
             }
-            LabeledContent("This phone", value: here ? "Paired" : g.unpairQueued == true ? "Unpaired (the computer hears it when back)" : g.paired ? "Not the paired one" : "Not paired")
+            // The phone app is paired with Taskdesk already; this row only says which phone approves the guard's requests.
+            if g.paired || g.unpairQueued == true {
+                LabeledContent("Approvals", value: here ? "On this phone" : g.unpairQueued == true ? "Ending (the computer hears it when back)" : "On another phone")
+            }
             if here && on {
                 Picker("One approval lasts", selection: $macWindow) {
                     ForEach(MacGuardKey.windows, id: \.minutes) { w in Text(w.label).tag(w.minutes) }
@@ -117,7 +120,7 @@ struct MacView: View {
                                 .buttonStyle(InkButtonStyle())
                             Button("No", role: .destructive) {
                                 confirmLogins = nil
-                                note = (false, "Then something between your phone and your computer is wrong: nothing was sealed. Unpair this phone below and pair again.")
+                                note = (false, "Then something between your phone and your computer is wrong: nothing was sealed. Stop approvals on this phone below and turn them on again.")
                             }
                             .buttonStyle(.bordered)
                         }
@@ -134,7 +137,7 @@ struct MacView: View {
                 } else if g.loginsMac == nil, g.pair2 == true, logins != nil {
                     // Paired before 28.11.2026 (that code did not cover the Mac's logins key), or the Mac was removed:
                     // pairing once more covers it.
-                    pairButton(g, label: "Pair again for website logins on the computer")
+                    pairButton(g, label: "Confirm again for website logins on the computer")
                     pairCodeView
                 }
                 if on {
@@ -142,13 +145,13 @@ struct MacView: View {
                         .disabled(busy != nil || !g.connected)
                 }
             } else {
-                pairButton(g, label: g.paired ? "Pair this phone instead" : "Pair with your computer")
-                if !g.connected { Text("Your computer must be online to pair.").font(.caption).foregroundStyle(.secondary) }
+                pairButton(g, label: g.paired ? "Approve on this phone instead" : on ? "Approve on this phone too" : "Turn on Computer guard")
+                if !g.connected { Text("Your computer must be online for this.").font(.caption).foregroundStyle(.secondary) }
                 pairCodeView
             }
-            if g.unpairQueued != true {
-                // Always there: also offline, half paired or with the guard off, so a fresh pairing is always possible.
-                Button("Unpair this phone", role: .destructive) { Task { await unpairMac(g, keep: true) } }
+            if here && g.unpairQueued != true {
+                // Only for the phone that approves: without it there is nothing to stop (turning on again replaces a half-done key).
+                Button("Stop approvals on this phone", role: .destructive) { Task { await unpairMac(g, keep: true) } }
                     .disabled(busy != nil)
             }
         } header: { Text("Computer guard") } footer: {
@@ -157,16 +160,16 @@ struct MacView: View {
     }
 
     private func guardFooter(_ g: VaultMac, here: Bool, on: Bool) -> String {
-        let set = "You turn the guard on or off on your computer (⇧D or ⌘K in Taskdesk there), each time with Touch ID."
-        if !g.connected && g.id != nil && here { return "Your computer is offline right now; this is what it said last. This phone stays paired and approves its requests again as soon as it is back. \(set)" }
+        let set = "You can also turn the guard on or off on your computer (⇧D or ⌘K in Taskdesk there), each time with Touch ID."
+        if !g.connected && g.id != nil && here { return "Your computer is offline right now; this is what it said last. This phone approves its requests again as soon as it is back. \(set)" }
         if on && here {
             return macWindow == 0
                 ? "Your computer runs nothing for the server (commands, sessions, Cua) without your approval: Touch ID on the computer, or \(Biometry.name) here, one for every step. The computer checks it itself, so a hacked server cannot get past it. \(set)"
                 : "Your computer runs nothing for the server (commands, sessions, Cua) without your approval: Touch ID on the computer, or \(Biometry.name) here. One approval opens it for all tasks for \(MacGuardKey.windowText(macWindow)); then it asks again. The computer checks the signature and the time itself. \(set)"
         }
-        if on { return "On: your computer runs nothing for the server without Touch ID there. Pair this phone to approve here with \(Biometry.name) too, and website logins on the computer. \(set)" }
-        if here { return "Off: the server may use your computer without asking. This phone stays paired. \(set)" }
-        return g.connected ? "Pairing is optional: then you can approve your computer's requests here with \(Biometry.name), and website logins on request on the computer with Touch ID. Pairing turns the guard on. \(set)" : "Your computer is not connected to Taskdesk right now. \(set)"
+        if on { return "On: your computer runs nothing for the server without Touch ID there. With “Approve on this phone too” you approve here with \(Biometry.name) as well, and website logins on the computer. \(set)" }
+        if here { return "Off: the server may use your computer without asking. This phone approves again once the guard is on. \(set)" }
+        return g.connected ? "Off: the server may use your computer without asking. Turn it on to approve your computer's requests here with \(Biometry.name), and website logins on request on the computer with Touch ID. \(set)" : "Your computer is not connected to Taskdesk right now. \(set)"
     }
 
     private func pairButton(_ g: VaultMac, label: String) -> some View {
@@ -306,9 +309,9 @@ struct MacView: View {
             if o["ok"] as? Bool == true {
                 if let loginsKey {
                     confirmLogins = (loginsKey, code)
-                    note = (true, "Your computer says it is paired. Confirm the code below.")
+                    note = (true, "Your computer says yes. Confirm the code below.")
                 } else {
-                    note = (true, "Paired, if your computer showed \(code) and you clicked Trust. Your computer now asks here before it runs anything for the server.")
+                    note = (true, "Computer guard is on, if your computer showed \(code) and you clicked Trust. Your computer now asks here before it runs anything for the server.")
                 }
             } else {
                 note = (false, (o["error"] as? String) ?? "The computer did not confirm.")
@@ -363,7 +366,7 @@ struct MacView: View {
             var signed: (text: String, signature: String)?
             if let id = mac.id, MacGuardKey.existingPublicKey() != nil {
                 let text = MacGuardKey.unpairText(mac: id, keep: keep)
-                let reason = keep ? "Unpair this phone from your computer" : "Turn the Computer guard off: the server may use your computer without asking again"
+                let reason = keep ? "Stop approving your computer's requests on this phone" : "Turn the Computer guard off: the server may use your computer without asking again"
                 signed = (text, try await MacGuardKey.sign(text, reason: reason))
             } else if !keep {
                 return
@@ -383,12 +386,12 @@ struct MacView: View {
             }
             if o["ok"] as? Bool == true {
                 note = (true, o["queued"] as? Bool == true
-                    ? "Unpaired here. Your computer forgets this phone as soon as it is online again."
-                    : keep ? "Unpaired. Your Computer guard stays as it is: \(mac.on == true ? "requests now ask on the computer with Touch ID" : "off")." : "Computer guard is off and this phone is unpaired.")
+                    ? "Stopped here. Your computer forgets this phone as soon as it is online again."
+                    : keep ? "This phone no longer approves. Your Computer guard stays as it is: \(mac.on == true ? "requests now ask on the computer with Touch ID" : "off")." : "Computer guard is off.")
             } else if signed == nil {
-                note = (true, "Unpaired here.")
+                note = (true, "Stopped here.")
             } else {
-                note = (false, "Unpaired here, but your computer did not take it (\((o["error"] as? String) ?? "no answer")). On the computer: Taskdesk ⇧D › Computer guard › Forget the phone (Touch ID). Pairing again also replaces it.")
+                note = (false, "Stopped here, but your computer did not take it (\((o["error"] as? String) ?? "no answer")). On the computer: Taskdesk ⇧D › Computer guard › Forget the phone (Touch ID). Turning it on again here also replaces it.")
             }
         } catch MacGuardKey.Failure.cancelled {
             return
