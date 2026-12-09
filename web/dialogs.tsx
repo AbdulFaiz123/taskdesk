@@ -2,7 +2,7 @@ import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
-import { Empty, InfoTip, Notice, Progress, Badge } from './ui.tsx';
+import { Badge, Button, Card, Empty, InfoTip, Notice, Progress } from './ui.tsx';
 import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
@@ -699,10 +699,9 @@ export function AccountSwitch({
       <Surface onClose={() => !busy && onClose()} className="acct-dialog">
         <h2 className="acct-title">
           {providersOnly ? tr('AI providers') : tr('AI models and providers')}
-          <button type="button" className={`acct-refresh ${loading ? 'busy' : ''}`} onClick={() => !loading && !busy && load()} data-tip={tr('Check the usage again · R')} aria-label={tr('Refresh')}>
-            {loading ? <span className="spin sm" /> : <span className="acct-refresh-icon"><I.refresh /></span>}
+          <Button variant="ghost" size="sm" className={`acct-refresh ${loading ? 'busy' : ''}`} icon={loading ? <span className="spin sm" /> : <I.refresh />} onClick={() => !loading && !busy && load()} tip={tr('Check the usage again · R')} aria-label={tr('Refresh')}>
             <span>{loading ? tr('Checking usage…') : tr('Refresh')}</span>
-          </button>
+          </Button>
         </h2>
         <p className="dialog-lede">
           {loginExpired && loginExpired === waiting
@@ -803,9 +802,9 @@ export function AccountSwitch({
                           }
                         }}
                       />
-                      <button type="submit" className="btn primary" aria-label={tr('Sign in to the new Claude account')}>
+                      <Button type="submit" variant="primary" aria-label={tr('Sign in to the new Claude account')}>
                         {tr('Sign in')}
-                      </button>
+                      </Button>
                     </span>
                   </form>
                 );
@@ -849,12 +848,12 @@ export function AccountSwitch({
               autoComplete="off"
               aria-label={tr('Your key for {name}', { name: keyFor.name })}
             />
-            <button type="button" className="btn sm primary" disabled={!keyValue.trim() || !!busy} onClick={saveKey}>
-              {busy === `key:${keyFor.id}` ? tr('Checking…') : tr('Save')} <kbd>↵</kbd>
-            </button>
-            <button type="button" className="btn sm ghost" onClick={() => setKeyFor(null)}>
-              {tr('Cancel')} <kbd>esc</kbd>
-            </button>
+            <Button variant="primary" size="sm" kbd="↵" disabled={!keyValue.trim() || !!busy} onClick={saveKey}>
+              {busy === `key:${keyFor.id}` ? tr('Checking…') : tr('Save')}
+            </Button>
+            <Button variant="ghost" size="sm" kbd="esc" onClick={() => setKeyFor(null)}>
+              {tr('Cancel')}
+            </Button>
           </div>
         )}
         {!providersOnly && !privateSide && (
@@ -957,13 +956,13 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
       <div className="dialog acct-dialog" onMouseDown={(e) => e.stopPropagation()}>
         <h2>{tr('Add a provider')}</h2>
         <p className="dialog-lede">{tr('Tasks on it keep everything: questions, done reports, schedules, the orchestrator.')} {isServerMode() ? tr('Keys stay in /etc/taskdesk/env on the server (TASKDESK_SECRET_<NAME>).') : tr('Keys stay in the macOS Keychain.')}</p>
-        <div className="kind-grid">
+        <div className="kind-grid" role="radiogroup" aria-label={tr('Provider')}>
           {KIND_INFO.map((k, i) => (
-            <button type="button" key={k.kind} className={`kind-card ${k.kind === kind ? 'on' : ''}`} onClick={() => setKind(k.kind)}>
+            <Card key={k.kind} size="sm" selected={k.kind === kind} className="kind-card" role="radio" aria-checked={k.kind === kind} onClick={() => setKind(k.kind)}>
               <kbd>{i + 1}</kbd>
               <Logo kind={k.kind} size={18} />
               <span className="kind-name">{tr(k.label)}</span>
-            </button>
+            </Card>
           ))}
         </div>
         <p className="acct-note">{tr(info.hint)}</p>
@@ -1005,12 +1004,12 @@ export function AddProvider({ onClose, onAdded, initialKind = 'openrouter' }: { 
         )}
         {error && <Notice tone="danger" inline>{error}</Notice>}
         <div className="dialog-bar">
-          <button type="button" className="btn ghost" onClick={onClose}>
-            {tr('Back')} <kbd>esc</kbd>
-          </button>
-          <button type="button" className="btn primary" disabled={busy} onClick={submit}>
-            {kind === 'codex' || kind === 'antigravity' ? tr('Add, then sign in') : info.key && !info.keyOptional ? tr('Add, then enter the key') : tr('Add')} <kbd>↵</kbd>
-          </button>
+          <Button variant="ghost" kbd="esc" onClick={onClose}>
+            {tr('Back')}
+          </Button>
+          <Button variant="primary" kbd="↵" disabled={busy} onClick={submit}>
+            {kind === 'codex' || kind === 'antigravity' ? tr('Add, then sign in') : info.key && !info.keyOptional ? tr('Add, then enter the key') : tr('Add')}
+          </Button>
         </div>
       </div>
     </div>
