@@ -5475,7 +5475,7 @@ export function App() {
                     return n > 0 ? <span className="srow-sides" title={`${n + 1} chats: open one with ⇧← / ⇧→`}>{n + 1} chats</span> : null;
                   })()}
                   {t.status !== "archived" && !t.channel && (
-                    // On hover: the run time makes room for Archive (E), Remind (H) and the ⋯ button that opens the row menu (Pin is there, I).
+                    // On hover: the run time makes room for Archive (E), Later (H) and the ⋯ button that opens the row menu (Pin is there, I). Same icons as the chat header.
                     <span className="srow-acts">
                       <span
                         role="button"
@@ -5494,8 +5494,8 @@ export function App() {
                         role="button"
                         tabIndex={-1}
                         className="srow-pin"
-                        aria-label={tr("Remind me")}
-                        data-tip={`${tr("Remind me")} · H`}
+                        aria-label={tr("Later")}
+                        data-tip={`${tr("Later")} · H`}
                         onClick={(e) => {
                           e.stopPropagation();
                           if (denied(t, "remind")) return;
@@ -5503,7 +5503,7 @@ export function App() {
                           setRemind(true);
                         }}
                       >
-                        <I.bell />
+                        <I.clock />
                       </span>
                       <span
                         role="button"

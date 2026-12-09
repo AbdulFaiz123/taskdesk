@@ -617,7 +617,7 @@ function Scheduled({ task }: { task: Task }) {
             </div>
             <div className="sched-meta">
               <span className="sched-when" data-tip={`Cron: ${j.cron}`}>
-                <I.clock />
+                <I.repeat />
                 {cronText(j.cron)}
               </span>
               <span className={`sched-next ${j.paused ? 'off' : ''}`} data-tip={j.paused ? pausedTip(j) : 'Next run'}>
