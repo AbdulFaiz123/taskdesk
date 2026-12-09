@@ -2321,7 +2321,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .setup-rail h3 { display: flex; align-items: center; gap: 6px; }
 .sr-info { display: inline-flex; color: var(--ink-faint); cursor: help; font-weight: 400; }
 .sr-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
-.sr-item { border-radius: 8px; }
+.sr-item { border-radius: 8px; min-width: 0; }
 .sr-item:hover, .sr-item.open { background: var(--surface-strong); }
 .sr-row { display: flex; align-items: center; }
 .sr-quick { display: none; gap: 2px; padding-right: 4px; }
@@ -2330,13 +2330,15 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .sr-quick button:hover { color: var(--ink); }
 .sr-item.st-declined .sr-head b { color: var(--ink-faint); text-decoration: line-through; font-weight: 500; }
 .sc-mark.no { background: var(--surface-strong); color: var(--ink-faint); }
-.sr-head { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 6px; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
+.sr-head { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; padding: 6px 6px; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; border-radius: 8px; }
 .sr-head b { font-size: var(--fs-sm); font-weight: 550; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sr-opt { font-size: var(--fs-2xs); color: var(--ink-faint); }
 .sr-opt.rec { color: var(--ink-muted); }
 .sr-item.st-done .sr-head b, .sr-item.st-skipped .sr-head b { color: var(--ink-muted); font-weight: 500; }
 .sr-item.st-skipped .sr-head b { text-decoration: line-through; }
-.sr-more { padding: 0 8px 8px 32px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.sr-more { padding: 0 8px 8px 32px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; min-width: 0; }
+/* Steps hold links and commands without spaces: they break anywhere rather than push the card wider. */
+.sr-more > p, .sr-more .sc-steps { max-width: 100%; overflow-wrap: anywhere; }
 .sr-more p { margin: 0; font-size: var(--fs-xs); color: var(--ink-muted); line-height: 1.45; }
 .sr-more p.agent { color: var(--action); }
 .setup-rail > .btn { align-self: flex-start; }
