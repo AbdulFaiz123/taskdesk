@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select, Empty, Segmented, Badge, Button, Dot, Chip, IconButton, Menu } from "./ui.tsx";
+import { Badge, Button, Chip, Dot, Empty, IconButton, Menu, Segmented, Select } from "./ui.tsx";
 import { needsYou } from "./view.ts";
 import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, WHO, addFieldsFor, byDone, byPriority, cleanWho, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
@@ -814,9 +814,9 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         )}
         <span className="sp" />
         {onBeside && (
-          <button type="button" className="btn sm is-beside" onClick={onBeside} aria-label={tr("Beside the task")} data-tip={tr("Show the to-dos beside the task instead · ⇧J")}>
+          <Button size="sm" className="is-beside" onClick={onBeside} aria-label={tr("Beside the task")} tip={tr("Show the to-dos beside the task instead · ⇧J")}>
             <I.panel /> <span className="is-beside-lbl">{tr("Beside the task")}</span>
-          </button>
+          </Button>
         )}
         <Button variant="primary" className="is-new" icon={<I.plus />} onClick={() => addRef.current?.focus()} tip={tr("New to-do · C")}>
           {tr("New to-do")}
@@ -827,9 +827,9 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           {!q && <kbd>/</kbd>}
         </label>
         <div className="is-menu-wrap">
-          <button type="button" className="icon-btn" aria-label={tr("More")} data-tip={tr("More")} onClick={() => setMenu((m) => !m)}>
+          <IconButton label={tr("More")} tip={tr("More")} onClick={() => setMenu((m) => !m)}>
             <I.more />
-          </button>
+          </IconButton>
           {menu && (
             <Menu className="is-menu" onMouseLeave={() => setMenu(false)}>
               <button
@@ -1159,12 +1159,12 @@ function Detail({
             <I.external />
           </a>
         )}
-        <button type="button" className="icon-btn" onClick={onDelete} data-tip={tr("Delete · ⌫")} aria-label={tr("Delete")}>
+        <IconButton onClick={onDelete} tip={tr("Delete · ⌫")} label={tr("Delete")}>
           <I.trash />
-        </button>
-        <button type="button" className="icon-btn" onClick={onClose} data-tip={tr("Close · esc")} aria-label={tr("Close")}>
+        </IconButton>
+        <IconButton onClick={onClose} tip={tr("Close · esc")} label={tr("Close")}>
           <I.close />
-        </button>
+        </IconButton>
       </header>
       <div className="is-d-scroll">
         <textarea
@@ -1296,17 +1296,17 @@ function Detail({
                 <AgentState task={task} />
               </div>
               <p>{task.now?.text && (task.busy || task.status === "working") ? serverText(task.now.text) : serverText(task.title)}</p>
-              <button type="button" className="btn sm" onClick={() => onOpenTask(task)}>
+              <Button size="sm" onClick={() => onOpenTask(task)}>
                 {tr("Open the session")}
-              </button>
+              </Button>
             </>
           ) : i.status === "done" || i.status === "canceled" ? (
             <>
               <div className="is-session-head">{tr(STATUS_NAMES[i.status])}</div>
               {task && (
-                <button type="button" className="btn sm" onClick={() => onOpenTask(task)}>
+                <Button size="sm" onClick={() => onOpenTask(task)}>
                   {tr("Open its session")}
-                </button>
+                </Button>
               )}
             </>
           ) : (
@@ -1316,9 +1316,9 @@ function Detail({
               </div>
               <p>{tr("An agent works on it in a new chat. The to-do moves to Doing and you see here what the agent is doing.")}</p>
               <textarea className="is-agent-note" value={note} placeholder={tr("Anything to add for the agent? (optional)")} onChange={(e) => setNote(e.target.value)} rows={2} />
-              <button type="button" className="btn sm primary" onClick={() => onAgent(note.trim() || undefined)} data-tip="A">
+              <Button variant="primary" size="sm" onClick={() => onAgent(note.trim() || undefined)} tip="A">
                 <I.play /> {tr("Start with an agent")}
-              </button>
+              </Button>
             </>
           )}
           {from && from.id !== task?.id && (
@@ -1377,9 +1377,9 @@ function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueLis
         <b>{tr("Groups")}</b>
         <span className="hint">{multi ? tr("The projects of the team (Bots' companies too). A shared group shows to everyone of this server.") : tr("Your projects (Bots' companies too).")}</span>
         <span className="sp" />
-        <button type="button" className="icon-btn" onClick={onClose} aria-label={tr("Close")} data-tip={tr("Close · esc")}>
+        <IconButton onClick={onClose} label={tr("Close")} tip={tr("Close · esc")}>
           <I.close />
-        </button>
+        </IconButton>
       </header>
       {data.groups.map((g) => (
         <div key={g.id} className="is-grow">
@@ -1395,9 +1395,9 @@ function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueLis
             </label>
           )}
           <span className="n">{tr("{n} open", { n: data.issues.filter((i) => i.group === g.id && i.status !== "done" && i.status !== "canceled").length })}</span>
-          <button type="button" className="icon-btn" aria-label={tr("Remove {name}", { name: g.name })} data-tip={tr("Remove the group (its to-dos stay)")} onClick={() => void removeGroup(g)}>
+          <IconButton label={tr("Remove {name}", { name: g.name })} tip={tr("Remove the group (its to-dos stay)")} onClick={() => void removeGroup(g)}>
             <I.trash />
-          </button>
+          </IconButton>
         </div>
       ))}
       {!data.groups.length && <Empty size="sm" center boxed>{tr("No groups yet: + next to the group chips adds one.")}</Empty>}

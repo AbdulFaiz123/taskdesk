@@ -10,7 +10,7 @@ import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
 import { Avatar } from "./Team.tsx";
-import { InfoTip, Select, Dot, Progress, Badge, Card, Button, Chip, Segmented } from "./ui.tsx";
+import { Badge, Button, Card, Chip, Dot, InfoTip, Progress, Segmented, Select } from "./ui.tsx";
 import { Page } from "./Page.tsx";
 import { BotFace, BotFaceEdit, FacePicker, faceText } from "./BotFace.tsx";
 import { agoText } from "./ago.ts";
@@ -321,9 +321,8 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
             {budget > 0 ? tr("{spent} of {budget} spent this month", { spent: money(spent), budget: money(budget) }) : tr("{spent} spent this month", { spent: money(spent) })} · {tr(shipped === 1 ? "{n} PR shipped" : "{n} PRs shipped", { n: shipped })}
           </span>
         )}
-        <button type="button" className="btn primary" onClick={() => onHire()} data-tip={tr("Hire a Bot · ⇧N")}>
-          <I.plus /> {tr("Hire a Bot")} <kbd>⇧N</kbd>
-        </button>
+        <Button variant="primary" onClick={() => onHire()} tip={tr("Hire a Bot · ⇧N")} kbd="⇧N">
+          <I.plus /> {tr("Hire a Bot")}</Button>
       </header>
       {bots.length === 0 ? (
         <>
@@ -348,7 +347,7 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
               </Card>
             ))}
           </div>
-          <button type="button" className="btn sm" onClick={() => onHire()} data-tip={tr("Hire a Bot · ⇧N")}>{tr("All templates, or describe your own")}</button>
+          <Button size="sm" onClick={() => onHire()} tip={tr("Hire a Bot · ⇧N")}>{tr("All templates, or describe your own")}</Button>
         </>
       ) : (
         <>
@@ -778,25 +777,23 @@ export function BotSettings({ task, companies, units, onClose, flash }: { task: 
             {ending ? (
               <span className="bot-end">
                 {tr("End the Bot? The task and its runs stay.")}
-                <button type="button" className="btn sm danger" onClick={() => void end()}>
+                <Button variant="danger" size="sm" onClick={() => void end()}>
                   {tr("End Bot")}
-                </button>
-                <button type="button" className="btn sm ghost" onClick={() => setEnding(false)}>
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => setEnding(false)}>
                   {tr("Keep")}
-                </button>
+                </Button>
               </span>
             ) : (
-              <button type="button" className="btn ghost" onClick={() => setEnding(true)}>
+              <Button variant="ghost" onClick={() => setEnding(true)}>
                 {tr("End Bot…")}
-              </button>
+              </Button>
             )}
             <span style={{ flex: 1 }} />
-            <button type="button" className="btn ghost" onClick={onClose}>
-              {tr("Cancel")} <kbd>esc</kbd>
-            </button>
-            <button type="submit" className="btn primary" disabled={busy || !name.trim() || !job.trim()}>
-              {tr("Save")} <kbd>↵</kbd>
-            </button>
+            <Button variant="ghost" onClick={onClose} kbd="esc">
+              {tr("Cancel")}</Button>
+            <Button type="submit" variant="primary" disabled={busy || !name.trim() || !job.trim()} kbd="↵">
+              {tr("Save")}</Button>
           </div>
         </form>
       </div>

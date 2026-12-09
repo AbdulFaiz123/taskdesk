@@ -17,7 +17,7 @@ import type { HireChosen } from "./botdir.ts";
 import { AUTO_FOLDER, FolderPicker } from "./NewSession.tsx";
 import { folderName, tildify } from "./md.tsx";
 import { t, useT, useTN } from "./i18n.ts";
-import { Badge, Card } from "./ui.tsx";
+import { Badge, Button, Card, IconButton } from "./ui.tsx";
 
 /** Where the Bot works; a field left out: the Bot picks it (company and team only when clear, the folder: its own). */
 export type Details = { company?: string; unit?: string; cwd?: string };
@@ -182,14 +182,13 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
       </p>
       {error && <p className="bot-error">{error}</p>}
       <div className="bot-actions">
-        <button type="button" className="icon-btn sm" onClick={files.pick} data-tip={tr("Attach files (or drop or paste them)")} aria-label={tr("Attach files")}>
+        <IconButton size="sm" onClick={files.pick} tip={tr("Attach files (or drop or paste them)")} label={tr("Attach files")}>
           <I.clip />
-        </button>
+        </IconButton>
         <VoiceMic voice={voice} />
         <span style={{ flex: 1 }} />
-        <button type="button" className="btn primary" disabled={(!want.trim() && !voice.recording) || busy} onClick={() => void go()}>
-          {busy ? tr("Starting…") : tpl ? tr("Create {name}", { name: tr(tpl.name) }) : tr("Create Bot")} <kbd>↵</kbd>
-        </button>
+        <Button variant="primary" disabled={(!want.trim() && !voice.recording) || busy} onClick={() => void go()} kbd="↵">
+          {busy ? tr("Starting…") : tpl ? tr("Create {name}", { name: tr(tpl.name) }) : tr("Create Bot")}</Button>
       </div>
     </div>
   );

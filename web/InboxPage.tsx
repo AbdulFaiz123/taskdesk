@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type InboxAuto, type ProviderStatus } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select, Notice, Empty, Button, Segmented, Chip } from "./ui.tsx";
+import { Button, Chip, Empty, IconButton, Notice, Segmented, Select } from "./ui.tsx";
 import { ago, Md } from "./md.tsx";
 import {
   avatarHue,
@@ -367,12 +367,12 @@ export function InboxList(props: {
                   </span>
                   <span className="ib-time">{view === "snoozed" && t.snoozeUntil ? tr("until {when}", { when: time(t.snoozeUntil, now) }) : time(lastAt(t), now)}</span>
                   <span className="ib-acts">
-                    <button type="button" className="icon-btn" data-tip={t.state === "done" ? tr("Back to Inbox · E") : tr("Done · E")} aria-label={tr("Done")} onClick={(e) => (e.stopPropagation(), done(t))}>
+                    <IconButton tip={t.state === "done" ? tr("Back to Inbox · E") : tr("Done · E")} label={tr("Done")} onClick={(e) => (e.stopPropagation(), done(t))}>
                       <I.check />
-                    </button>
-                    <button type="button" className="icon-btn" data-tip={tr("Snooze · H")} aria-label={tr("Snooze")} onClick={(e) => (e.stopPropagation(), setSnoozing(t.id))}>
+                    </IconButton>
+                    <IconButton tip={tr("Snooze · H")} label={tr("Snooze")} onClick={(e) => (e.stopPropagation(), setSnoozing(t.id))}>
                       <I.clock />
-                    </button>
+                    </IconButton>
                   </span>
                 </div>
                 {snoozing === t.id && <SnoozeMenu onPick={(until, label) => snooze(t, until, label)} onClose={() => setSnoozing(null)} />}
@@ -442,10 +442,10 @@ function Offers({ offers, reload, flash }: { offers: Offer[] | null; reload: () 
       {offers.length > 0 && (
         <div className="ib-offers">
           {offers.map((o) => (
-            <button key={`${o.connector}|${o.account}`} type="button" className="btn" disabled={busy === o.connector} onClick={() => add(o)}>
+            <Button key={`${o.connector}|${o.account}`} disabled={busy === o.connector} onClick={() => add(o)}>
               <Badge channel={o.channel} connector={o.connector} account={o.account} small /> {o.label}
               {o.account !== o.label && <span className="muted">{o.account}</span>}
-            </button>
+            </Button>
           ))}
         </div>
       )}
@@ -516,9 +516,9 @@ function DraftSettings({ auto, flash }: { auto?: InboxAuto; flash: Flash }) {
           </span>
         </div>
         <span className="ib-sp" />
-        <button type="button" className="btn sm ghost" onClick={() => setOpen((x) => !x)}>
+        <Button variant="ghost" size="sm" onClick={() => setOpen((x) => !x)}>
           {open ? tr("Close") : tr("Model")}
-        </button>
+        </Button>
         <button type="button" role="switch" aria-checked={on} className={`ib-switch ${on ? "on" : ""}`} onClick={() => set({ on: !on })} aria-label={tr("Drafts on their own")}>
           <i />
         </button>
@@ -577,21 +577,21 @@ function SortRules({ rules, flash }: { rules: string; flash: Flash }) {
         </div>
         <span className="ib-sp" />
         {!editing && (
-          <button type="button" className="btn sm" onClick={() => setEditing(true)}>
+          <Button size="sm" onClick={() => setEditing(true)}>
             {rules.trim() ? tr("Edit") : tr("Write rules")}
-          </button>
+          </Button>
         )}
       </div>
       {editing ? (
         <div className="ib-style-edit">
           <textarea value={text} onChange={(e) => setText(e.target.value)} rows={16} placeholder={tr("## Keep\n- A real person writes and waits for an answer\n\n## Archive\n- Newsletters, receipts, sign-in codes")} />
           <div className="row">
-            <button type="button" className="btn primary sm" onClick={save}>
+            <Button variant="primary" size="sm" onClick={save}>
               {tr("Save")}
-            </button>
-            <button type="button" className="btn sm ghost" onClick={() => (setEditing(false), setText(rules))}>
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => (setEditing(false), setText(rules))}>
               {tr("Cancel")}
-            </button>
+            </Button>
           </div>
         </div>
       ) : rules.trim() ? (
@@ -644,9 +644,9 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
       <div className="row ib-sync-row">
         <span className="muted">{tr("Taskdesk reads your mail and Slack every 2 minutes, with each connector's own sign-in.")}</span>
         <span className="ib-sp" />
-        <button type="button" className="btn sm" disabled={syncing} onClick={syncNow} title={tr("Read every channel now")}>
+        <Button size="sm" disabled={syncing} onClick={syncNow} title={tr("Read every channel now")}>
           <I.refresh /> {syncing ? tr("Reading…") : tr("Sync now")}
-        </button>
+        </Button>
       </div>
       {sources.map((s) => (
         <section key={s.id} className="ib-src">
@@ -702,13 +702,12 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
               {s.styleError && <span className="muted">{s.styleError}</span>}
               <span className="ib-sp" />
               {s.style && editing !== s.id && (
-                <button type="button" className="btn sm ghost" onClick={() => (setEditing(s.id), setText(s.style?.text ?? ""))}>
+                <Button variant="ghost" size="sm" onClick={() => (setEditing(s.id), setText(s.style?.text ?? ""))}>
                   <I.pencil /> {tr("Edit")}
-                </button>
+                </Button>
               )}
-              <button
-                type="button"
-                className="btn sm"
+              <Button
+                size="sm"
                 disabled={s.styleState === "studying"}
                 onClick={() =>
                   api.inboxStudyStyle(s.id).then(
@@ -718,15 +717,14 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
                 }
               >
                 <I.refresh /> {s.style ? tr("Study again") : tr("Study my style")}
-              </button>
+              </Button>
             </div>
             {editing === s.id ? (
               <div className="ib-style-edit">
                 <textarea value={text} onChange={(e) => setText(e.target.value)} rows={14} autoFocus />
                 <div className="row">
-                  <button
-                    type="button"
-                    className="btn primary sm"
+                  <Button
+                    variant="primary" size="sm"
                     onClick={() =>
                       undoable(tr("Edited the style of {name}", { name: quote(s.label || s.account) }), () => api.inboxEditSource(s.id, { style: text }), () =>
                         api.inboxEditSource(s.id, { style: s.style?.text ?? "" }),
@@ -737,10 +735,10 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
                     }
                   >
                     {tr("Save")}
-                  </button>
-                  <button type="button" className="btn sm ghost" onClick={() => setEditing(null)}>
+                  </Button>
+                  <Button variant="ghost" size="sm" onClick={() => setEditing(null)}>
                     {tr("Cancel")}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : s.style ? (
@@ -763,9 +761,9 @@ function Channels({ sources, auto, rules, flash }: { sources: InboxSource[]; aut
           <Select value={adding.channel} onChange={(v) => setAdding({ ...adding, channel: v })} ariaLabel={tr("Channel")} options={ADD_CHANNELS.map((c) => ({ value: c, label: channelName(c) }))} />
           <input placeholder={tr("Account (address, workspace, number)")} value={adding.account} onChange={(e) => setAdding({ ...adding, account: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
           <input placeholder={tr("Connector (optional)")} value={adding.connector} onChange={(e) => setAdding({ ...adding, connector: e.target.value })} onKeyDown={(e) => e.key === "Enter" && add()} />
-          <button type="button" className="btn primary sm" onClick={add}>
+          <Button variant="primary" size="sm" onClick={add}>
             {tr("Add")}
-          </button>
+          </Button>
         </div>
         <p className="muted">{tr("Taskdesk reads only Gmail and Slack by itself; a channel added here gets its threads from an agent or your own script through POST /api/inbox/threads.")}</p>
         </details>
@@ -1030,21 +1028,18 @@ export function InboxThreadPane(props: {
   return (
     <section className="ib-thread" aria-label={tr("Conversation")}>
       <header className="ib-thread-head">
-        <button type="button" className="btn sm ghost ib-back" onClick={props.onBack} data-tip={tr("Back to the Inbox · Esc")}>
-          <I.back /> <span className="ib-btn-label">{tr("Inbox")}</span> <kbd>Esc</kbd>
-        </button>
+        <Button variant="ghost" size="sm" className="ib-back" onClick={props.onBack} tip={tr("Back to the Inbox · Esc")} kbd="Esc">
+          <I.back /> <span className="ib-btn-label">{tr("Inbox")}</span></Button>
         <span className="ib-sp" />
         {t.url && (
           <a className="icon-btn" href={t.url} target="_blank" rel="noreferrer" data-tip={tr("Open the original")} aria-label={tr("Open the original")}>
             <I.external />
           </a>
         )}
-        <button type="button" className="btn sm ghost" onClick={() => setSnoozing((x) => !x)} data-tip={tr("Snooze · H")}>
-          <I.clock /> <span className="ib-btn-label">{tr("Snooze")}</span> <kbd>H</kbd>
-        </button>
-        <button type="button" className="btn sm ghost" onClick={done} data-tip={tr("Done · E")}>
-          <I.check /> <span className="ib-btn-label">{tr("Done")}</span> <kbd>E</kbd>
-        </button>
+        <Button variant="ghost" size="sm" onClick={() => setSnoozing((x) => !x)} tip={tr("Snooze · H")} kbd="H">
+          <I.clock /> <span className="ib-btn-label">{tr("Snooze")}</span></Button>
+        <Button variant="ghost" size="sm" onClick={done} tip={tr("Done · E")} kbd="E">
+          <I.check /> <span className="ib-btn-label">{tr("Done")}</span></Button>
       </header>
       {snoozing && (
         <SnoozeMenu
@@ -1129,33 +1124,29 @@ export function InboxThreadPane(props: {
             rows={Math.min(18, Math.max(3, draft.split("\n").length + 1))}
           />
           <div className="ib-draft-acts">
-            <button type="button" className="btn primary sm" disabled={sending || !draft.trim()} onClick={sendIt} data-tip={tr("Send · ⌘↵")}>
-              {sending ? tr("Sending…") : t.draft?.state === "failed" ? tr("Send again") : tr("Send")} <kbd>⌘↵</kbd>
-            </button>
+            <Button variant="primary" size="sm" disabled={sending || !draft.trim()} onClick={sendIt} tip={tr("Send · ⌘↵")} kbd="⌘↵">
+              {sending ? tr("Sending…") : t.draft?.state === "failed" ? tr("Send again") : tr("Send")}</Button>
             {t.draft ? (
               <>
-                <button type="button" className="btn sm ghost" onClick={() => tell("Make the draft shorter, same style.")}>
+                <Button variant="ghost" size="sm" onClick={() => tell("Make the draft shorter, same style.")}>
                   {tr("Shorter")}
-                </button>
-                <button type="button" className="btn sm ghost" onClick={() => tell("Make the draft a bit more formal, same style otherwise.")}>
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => tell("Make the draft a bit more formal, same style otherwise.")}>
                   {tr("More formal")}
-                </button>
-                <button type="button" className="btn sm ghost" onClick={() => ask(tr("Rewrite the draft: "))} data-tip={tr("Ask for other changes · A")}>
-                  {tr("Other changes")} <kbd>A</kbd>
-                </button>
+                </Button>
+                <Button variant="ghost" size="sm" onClick={() => ask(tr("Rewrite the draft: "))} tip={tr("Ask for other changes · A")} kbd="A">
+                  {tr("Other changes")}</Button>
               </>
             ) : (
-              <button type="button" className="btn sm ghost" onClick={researchNow} disabled={!!t.researching}>
+              <Button variant="ghost" size="sm" onClick={researchNow} disabled={!!t.researching}>
                 {t.waits ? tr("Draft anyway") : tr("Draft it for me")}
-              </button>
+              </Button>
             )}
             <span className="ib-sp" />
             {t.draft && (
-              <button
-                type="button"
-                className="icon-btn ib-discard"
-                title={tr("Discard the draft")}
-                aria-label={tr("Discard the draft")}
+              <IconButton
+                className="ib-discard"
+                title={tr("Discard the draft")} label={tr("Discard the draft")}
                 onClick={() => {
                   setDirty(false);
                   const old = t.draft?.text ?? null;
@@ -1166,7 +1157,7 @@ export function InboxThreadPane(props: {
                 }}
               >
                 <I.trash />
-              </button>
+              </IconButton>
             )}
           </div>
           {t.draft?.note && <div className="ib-used">{tr("Used: {note}", { note: t.draft.note })}</div>}
@@ -1195,9 +1186,8 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
         {tr("Its own agent reads the whole conversation, researches what it needs and writes a reply in your style. You see its reasoning here and can ask it anything about this conversation.")}
       </p>
       <div className="row">
-        <button
-          type="button"
-          className="btn primary sm"
+        <Button
+          variant="primary" size="sm"
           disabled={busy || !t}
           onClick={() => {
             if (!t) return;
@@ -1209,10 +1199,9 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
           }}
         >
           {tr("Research and draft")}
-        </button>
-        <button
-          type="button"
-          className="btn sm"
+        </Button>
+        <Button
+          size="sm"
           disabled={busy || !t}
           onClick={() => {
             if (!t) return;
@@ -1224,7 +1213,7 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
           }}
         >
           {tr("Just open a chat")}
-        </button>
+        </Button>
       </div>
       {model && <p className="muted ib-model-line">{tr("Runs on {model}. Change it in Inbox › Channels and style.", { model: niceModel(model) })}</p>}
       </div>
