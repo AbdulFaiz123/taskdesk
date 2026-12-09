@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, CloseX, Dialog, Dot, Icon, IconButton, Kbd, Notice, Progress, Select, Spinner, Switch, type IconName } from "./ui.tsx";
+import { Badge, Button, CloseX, Dialog, Dot, Empty, Icon, IconButton, Kbd, Notice, Progress, Select, Spinner, Switch, type IconName } from "./ui.tsx";
 import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS, DOT_TONES, NOTICE_TONES, PROGRESS_SIZES, PROGRESS_TONES } from "./ui/classes.ts";
 import { groupTokens, type TokenRow } from "./designsystem.ts";
 import { SetupRail } from "./SetupChecklist.tsx";
@@ -206,6 +206,18 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           <Spinner size="sm" />
           <Kbd>⌘K</Kbd>
           <Kbd>esc</Kbd>
+        </div>
+      </Section>
+      <Section id="empty" title={tr("Empty states")} note={tr("<Empty>: what a list, panel or page says when it has nothing or is loading.")}>
+        <div className="dg-stack">
+          <Empty>{tr("No folder matches.")}</Empty>
+          <Empty size="sm">{tr("Nothing open in this group.")}</Empty>
+          <Empty size="sm" center boxed>{tr("Nothing waiting. Add one above.")}</Empty>
+          <div className="dg-empty-page">
+            <Empty page icon={<Icon name="check" />} title={tr("Inbox zero")} actions={<Button size="sm">{tr("Open Channels")}</Button>}>
+              {tr("New messages come in here by themselves, every 2 minutes.")}
+            </Empty>
+          </div>
         </div>
       </Section>
 

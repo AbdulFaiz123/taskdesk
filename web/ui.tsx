@@ -4,7 +4,7 @@ import { I } from "./icons.tsx";
 import { useT } from "./i18n.ts";
 
 // The shared parts: one import for every page (docs/design-system.md).
-export { Button, IconButton, CloseX, Badge, Dot, Progress, Notice, Kbd, Switch, Icon, Spinner, type IconName } from "./ui/parts.tsx";
+export { Button, IconButton, CloseX, Badge, Dot, Empty, Progress, Notice, Kbd, Switch, Icon, Spinner, type IconName } from "./ui/parts.tsx";
 export { Surface as Dialog, CloseButton } from "./surface.tsx";
 export type { ButtonVariant, ButtonSize, BadgeTone, DotTone, ProgressTone, NoticeTone, IconButtonSize } from "./ui/classes.ts";
 

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type InboxAuto, type ProviderStatus } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select, Notice } from "./ui.tsx";
+import { Select, Notice, Empty, Button } from "./ui.tsx";
 import { ago, Md } from "./md.tsx";
 import {
   avatarHue,
@@ -334,23 +334,19 @@ export function InboxList(props: {
         </div>
       )}
       {!data ? (
-        <div className="ib-empty muted">{tr("Loading…")}</div>
+        <Empty page>{tr("Loading…")}</Empty>
       ) : !sources.length ? (
         <SetupCard flash={flash} />
       ) : view === "channels" ? (
         <Channels sources={sources} auto={data.auto} rules={data.rules ?? ""} flash={flash} />
       ) : !list.length ? (
-        <div className="ib-empty">
-          <div className="ib-empty-ico">{view === "inbox" && sources.length ? <I.check /> : view === "snoozed" ? <I.clock /> : <I.tray />}</div>
-          <h2>{view === "inbox" ? (sources.length ? tr("Inbox zero") : tr("No channel yet")) : view === "done" ? tr("Nothing done yet") : tr("Nothing snoozed")}</h2>
-          <p className="muted">
-            {view !== "inbox"
-              ? ""
-              : sources.length
-                ? tr("New messages come in here by themselves, every 2 minutes.")
-                : tr("Add a channel under Channels and style.")}
-          </p>
-        </div>
+        <Empty
+          page
+          icon={view === "inbox" && sources.length ? <I.check /> : view === "snoozed" ? <I.clock /> : <I.tray />}
+          title={view === "inbox" ? (sources.length ? tr("Inbox zero") : tr("No channel yet")) : view === "done" ? tr("Nothing done yet") : tr("Nothing snoozed")}
+        >
+          {view !== "inbox" ? "" : sources.length ? tr("New messages come in here by themselves, every 2 minutes.") : tr("Add a channel under Channels and style.")}
+        </Empty>
       ) : (
         <div className="ib-list" role="listbox" aria-label={tr("Conversations")}>
           {list.map((t) => {
@@ -980,12 +976,15 @@ export function InboxThreadPane(props: {
   if (!t) {
     return (
       <section className="ib-thread">
-        <div className="ib-empty">
-          <h2>{error ? tr("This conversation is gone") : tr("Loading…")}</h2>
-          <button type="button" className="btn" onClick={props.onBack}>
-            {tr("Back to the Inbox")} <kbd>Esc</kbd>
-          </button>
-        </div>
+        <Empty
+          page
+          title={error ? tr("This conversation is gone") : tr("Loading…")}
+          actions={
+            <Button onClick={props.onBack}>
+              {tr("Back to the Inbox")} <kbd>Esc</kbd>
+            </Button>
+          }
+        />
       </section>
     );
   }
@@ -1194,7 +1193,7 @@ export function InboxNoSession({ id, data, flash }: { id: string; data: InboxSta
     <div className="ib-nosession-wrap">
       <header className="ib-nosession-head">{t?.subject || t?.people.join(", ") || tr("Conversation")}</header>
       <div className="ib-nosession">
-      <div className="ib-empty-ico">
+      <div className="empty-ico">
         <I.message />
       </div>
       <h3>{tr("No agent on this conversation yet")}</h3>

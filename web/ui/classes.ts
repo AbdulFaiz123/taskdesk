@@ -48,6 +48,13 @@ export function progressClass(tone: ProgressTone = "neutral", size: ProgressSize
   return join("progress", tone, size !== "md" && size, moving && "moving", extra);
 }
 
+/** `.empty`: what a list, panel or page says when it has nothing. md in a list or dialog, sm quiet in a sidebar or
+ *  panel; `center` centers the text, `boxed` draws a dashed box (a board lane), `page` fills the space and centers
+ *  an icon, a title, the text and actions. */
+export function emptyClass(size: "sm" | "md" = "md", opts: { center?: boolean; boxed?: boolean; page?: boolean } = {}, extra?: string) {
+  return join("empty", size === "sm" && "sm", opts.center && "center", opts.boxed && "boxed", opts.page && "page", extra);
+}
+
 /** Every variant a part has, for the gallery (#/design) and the tests. */
 export const BUTTON_VARIANTS: ButtonVariant[] = ["primary", "outline", "ghost", "danger", "danger-solid"];
 export const BUTTON_SIZES: ButtonSize[] = ["sm", "md", "lg"];

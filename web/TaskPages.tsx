@@ -14,6 +14,7 @@ import { rowMark } from "./rowstatus.ts";
 import { needsYou, viewOf } from "./view.ts";
 import { isTyping } from "./typing.ts";
 import { undoable } from "./undo.ts";
+import { Empty } from "./ui.tsx";
 
 /** A short name for a job: its title, else its prompt up to the first "run." or sentence end (like the panel's). */
 export function jobName(j: WorkflowJob) {
@@ -61,7 +62,7 @@ export function LaterPage({ tasks, onBackNow, ...c }: Common & { tasks: Task[]; 
   return (
     <Page title={tr("Later")} lede={tr("Tasks you put away until a time. Each one comes back to Needs you by itself.")} onBack={c.onBack} back={false} className="tp-pg">
       {rows.length === 0 ? (
-        <p className="tp-empty">{tr("Nothing for later. Press H on a task to hide it until a time.")}</p>
+        <Empty>{tr("Nothing for later. Press H on a task to hide it until a time.")}</Empty>
       ) : (
         <div className="tp-list">
           {rows.map((t) => (
@@ -176,7 +177,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
         </button>
       </div>
       {rows.length === 0 ? (
-        <p className="tp-empty">{tr("Nothing scheduled. Start a task with Repeat on, or ask a task to do something again and again.")}</p>
+        <Empty>{tr("Nothing scheduled. Start a task with Repeat on, or ask a task to do something again and again.")}</Empty>
       ) : (
         <div className="tp-list" role="list">
           {rows.map((r, i) => {

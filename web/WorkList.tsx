@@ -11,7 +11,7 @@ import { pausedTip, runJobNow, toggleJob } from './jobs.tsx';
 import { isMine } from './team.ts';
 import { getLang, langLocale, t, useT } from './i18n.ts';
 import { STATUS_LABEL, sortWork, type WorkItem, type WorkStatus } from './worklist.ts';
-import { Dot } from "./ui.tsx";
+import { Dot, Empty } from "./ui.tsx";
 
 export type WorkTab = 'doing' | 'backlog' | 'jobs' | 'done';
 /** Opens the work list on a tab (`add`: and puts the cursor into "Add work"). App opens the panel first. */
@@ -246,7 +246,7 @@ export function WorkPanel({ task }: { task: Task }) {
         </div>
       )}
       {shown ? shown.map((w) => <ItemRow key={w.id} task={task} w={w} onRemove={remove} />) : jobs.map((j) => <RoutineRow key={j.id} task={task} j={j} />)}
-      {(shown ? !shown.length : !jobs.length) && <div className="work-empty">{tr(EMPTY[tab])}</div>}
+      {(shown ? !shown.length : !jobs.length) && <Empty size="sm" className="work-empty">{tr(EMPTY[tab])}</Empty>}
       {(tab === 'backlog' || tab === 'doing') && <AddItem task={task} status={tab} focus={focus} />}
     </section>
   );

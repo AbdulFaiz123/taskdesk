@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select } from "./ui.tsx";
+import { Select, Empty } from "./ui.tsx";
 import { needsYou } from "./view.ts";
 import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, WHO, addFieldsFor, byDone, byPriority, cleanWho, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
@@ -694,7 +694,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
                   {tr("Only the last 14 days")}
                 </button>
               )}
-              {!n && l.id !== "agents" && !(l.id === "done" && lanes.done.length) && <div className="is-empty">{l.id === "backlog" ? tr("Nothing waiting. Add one above.") : l.id === "people" ? tr("Nothing for you to do.") : tr("Nothing done lately.")}</div>}
+              {!n && l.id !== "agents" && !(l.id === "done" && lanes.done.length) && <Empty size="sm" center boxed>{l.id === "backlog" ? tr("Nothing waiting. Add one above.") : l.id === "people" ? tr("Nothing for you to do.") : tr("Nothing done lately.")}</Empty>}
             </div>}
           </section>
         );
@@ -810,7 +810,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           </section>
         ) : null;
       })}
-      {!shown.length && data && <div className="is-empty big">{q ? tr("Nothing matches “{q}”.", { q }) : who === "agents" ? tr("No agent works on a to-do.") : tr("Nothing here yet. Add a to-do above.")}</div>}
+      {!shown.length && data && <Empty page boxed>{q ? tr("Nothing matches “{q}”.", { q }) : who === "agents" ? tr("No agent works on a to-do.") : tr("Nothing here yet. Add a to-do above.")}</Empty>}
     </div>
   );
 
@@ -907,7 +907,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
       </div>
       <QuickAdd inputRef={addRef} onAdd={add} groupName={groupOf(group)?.name} />
       <div className="is-body">
-        <div className="is-main">{!data ? <div className="is-empty big">{tr("Loading…")}</div> : view === "board" ? board : list}</div>
+        <div className="is-main">{!data ? <Empty page>{tr("Loading…")}</Empty> : view === "board" ? board : list}</div>
         {current && (
           <Detail
             key={current.id}
@@ -1439,7 +1439,7 @@ function GroupsPanel({ data, multi, onClose, onReload, flash }: { data: IssueLis
           </button>
         </div>
       ))}
-      {!data.groups.length && <div className="is-empty">{tr("No groups yet: + next to the group chips adds one.")}</div>}
+      {!data.groups.length && <Empty size="sm" center boxed>{tr("No groups yet: + next to the group chips adds one.")}</Empty>}
     </div>
   );
 }

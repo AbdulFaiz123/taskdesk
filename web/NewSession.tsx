@@ -19,7 +19,7 @@ import { getCaps } from './caps.ts';
 import { REPEAT_OFF, repeatWords, toCron, type Repeat } from './repeat.ts';
 import { RepeatPicker } from './Repeat.tsx';
 import { useT } from './i18n.ts';
-import { Notice } from "./ui.tsx";
+import { Notice, Empty } from "./ui.tsx";
 
 /**
  * Private (⇧⌘I): the Mac app showing a server can start the task in the Mac's own Taskdesk instead, a private session
@@ -113,7 +113,7 @@ export function FolderPicker({ folders, current, onPick, onClose }: { folders: F
         }}
       />
       <div className="pick-list" ref={listRef}>
-        {rows.length === 0 && <div className="pick-empty">{tr('No folder matches.')}</div>}
+        {rows.length === 0 && <Empty>{tr('No folder matches.')}</Empty>}
         {rows.map((r, i) => {
           const isAuto = r.path === AUTO_FOLDER;
           const section = r.typed || isAuto ? '' : r.recent ? 'Recent' : 'Repositories';

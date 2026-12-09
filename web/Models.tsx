@@ -13,6 +13,7 @@ import {
 } from './defaultModel.ts';
 import { I } from './icons.tsx';
 import { getLang, translate, useT } from './i18n.ts';
+import { Empty } from './ui.tsx';
 
 export type Pick = ModelPick;
 export { AUTO_PICK, isAutoPick };
@@ -107,7 +108,7 @@ export function ModelPicker({
         }}
       />
       <div className="pick-list" ref={listRef}>
-        {rows.length === 0 && <div className="pick-empty">{tr('No model matches.')}</div>}
+        {rows.length === 0 && <Empty>{tr('No model matches.')}</Empty>}
         {rows.map((r, i) => {
           const head = !only && !r.typed && r.provider !== 'auto' && r.provider !== last ? name(r.provider) : null;
           if (!r.typed) last = r.provider;

@@ -2,7 +2,7 @@ import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
-import { InfoTip, Notice, Progress } from './ui.tsx';
+import { Empty, InfoTip, Notice, Progress } from './ui.tsx';
 import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
@@ -1104,7 +1104,7 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
       <div className="dialog palette" onMouseDown={(e) => e.stopPropagation()}>
         <input autoFocus className="pal-input" value={q} onChange={(e) => setQ(e.target.value)} placeholder={tr('Search commands')} spellCheck={false} />
         <div className="pick-list pal-list" ref={listRef}>
-          {shown.length === 0 && <div className="pal-empty">{tr('No command matches.')}</div>}
+          {shown.length === 0 && <Empty center>{tr('No command matches.')}</Empty>}
           {shown.map((c, i) => {
             // Typed: one head above the tasks found by a PR and the settings found (they follow the commands).
             const head = c.group !== lastGroup && (!q.trim() || c.id.startsWith('setting:') || c.id.startsWith('pr-task:')) ? c.group : null;

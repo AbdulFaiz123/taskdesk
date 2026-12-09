@@ -4,7 +4,7 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { I } from "../icons.tsx";
 import { useT } from "../i18n.ts";
-import { badgeClass, buttonClass, dotClass, progressClass, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
+import { badgeClass, buttonClass, dotClass, emptyClass, progressClass, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
 
 type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { className?: string; ref?: Ref<HTMLButtonElement> };
 
@@ -87,6 +87,21 @@ export function Progress({ value, tone = "neutral", size = "md", moving = false,
       <span className="progress-fill" style={{ width: `${v}%`, ...(color ? { background: color } : {}) }} />
       {children}
     </span>
+  );
+}
+
+/** What a list, panel or page says when it has nothing (or is loading). `size="sm"` for a quiet line in a sidebar or
+ *  panel; `center`, `boxed` (a dashed box, a board lane); `page` fills the space and centers `icon`, `title`, the text
+ *  and `actions`. */
+export function Empty({ size = "md", center, boxed, page, icon, title, actions, className, children }: { size?: "sm" | "md"; center?: boolean; boxed?: boolean; page?: boolean; icon?: ReactNode; title?: ReactNode; actions?: ReactNode; className?: string; children?: ReactNode }) {
+  if (!page && !icon && !title && !actions) return <div className={emptyClass(size, { center, boxed }, className)}>{children}</div>;
+  return (
+    <div className={emptyClass(size, { center: center ?? page, boxed, page }, className)}>
+      {icon && <div className="empty-ico" aria-hidden="true">{icon}</div>}
+      {title && <h2 className="empty-title">{title}</h2>}
+      {children && <p className="empty-text">{children}</p>}
+      {actions && <div className="empty-actions">{actions}</div>}
+    </div>
   );
 }
 

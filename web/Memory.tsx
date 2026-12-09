@@ -6,6 +6,7 @@ import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type Memory
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping } from "./typing.ts";
 import { uiLocale, useT } from "./i18n.ts";
+import { Empty } from "./ui.tsx";
 
 const MODES: [MemoryMode, string, string][] = [
   ["taskdesk", "Taskdesk memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"],
@@ -169,7 +170,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
             </button>
           </div>
         )}
-        {shown.length === 0 && <div className="mrow muted mem-empty">{state.notes.length ? tr("No note matches.") : tr("No notes yet. Agents save what you tell them to remember, and the nightly run adds what the day taught.")}</div>}
+        {shown.length === 0 && <Empty>{state.notes.length ? tr("No note matches.") : tr("No notes yet. Agents save what you tell them to remember, and the nightly run adds what the day taught.")}</Empty>}
         {shown.map((n) => (
           <NoteRow key={n.name} note={n} open={open === n.name} onToggle={() => setOpen(open === n.name ? null : n.name)} onForget={() => forget(n.name)} onSaved={() => void load()} flash={flash} />
         ))}

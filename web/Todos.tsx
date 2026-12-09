@@ -14,6 +14,7 @@ import { I } from "./icons.tsx";
 import { getCaps } from "./caps.ts";
 import { BUCKETS, GROUP_COLORS, REMIND_STEPS, bucketOf, byDue, dueLabel, hasTime, remindLabel, type Bucket } from "./todos.ts";
 import { CloseButton, Surface } from "./surface.tsx";
+import { Empty } from "./ui.tsx";
 
 const store = {
   get: (k: string) => {
@@ -290,7 +291,7 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
               <I.plus /> {tr("New to-do")}
             </button>
           </div>
-          {openRows.length === 0 && <div className="todos-empty">{filter === "all" ? tr("All done.") : tr("Nothing open in this group.")}</div>}
+          {openRows.length === 0 && <Empty size="sm" className="todos-empty">{filter === "all" ? tr("All done.") : tr("Nothing open in this group.")}</Empty>}
           {BUCKETS.filter((b) => byBucket.has(b)).map((b) => (
             <div key={b} className="todo-bucket">
               <button
