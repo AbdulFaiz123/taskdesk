@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { buttonClass, iconButtonClass, badgeClass, noticeClass, BUTTON_VARIANTS, BUTTON_SIZES, BADGE_TONES, NOTICE_TONES, ICON_BUTTON_SIZES, DOT_TONES, dotClass, PROGRESS_TONES, PROGRESS_SIZES, progressClass, emptyClass, chipClass, menuClass } from "./classes.ts";
+import { buttonClass, iconButtonClass, badgeClass, noticeClass, BUTTON_VARIANTS, BUTTON_SIZES, BADGE_TONES, NOTICE_TONES, ICON_BUTTON_SIZES, DOT_TONES, dotClass, PROGRESS_TONES, PROGRESS_SIZES, progressClass, emptyClass, chipClass, menuClass, cardClass } from "./classes.ts";
 
 test("buttonClass: the classes web/styles.css styles", () => {
   assert.equal(buttonClass(), "btn");
@@ -30,6 +30,7 @@ test("every variant, size and tone has its CSS rule", () => {
   for (const t of DOT_TONES) assert.ok(has(`.dot.${t}`), `.dot.${t}`);
   for (const t of PROGRESS_TONES) if (t !== "neutral") assert.ok(has(`.progress.${t}`), `.progress.${t}`);
   for (const c of ["on", "sm", "square"]) assert.ok(has(`.chip-btn.${c}`), `.chip-btn.${c}`);
+  for (const c of ["sm", "interactive", "selected"]) assert.ok(has(`.card.${c}`), `.card.${c}`);
   for (const c of [".menu,", ".menu.up", ".menu-sep", ".menu-group", ".menu-label"]) assert.ok(has(c), c);
   for (const c of ["sm", "center", "boxed", "page"]) assert.ok(has(`.empty.${c}`), `.empty.${c}`);
   for (const z of PROGRESS_SIZES) if (z !== "md") assert.ok(has(`.progress.${z}`), `.progress.${z}`);
@@ -57,6 +58,11 @@ test("emptyClass: size and layout flags", () => {
   assert.equal(emptyClass(), "empty");
   assert.equal(emptyClass("sm", { center: true, boxed: true }, "x"), "empty sm center boxed x");
   assert.equal(emptyClass("md", { page: true }), "empty page");
+});
+
+test("cardClass: size, interactive, selected", () => {
+  assert.equal(cardClass(), "card");
+  assert.equal(cardClass("sm", { interactive: true, selected: true }, "x"), "card sm interactive selected x");
 });
 
 test("menuClass: up and extra", () => {

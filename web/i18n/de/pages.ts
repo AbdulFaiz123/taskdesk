@@ -36,6 +36,8 @@ export const DE_PAGES: Record<string, string> = {
   'Empty states': 'Leere Zustände',
   'Segmented and chips': 'Segmente und Chips',
   'Menus': 'Menüs',
+  'Cards': 'Karten',
+  '<Card>: a surface for a block of content, or with onClick a whole card that is a choice (hover lift, focus ring). sm for tiles; selected for the picked one of a set.': '<Card>: eine Fläche für einen Inhaltsblock, oder mit onClick eine ganze Karte als Auswahl (hebt sich beim Hovern, Fokusring). sm für Kacheln; selected für die gewählte Karte einer Gruppe.',
   '<Menu>: a small popover of actions (⋯ menus, sort, context menus). Plain buttons inside, an icon first, the key at the right, <MenuSep /> between groups.': '<Menu>: ein kleines Popover mit Aktionen (⋯-Menüs, Sortieren, Kontextmenüs). Darin einfache Buttons, ein Icon vorne, die Taste rechts, <MenuSep /> zwischen Gruppen.',
   '<Segmented>: one pick out of a few (a radio group), or tabs over one view with an optional count. <Chip>: a round toggle in a row of choices.': '<Segmented>: eine Wahl aus wenigen (eine Radiogruppe) oder Tabs über einer Ansicht, mit optionaler Anzahl. <Chip>: ein runder Schalter in einer Reihe von Möglichkeiten.',
   'Period': 'Zeitraum',

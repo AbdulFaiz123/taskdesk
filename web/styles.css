@@ -232,7 +232,6 @@ kbd { display: inline-grid; flex: none; white-space: nowrap; place-items: center
 .compact-summary > :last-child { margin-bottom: 0; }
 
 /* Cards: question and finished */
-.card { background: var(--surface); border-radius: var(--radius-md); box-shadow: var(--shadow-card); padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
 .card.faded .card-head { color: var(--ink-muted); }
 .card-head { display: flex; align-items: center; gap: 8px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.02em; }
 .card-icon { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--action); color: var(--on-action); }
@@ -1574,7 +1573,7 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 /* The cards (docs/cards.md, web/Dock.tsx): the open cards at the end of the chat's stream, whole (no height limit, no
    scroll of their own), Up next, the Now line and Your to-dos. */
 .dock { width: 100%; }
-.dock-card { background: var(--surface); border-radius: var(--radius-md); box-shadow: var(--shadow-card); display: flex; flex-direction: column; }
+.dock-card { background: var(--surface); border-radius: var(--radius-md); border: 1px solid var(--line); display: flex; flex-direction: column; }
 .dock-head { flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 16px 0; min-width: 0; }
 .dock-title { flex: none; display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.02em; }
 .dock-opt-wrap > .opt-pick { background: transparent; box-shadow: none; width: 32px; }
@@ -2109,7 +2108,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 /* Settings › Usage (⇧Y, Usage.tsx): quiet bars per person, kind and category, a day chart and the top tasks. */
 /* Usage's key figures and rows wrap when the pane is narrow (a narrow window, the panel open), not only on a phone. */
 .usum { display: flex; flex-wrap: wrap; gap: 10px; }
-.usum > div { flex: 1 1 130px; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+.usum > .card { flex: 1 1 130px; min-width: 0; gap: 2px; padding: 10px 14px; }
 .usum b { font-size: var(--fs-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
 .usum .muted { font-size: var(--fs-xs); }
 .ubar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: var(--fs-sm); }
@@ -2235,8 +2234,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 }
 .bots-intro { max-width: 640px; margin: -6px 0 18px; color: var(--ink-muted); line-height: 1.5; }
 .bots-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
-.bot-card:hover { transform: translateY(-1px); box-shadow: 0 0 0 1px var(--ink-faint), var(--shadow-card); }
-.bot-card.needs { box-shadow: 0 0 0 1.5px var(--action), var(--shadow-card); }
 .bot-card:hover .bot-face.big { transform: rotate(-8deg) scale(1.08); }
 .bot-face.big { font-size: var(--fs-3xl); line-height: 32px; width: 34px; transition: transform 0.2s ease; }
 .bot-card-top { display: flex; align-items: center; gap: 12px; }
@@ -2245,11 +2242,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bot-sub { font-size: var(--fs-xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bot-gear { padding: 4px; opacity: 0; transition: opacity 0.12s; }
 .bot-card:hover .bot-gear, .bot-gear:focus-visible { opacity: 1; }
-.bot-metric { font-size: var(--fs-base); line-height: 1.35; }
-.bot-foot { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-xs); color: var(--ink-muted); font-variant-numeric: tabular-nums; }
 .bot-job { font-size: var(--fs-xs); color: var(--ink-muted); line-height: 1.45; }
-.bot-card.add { align-items: center; justify-content: center; flex-direction: row; min-height: 120px; color: var(--ink-muted); background: transparent; box-shadow: inset 0 0 0 1.5px var(--line); border: 0; }
-.bot-card.add:hover { color: var(--ink); box-shadow: inset 0 0 0 1.5px var(--ink-faint); }
 
 .bot-tiles { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) auto; gap: 10px; align-items: start; padding: 10px 16px; border-bottom: 1px solid var(--line); flex: none; }
 .bot-tiles-gear { padding: 6px 2px; }
@@ -2391,8 +2384,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .msg-user.other { background: transparent; padding: 0; }
 .msg-row.user:has(> .msg-line > .msg-user.other) { align-self: flex-start; align-items: flex-start; max-width: 100%; }
 .msg-author { display: flex; align-items: center; margin: -1px 0 4px; font-weight: 500; color: var(--ink-muted); font-size: var(--fs-xs); gap: 5px; }
-.card, .dock-card { border-radius: var(--radius-md); box-shadow: none; border: 1px solid var(--line); background: var(--surface); }
-.card.faded { background: transparent; border-color: var(--line); box-shadow: none; }
 .dock-opt { flex: 1; min-width: 0; display: flex; align-items: flex-start; gap: 10px; text-align: left; padding: 9px 12px; color: var(--ink); font: inherit; border-radius: 6px; box-shadow: none; border: 1px solid var(--line); background: var(--surface); }
 .dock-opt:hover { background: var(--surface-hover); }
 .dock-opt.first { color: var(--on-action); box-shadow: none; border-color: transparent; background: var(--action); }
@@ -2410,7 +2401,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bot-tile .bot-bar.big { margin-top: 4px; position: absolute; left: 10px; right: 10px; bottom: 3px; margin: 0; height: 2px; }
 .bot-tile-s { font-size: var(--fs-xs); color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; display: none; position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; right: 0; padding: 6px 10px; white-space: normal; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); box-shadow: 0 4px 16px -4px rgb(0 0 0 / 0.12); }
 .bot-tile:hover .bot-tile-s { display: block; }
-.bot-card { position: relative; display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; background: var(--surface); text-align: left; color: var(--ink); cursor: pointer; transition: transform 0.12s ease, box-shadow 0.12s ease; border-radius: var(--radius-md); box-shadow: none; border: 1px solid var(--line); }
+.bot-card { position: relative; gap: 10px; }
 
 /* Header quick actions (Next, Later, Archive, Details) as buttons while the header has room; else only the "…" menu. */
 .chat-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); -webkit-app-region: drag; anchor-name: --chat-head; height: var(--bar-h); padding: 0 12px 0 20px; container-type: inline-size; container-name: chathead; }
@@ -2819,13 +2810,12 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .hire-job:focus { box-shadow: 0 0 0 1.5px var(--ink-muted); }
 .hire-field { display: flex; flex-direction: column; gap: 5px; font-size: var(--fs-xs); color: var(--ink-muted); flex: 1; min-width: 0; }
 .hire-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
-.hire-card, .hire-blank { display: flex; gap: 10px; align-items: flex-start; text-align: left; border: 0; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); padding: 12px; color: var(--ink); font: inherit; cursor: pointer; transition: box-shadow 0.1s, transform 0.1s; }
-.hire-card:hover, .hire-blank:hover { box-shadow: 0 0 0 1.5px var(--ink-muted); transform: translateY(-1px); }
+.hire-card, .hire-blank { flex-direction: row; gap: 10px; align-items: flex-start; }
 .hire-card-face { font-size: var(--fs-2xl); line-height: 1; padding-top: 2px; }
 .hire-card-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .hire-card-main b { font-size: var(--fs-sm); }
 .hire-card-tag { font-size: var(--fs-xs); color: var(--ink-muted); line-height: 1.4; }
-.hire-blank { align-items: center; padding: 16px; box-shadow: 0 0 0 1.5px dashed var(--line); background: var(--surface-strong); }
+.hire-blank { align-items: center; padding: 16px; border-style: dashed; background: var(--surface-strong); }
 .hire-blank .hire-card-face { font-size: var(--fs-3xl); }
 .hire-blank-go { margin-left: auto; white-space: nowrap; font-size: var(--fs-sm); font-weight: 600; }
 .hire-area { display: flex; flex-direction: column; }
@@ -2846,7 +2836,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .phone .hire-split { grid-template-columns: 1fr; }
 .hire-list-sub { display: block; margin: 8px 0 2px 8px; font-size: var(--fs-2xs); color: var(--ink-faint); }
 .hire-none { margin: 8px; font-size: var(--fs-xs); color: var(--ink-muted); }
-.hire-blank:focus-visible, .hire-card:focus-visible, .hire-item:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
+.hire-item:focus-visible { outline: 2px solid var(--action); outline-offset: 2px; }
 .work-rmore .link-btn.danger:hover { color: var(--danger); }
 /* Hire a Bot: readiness badges, where it works, what comes next (web/HireBot.tsx). */
 .hire-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }

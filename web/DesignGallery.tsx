@@ -5,7 +5,7 @@
 import { useEffect, useState } from "react";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, CloseX, Chip, Dialog, Dot, Empty, Icon, IconButton, Kbd, Menu, MenuSep, Notice, Progress, Segmented, Select, Spinner, Switch, type IconName } from "./ui.tsx";
+import { Badge, Button, Card, CloseX, Chip, Dialog, Dot, Empty, Icon, IconButton, Kbd, Menu, MenuSep, Notice, Progress, Segmented, Select, Spinner, Switch, type IconName } from "./ui.tsx";
 import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS, DOT_TONES, NOTICE_TONES, PROGRESS_SIZES, PROGRESS_TONES } from "./ui/classes.ts";
 import { groupTokens, type TokenRow } from "./designsystem.ts";
 import { SetupRail } from "./SetupChecklist.tsx";
@@ -248,6 +248,22 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
         <div className="dg-stack">
           <SegDemo />
           <ChipDemo />
+        </div>
+      </Section>
+      <Section id="card" title={tr("Cards")} note={tr("<Card>: a surface for a block of content, or with onClick a whole card that is a choice (hover lift, focus ring). sm for tiles; selected for the picked one of a set.")}>
+        <div className="dg-cards">
+          <Card>
+            <b>{tr("Blank Bot")}</b>
+            <span className="muted">{tr("Describe any job in your own words. The Bot works out its name, schedule and how much it does alone with you in its chat.")}</span>
+          </Card>
+          <Card size="sm" onClick={() => {}}>
+            <b>{tr("Templates")}</b>
+            <span className="muted">{tr("Ready-made Bots. Pick one, then change anything before you create it.")}</span>
+          </Card>
+          <Card size="sm" selected onClick={() => {}}>
+            <b>{tr("Recommended")}</b>
+            <span className="muted">{tr("model calls")}</span>
+          </Card>
         </div>
       </Section>
       <Section id="menu" title={tr("Menus")} note={tr("<Menu>: a small popover of actions (⋯ menus, sort, context menus). Plain buttons inside, an icon first, the key at the right, <MenuSep /> between groups.")}>

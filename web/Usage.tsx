@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import { api, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { Progress, Select, Segmented, Badge } from "./ui.tsx";
+import { Progress, Select, Segmented, Badge, Card } from "./ui.tsx";
 import { personColor, personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
 import { getLang, langLocale, t, uiLocale, useT } from "./i18n.ts";
@@ -263,31 +263,31 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
       {s && (
         <>
           <div className="usum">
-            <div data-tip={`${tr("What all these tokens cost at list price. For Claude accounts it shows how fast the limits fill, not money.")} ${priceNote(s)}`}>
+            <Card size="sm" data-tip={`${tr("What all these tokens cost at list price. For Claude accounts it shows how fast the limits fill, not money.")} ${priceNote(s)}`}>
               <b>{money(s.total.cost)}</b>
               <span className="muted">{s.scope === "all" ? tr("list price · everyone") : tr("list price · your tasks")}</span>
-            </div>
-            <div data-tip={`${tr("Money really spent in these {n} days: the subscriptions (Claude accounts, and the ChatGPT and Google AI plans behind Codex and Antigravity: each plan's list price, spread over the days; discounts not included) {subs} + calls paid per use (OpenRouter, an API key, a custom endpoint) {perUse}. Local models are free.", { n: s.days, subs: money(s.total.subscriptions), perUse: money(s.total.perUse) })} ${priceNote(s)}`}>
+            </Card>
+            <Card size="sm" data-tip={`${tr("Money really spent in these {n} days: the subscriptions (Claude accounts, and the ChatGPT and Google AI plans behind Codex and Antigravity: each plan's list price, spread over the days; discounts not included) {subs} + calls paid per use (OpenRouter, an API key, a custom endpoint) {perUse}. Local models are free.", { n: s.days, subs: money(s.total.subscriptions), perUse: money(s.total.perUse) })} ${priceNote(s)}`}>
               <b>{money(s.total.paid)}</b>
               <span className="muted">{tr("actually paid")}{s.fees.some((f) => s.plans[f.vendor ?? "claude"]?.error) ? ` · ${tr("plan prices unavailable")}` : s.fees.some((f) => !f.plan) ? ` · ${tr("some plans not set")}` : ""}</span>
-            </div>
+            </Card>
             {month && (
-              <div>
+              <Card size="sm">
                 <b>{money(s.total.cost / Math.max(1, fillMonth(s, month).length))}</b>
                 <span className="muted">{tr("a day on average")}</span>
-              </div>
+              </Card>
             )}
-            <div>
+            <Card size="sm">
               <b>{s.total.calls.toLocaleString(loc())}</b>
               <span className="muted">{tr("model calls")}</span>
-            </div>
+            </Card>
             {s.change && s.change.afterHours >= 6 && (
-              <div data-tip={tr("Compaction at 400k, cache-stable workflow runs and the Opus/Sonnet router went live on 3 Dec.")}>
+              <Card size="sm" data-tip={tr("Compaction at 400k, cache-stable workflow runs and the Opus/Sonnet router went live on 3 Dec.")}>
                 <b>
                   {money(s.change.beforePerDay)} → {money(s.change.afterPerDay)}
                 </b>
                 <span className="muted">{tr("a day: before → since 3 Dec")}</span>
-              </div>
+              </Card>
             )}
           </div>
           <SetGroup title={month ? monthName(month) : tr("Per day")}>

@@ -4,7 +4,7 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { I } from "../icons.tsx";
 import { useT } from "../i18n.ts";
-import { badgeClass, buttonClass, chipClass, dotClass, emptyClass, menuClass, progressClass, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
+import { badgeClass, buttonClass, cardClass, chipClass, dotClass, emptyClass, menuClass, progressClass, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
 
 type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { className?: string; ref?: Ref<HTMLButtonElement> };
 
@@ -134,6 +134,23 @@ export function Chip({ on, tab = false, size = "md", square = false, className, 
     <button type={type} className={chipClass(!!on, size, square, className)} {...state} {...rest}>
       {children}
     </button>
+  );
+}
+
+/** A card: a surface for a block of content, or with `onClick` a choice (it is then a <button>, `interactive`).
+ *  `selected` marks the picked card of a set (give the set role radiogroup and the cards role radio when it is one). */
+export function Card({ size = "md", selected = false, as, className, children, onClick, type = "button", ref, ...rest }: Omit<ButtonHTMLAttributes<HTMLElement>, "type"> & { size?: "sm" | "md"; selected?: boolean; as?: "div" | "section" | "article"; type?: "button" | "submit"; ref?: Ref<HTMLButtonElement> }) {
+  if (onClick && !as)
+    return (
+      <button type={type} className={cardClass(size, { interactive: true, selected }, className)} onClick={onClick} ref={ref} {...rest}>
+        {children}
+      </button>
+    );
+  const Tag = as ?? "div";
+  return (
+    <Tag className={cardClass(size, { interactive: !!onClick, selected }, className)} onClick={onClick} ref={ref as Ref<never>} {...rest}>
+      {children}
+    </Tag>
   );
 }
 

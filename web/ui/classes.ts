@@ -67,6 +67,12 @@ export function menuClass(up = false, extra?: string) {
   return join("menu", up && "up", extra);
 }
 
+/** `.card`: a surface for a block of content or a choice. sm: 12 px padding (tiles, small picks); `interactive`
+ *  when the whole card is a button (hover lift, focus ring); `selected` for the picked one of a set. */
+export function cardClass(size: "sm" | "md" = "md", opts: { interactive?: boolean; selected?: boolean } = {}, extra?: string) {
+  return join("card", size === "sm" && "sm", opts.interactive && "interactive", opts.selected && "selected", extra);
+}
+
 /** Every variant a part has, for the gallery (#/design) and the tests. */
 export const BUTTON_VARIANTS: ButtonVariant[] = ["primary", "outline", "ghost", "danger", "danger-solid"];
 export const BUTTON_SIZES: ButtonSize[] = ["sm", "md", "lg"];

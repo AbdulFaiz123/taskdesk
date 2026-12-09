@@ -10,7 +10,7 @@ import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
 import { Avatar } from "./Team.tsx";
-import { InfoTip, Select, Dot, Progress, Badge } from "./ui.tsx";
+import { InfoTip, Select, Dot, Progress, Badge, Card } from "./ui.tsx";
 import { Page } from "./Page.tsx";
 import { BotFace, BotFaceEdit, FacePicker, faceText } from "./BotFace.tsx";
 import { agoText } from "./ago.ts";
@@ -336,7 +336,7 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
           </p>
           <div className="bots-grid">
             {TEMPLATES.filter((t) => t.popular).map((t) => (
-              <button type="button" key={t.id} className="bot-card tpl" onClick={() => onHire(t)}>
+              <Card key={t.id} className="bot-card tpl" onClick={() => onHire(t)}>
                 <span className="bot-card-top">
                   <span className="bot-face big"><BotFace face={t.face} /></span>
                   <span className="bot-card-title">
@@ -345,7 +345,7 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
                   </span>
                 </span>
                 <span className="bot-job">{tr(t.tagline)}</span>
-              </button>
+              </Card>
             ))}
           </div>
           <button type="button" className="btn sm" onClick={() => onHire()} data-tip={tr("Hire a Bot · ⇧N")}>{tr("All templates, or describe your own")}</button>

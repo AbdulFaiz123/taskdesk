@@ -17,7 +17,7 @@ import type { HireChosen } from "./botdir.ts";
 import { AUTO_FOLDER, FolderPicker } from "./NewSession.tsx";
 import { folderName, tildify } from "./md.tsx";
 import { t, useT, useTN } from "./i18n.ts";
-import { Badge } from "./ui.tsx";
+import { Badge, Card } from "./ui.tsx";
 
 /** Where the Bot works; a field left out: the Bot picks it (company and team only when clear, the folder: its own). */
 export type Details = { company?: string; unit?: string; cwd?: string };
@@ -198,14 +198,14 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
   if (!chosen)
     return (
       <Page title={tr("Hire a Bot")} lede={tr("A Bot is a teammate with a standing job: it wakes up on its own and asks you only when it must. Start blank, or from a ready-made Bot you can adjust.")} onBack={onClose} className="bot-page hire-wide">
-        <button type="button" ref={blankRef} className="hire-blank" onClick={() => pick()} data-tip={tr("Start blank · ↵")}>
+        <Card size="sm" ref={blankRef} className="hire-blank" onClick={() => pick()} data-tip={tr("Start blank · ↵")}>
           <span className="hire-card-face">✨</span>
           <span className="hire-card-main">
             <b>{tr("Blank Bot")}</b>
             <span className="hire-card-tag">{tr("Describe any job in your own words. The Bot works out its name, schedule and how much it does alone with you in its chat.")}</span>
           </span>
           <span className="hire-blank-go">{tr("Start →")}</span>
-        </button>
+        </Card>
         <div className="hire-tplhead">
           <b>{tr("Templates")}</b>
           <span>{tr("Ready-made Bots. Pick one, then change anything before you create it.")}</span>
@@ -216,14 +216,14 @@ export function HireBot({ start, companies, units, onClose, onBuild }: { start?:
               <h3 className="hire-h3">{tr(a)}</h3>
               <div className="hire-grid">
                 {ts.map((t) => (
-                  <button type="button" key={t.id} className="hire-card" onClick={() => pick(t)}>
+                  <Card size="sm" key={t.id} className="hire-card" onClick={() => pick(t)}>
                     <span className="hire-card-face"><BotFace face={t.face} /></span>
                     <span className="hire-card-main">
                       <b>{tr(t.name)}</b>
                       <span className="hire-card-tag">{tr(t.tagline)}</span>
                       <NeedBadge t={t} need={need} />
                     </span>
-                  </button>
+                  </Card>
                 ))}
               </div>
             </section>

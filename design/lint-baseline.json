@@ -59,7 +59,7 @@
   },
   "web/Bots.tsx": {
     "btn-class": 7,
-    "button-raw": 17
+    "button-raw": 16
   },
   "web/Browser.tsx": {
     "btn-class": 27,
@@ -107,7 +107,7 @@
   },
   "web/HireBot.tsx": {
     "btn-class": 2,
-    "button-raw": 7,
+    "button-raw": 5,
     "dialog-raw": 1
   },
   "web/ImportComputer.tsx": {
@@ -386,7 +386,7 @@
     "font-size-raw": 24,
     "radius-raw": 136,
     "selector-dup": 11,
-    "styles-rule": 2795,
+    "styles-rule": 2785,
     "z-index-raw": 36
   }
 }
