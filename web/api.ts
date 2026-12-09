@@ -70,6 +70,8 @@ export type Task = {
   /** The label of the open approval card (a passkey OK): the lists show "Passkey". */
   approval?: string | null;
   /** Open to-dos of the newest done card (`i`: index on the card); they stay after Archive (Your to-dos). */
+  /** The GitHub PRs its chat links, "owner/repo#123" (web/prs.ts). */
+  prs?: string[];
   openTodos?: { i: number; text: string; due?: string; remind?: number[]; group?: string; agentTask?: string }[];
   doneTodos?: { i: number; text: string; at: number }[];
   /** While the agent works: what it does right now (server/now.ts). */

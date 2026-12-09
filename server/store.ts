@@ -11,6 +11,7 @@ import { openApproval, type Approval } from './approval.ts';
 import type { Bot } from './bots.ts';
 import type { JobLast, WorkItem } from './worklist.ts';
 import { EDIT_TOOLS, gitOf } from './gitplace.ts';
+import { addPrs, prsIn } from '../web/prs.ts';
 import { doneTodosOf, isPlanTool, nowOf, openTodosOf, planOf, type PlanItem } from './now.ts';
 
 import type { SessionCommand } from '../web/slash.ts';
@@ -173,6 +174,9 @@ export type Task = {
   /** Multiplayer: people besides the owner who follow a task a Bot started: the Bot's manager and team (and the
    *  followers of a task such a task started). It shows in their Mine list and its cards reach them (web/view.ts). */
   followers?: string[];
+  /** The GitHub PRs the task's chat links, "owner/repo#123", newest last (web/prs.ts): the sidebar search and ⌘K find
+   *  the task by them. */
+  prs?: string[];
   /** The Claude account the session runs on (null = the default order). */
   account?: string | null;
   /** An account the person picked for this task; it stays on it (null = none). */
@@ -597,7 +601,47 @@ export function addEvent(taskId: string, input: EventInput): ChatEvent {
   if (ev.kind === 'done') syncTodos(taskId);
   if (ev.kind === 'done' || ev.kind === 'user') plans.delete(taskId);
   if (ev.kind === 'tool') syncNow(taskId, ev);
+  syncPrs(taskId, JSON.stringify(input));
   return ev;
+}
+
+/** Keeps Task.prs in step with the PR links of the chat (web/prs.ts). Not updateTask: it must not move the task in the
+ *  lists. */
+function syncPrs(taskId: string, text: string) {
+  const found = prsIn(text);
+  if (!found.length) return;
+  const task = getTask(taskId);
+  const next = task && addPrs(task.prs, found);
+  if (!task || !next) return;
+  task.prs = next;
+  save();
+  emit({ type: 'task', task });
+}
+
+/** Tasks from before Task.prs: their PRs from their events, once (`prs-indexed` in the data folder), in the background
+ *  a task at a time so the start is not held up. */
+export async function indexPrs(): Promise<void> {
+  const mark = path.join(DATA_DIR, 'prs-indexed');
+  if (fs.existsSync(mark)) return;
+  for (const t of [...tasks]) {
+    let text = '';
+    try {
+      text = await fs.promises.readFile(eventsFile(t.id), 'utf8');
+    } catch {
+      continue;
+    }
+    const next = addPrs(t.prs, prsIn(text));
+    if (next) {
+      t.prs = next;
+      emit({ type: 'task', task: t });
+    }
+  }
+  save();
+  try {
+    fs.writeFileSync(mark, `${new Date().toISOString()}\n`);
+  } catch {
+    // read-only data: it runs again at the next start
+  }
 }
 
 /** How often a task's events were changed in place (patchEvent): indexes over them (routes/media.ts) build again. */
@@ -614,6 +658,7 @@ export function patchEvent(taskId: string, eventId: string, fields: Record<strin
   }
   Object.assign(ev, fields);
   appendEventLine(taskId, `${JSON.stringify({ patch: eventId, fields })}\n`);
+  syncPrs(taskId, JSON.stringify(fields));
   // `patch`: an update of an event already sent (a card answered or closed), not a new one (channels.ts sends only new ones).
   emit({ type: 'event', taskId, event: ev, patch: true });
   if (ev.kind === 'ask') syncAsking(taskId);

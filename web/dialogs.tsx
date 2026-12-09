@@ -1067,8 +1067,8 @@ export function CommandPalette({ commands, extra, onRun, onClose }: { commands: 
         <div className="pick-list pal-list" ref={listRef}>
           {shown.length === 0 && <div className="pal-empty">No command matches.</div>}
           {shown.map((c, i) => {
-            // Typed: one head above the settings found (they follow the commands).
-            const head = c.group !== lastGroup && (!q.trim() || c.id.startsWith('setting:')) ? c.group : null;
+            // Typed: one head above the tasks found by a PR and the settings found (they follow the commands).
+            const head = c.group !== lastGroup && (!q.trim() || c.id.startsWith('setting:') || c.id.startsWith('pr-task:')) ? c.group : null;
             lastGroup = c.group;
             return (
               <div key={c.id}>

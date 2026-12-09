@@ -17,6 +17,7 @@ import {
 import { Chat, EXPLAIN, PICK_SEND, PICK_TOGGLE, type CardRef } from "./Chat.tsx";
 import { DROP_QUOTE, QUOTE_MSG, QUOTE_SELECTION } from "./quote.ts";
 import { OPEN_FIND } from "./find.ts";
+import { hasPr, prQuery } from "./prs.ts";
 import {
   AccountSwitch,
   TaskModel,
@@ -1972,11 +1973,13 @@ export function App() {
 
   const byTab = useMemo(() => {
     const q = query.trim().toLowerCase();
+    const pr = prQuery(q); // "#123", "repo#123", a PR link (web/prs.ts)
     const match = (t: Task) =>
       !q ||
       t.title.toLowerCase().includes(q) ||
       t.cwd.toLowerCase().includes(q) ||
-      t.prompt.toLowerCase().includes(q);
+      t.prompt.toLowerCase().includes(q) ||
+      (!!pr && hasPr(t.prs, pr));
     // Newest in its list on top; a task keeps its place while it stays in a list (viewAt, server store.ts).
     const sort = (a: Task, b: Task) => (b.viewAt ?? b.updatedAt) - (a.viewAt ?? a.updatedAt);
     const out: Record<View, Task[]> = {
@@ -5104,7 +5107,26 @@ export function App() {
   const settingRows = settingsRows(settingsSections, searchCtx, catalogEntries(mp));
   const settingCommands = (q: string): PaletteCommand[] =>
     searchSettings(q, settingRows, 8).map((h) => ({ id: `setting:${h.key}`, label: h.isSection ? `${h.label} settings` : h.label, group: "Settings", hint: [h.sectionLabel, h.group].filter((x) => x && x !== h.label).join(" › ") }));
+  // ⌘K finds a task by its pull request: a PR number, "repo#123" or the PR's link (web/prs.ts, Task.prs).
+  const prTaskCommands = (q: string): PaletteCommand[] => {
+    const pr = prQuery(q);
+    if (!pr) return [];
+    return filterTasks(tasks, who)
+      .filter((t) => hasPr(t.prs, pr))
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 8)
+      .map((t) => ({ id: `pr-task:${t.id}`, label: t.title, group: "Tasks", hint: (t.prs ?? []).filter((p) => hasPr([p], pr)).join(", ") }));
+  };
+  const paletteExtra = (q: string): PaletteCommand[] => [...prTaskCommands(q), ...settingCommands(q)];
   const runPalette = (id: string) => {
+    if (id.startsWith("pr-task:")) {
+      const t = tasksRef.current.find((x) => x.id === id.slice("pr-task:".length));
+      if (!t) return;
+      setCreating(false);
+      setTab(viewOf(t, Date.now()));
+      setSelected(t.id);
+      return;
+    }
     if (!id.startsWith("setting:")) return runCmd(id);
     const h = settingRows.find((r) => `setting:${r.key}` === id);
     if (!h) return;
@@ -5881,7 +5903,7 @@ export function App() {
       {palette && (
         <CommandPalette
           commands={commands}
-          extra={settingCommands}
+          extra={paletteExtra}
           onRun={runPalette}
           onClose={() => setPalette(false)}
         />
