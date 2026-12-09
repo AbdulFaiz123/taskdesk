@@ -73,6 +73,19 @@ export function cardClass(size: "sm" | "md" = "md", opts: { interactive?: boolea
   return join("card", size === "sm" && "sm", opts.interactive && "interactive", opts.selected && "selected", extra);
 }
 
+/** How much of a Progress bar is filled: the value clamped to 0–100, and anything that is not a number empty. The
+ *  phones have the same rule (web/ui/parts.cases.json). */
+export function progressValue(value: number | null | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : 0;
+}
+
+/** A Notice's role for screen readers: danger is an alert, everything else a status (web/ui/parts.cases.json). */
+export function noticeRole(tone: NoticeTone): "alert" | "status" {
+  return tone === "danger" ? "alert" : "status";
+}
+
+export const CHIP_SIZES: ("sm" | "md")[] = ["sm", "md"];
+
 /** Every variant a part has, for the gallery (#/design) and the tests. */
 export const BUTTON_VARIANTS: ButtonVariant[] = ["primary", "outline", "ghost", "danger", "danger-solid"];
 export const BUTTON_SIZES: ButtonSize[] = ["sm", "md", "lg"];

@@ -15,7 +15,7 @@ what checks them.
 | Icons | `web/icons.tsx`, used by name: `<Icon name="archive" />` |
 | The shared CSS rules | `web/styles.css` (base rules and "Shared parts in the shadcn style"), one file per feature in `web/css/` |
 | Every token and part in all its states | the gallery in the app: `#/design`, G D, ⌘K "Design system" |
-| iPhone and Android | `ios/Taskdesk/Theme.swift`, `android/…/ui/Theme.kt`: their values must match `design/tokens.json` |
+| iPhone and Android | `ios/Taskdesk/Theme.swift`, `android/…/ui/Theme.kt`: their values must match `design/tokens.json`. Both have the web's `Notice`, `Chip`, `Dot` and `Progress` with the same tones and sizes (Swift: `Notice`, `Chip`, `Dot`, `PartProgress`; Kotlin: `Notice`, `Chip`, `Dot`, `Progress`); `web/ui/parts.cases.json` is their spec, checked by `web/ui/parts.test.ts` (the CSS), `PartsTests` (iOS) and `PartsTest` (Android) |
 
 ## Building new UI
 
@@ -29,7 +29,8 @@ what checks them.
 4. A value that is not a token yet: add it to `design/tokens.json`, run `node scripts/tokens.mjs`, and use the
    variable. A phone app that needs another value names why in the token's `mobile` entry.
 5. A new shared part goes into `web/ui/parts.tsx` with its classes in `web/ui/classes.ts` (and a test), and into the
-   gallery (`web/DesignGallery.tsx`). Add its class to the lint's `part-class` rule (`scripts/design-lint.mjs`), so new code
+   gallery (`web/DesignGallery.tsx`). A part the phones draw too: its tones, sizes and colour tokens go into
+   `web/ui/parts.cases.json`, and Theme.swift and Theme.kt get it under the same name. Add its class to the lint's `part-class` rule (`scripts/design-lint.mjs`), so new code
    uses the component instead of the class.
 6. Something that truly cannot follow a rule (a brand color of another product, a canvas drawing): put
    `design-lint: allow <reason>` on that line.
@@ -52,6 +53,9 @@ problem fails; a fixed one asks you to lower the baseline (`--update`), so it ca
 ## Open points
 
 - The phone apps use the web's zinc colors. Their page background is the web's `--sidebar` tone, so white cards
-  stand off it. The one named difference left is the amber of priority tasks (`prio`, `prio-soft`): darker on the
-  phones, because there the ⚡ and the time left are small text.
+  stand off it. The named differences (each with its reason in `design/tokens.json`, `mobile`): the amber of priority
+  tasks (`prio`, `prio-soft`), darker on the phones, because there the ⚡ and the time left are small text; `live`,
+  the phones' green for a running task; `action`, ink on the phones (no blue accent there).
+- On the phones the parts exist, but most screens still draw their own dots, bars and notes: move them to the parts
+  screen by screen.
 - What is left in the baselines is the backlog: fix it file by file and lower the baseline in the same PR.

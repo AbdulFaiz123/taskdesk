@@ -4,7 +4,7 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
 import { I } from "../icons.tsx";
 import { useT } from "../i18n.ts";
-import { badgeClass, buttonClass, cardClass, chipClass, dotClass, emptyClass, menuClass, progressClass, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
+import { badgeClass, buttonClass, cardClass, chipClass, dotClass, emptyClass, menuClass, noticeRole, progressClass, progressValue, iconButtonClass, noticeClass, type BadgeTone, type DotTone, type ProgressSize, type ProgressTone, type ButtonSize, type ButtonVariant, type IconButtonSize, type NoticeTone } from "./classes.ts";
 
 type NativeButton = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & { className?: string; ref?: Ref<HTMLButtonElement> };
 
@@ -54,7 +54,7 @@ export function CloseX({ label, tip, ...rest }: Omit<NativeButton, "children"> &
  *  `action`: buttons on the right; `onClose` adds a × (with `closeLabel`). `as` picks the element (default div). */
 export function Notice({ tone = "neutral", inline = false, action, onClose, closeLabel, as: Tag = "div", className, children }: { tone?: NoticeTone; inline?: boolean; action?: ReactNode; onClose?: () => void; closeLabel?: string; as?: "div" | "p" | "span"; className?: string; children: ReactNode }) {
   const tr = useT();
-  const role = tone === "danger" ? "alert" : "status";
+  const role = noticeRole(tone);
   if (inline) return <Tag className={noticeClass(tone, true, className)} role={role}>{children}</Tag>;
   return (
     <Tag className={noticeClass(tone, false, className)} role={role}>
@@ -81,7 +81,7 @@ export function Dot({ tone = "muted", size = "md", pulse = false, label, tip, cl
  *  number it shows); `meter` for a gauge (the context window) instead of progress. `color` is a data color (a model's
  *  in Usage); `children` sit over the track (a marker). `tip` shows on hover. */
 export function Progress({ value, tone = "neutral", size = "md", moving = false, label, meter = false, color, tip, className, children }: { value: number; tone?: ProgressTone; size?: ProgressSize; moving?: boolean; label?: string; meter?: boolean; color?: string; tip?: string; className?: string; children?: ReactNode }) {
-  const v = Math.max(0, Math.min(100, Number.isFinite(value) ? value : 0));
+  const v = progressValue(value);
   const a11y = label ? { role: meter ? "meter" : "progressbar", "aria-label": label, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(v) } : { "aria-hidden": true };
   return (
     <span className={progressClass(tone, size, moving, className)} data-tip={tip} {...a11y}>
