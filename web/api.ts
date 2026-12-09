@@ -760,6 +760,7 @@ const rawApi = {
   /** Sign the account in again by itself (server/relogin.ts): a run in the person's "Claude account re-login" task. */
   accountRelogin: (id: string) => call<{ ok: boolean; taskId: string }>('POST', `/api/accounts/${encodeURIComponent(id)}/relogin`, {}),
   accountRemove: (id: string) => call<{ ok: boolean }>('POST', `/api/accounts/${encodeURIComponent(id)}/delete`, {}),
+  accountCap: (id: string, cap: UsageCap) => call<{ ok: boolean; cap: UsageCap | null; resumed: number }>('POST', `/api/accounts/${encodeURIComponent(id)}/cap`, cap),
   accountCheck: (id: string) => call<{ ok: boolean; resumed: number }>('POST', `/api/accounts/${encodeURIComponent(id)}/check`, {}),
   addAccount: (body: { email?: string; account?: string }) => call<AddFlow>('POST', '/api/accounts/add', body),
   addAccountStatus: (id: string) => call<AddFlow>('POST', `/api/accounts/add/${encodeURIComponent(id)}`, {}),
@@ -858,6 +859,7 @@ export type UsageSummary = {
   unsorted: number;
   classifying: boolean;
 };
+export type UsageCap = { fiveHour?: number | null; sevenDay?: number | null };
 export type TeamAccount = Account & {
   id: string;
   label: string;
@@ -873,7 +875,11 @@ export type TeamAccount = Account & {
   hasToken: boolean;
   importedFromEnv: boolean;
   /** What decides whether tasks use it. */
-  state?: 'ok' | 'limited' | 'problem' | 'rejected' | 'no-token';
+  state?: 'ok' | 'limited' | 'capped' | 'problem' | 'rejected' | 'no-token';
+  /** Its usage cap per window (%): tasks stop using it there; null: none. */
+  cap?: UsageCap | null;
+  /** Past its cap now: which window and until when (ms). */
+  capped?: { window: 'fiveHour' | 'sevenDay'; until: number | null } | null;
   /** When its numbers were last checked (ms); null: not checked yet. */
   checkedAt?: number | null;
   usageFrom?: 'usage' | 'probe' | 'turn' | null;

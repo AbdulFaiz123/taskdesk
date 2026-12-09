@@ -49,7 +49,7 @@ import { browserExpected, browserFor, browserReady, macOnline, onHandBack, profi
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
 import { afterTurnHandover } from './handover.ts';
 import { taskVaults } from './vaultmcp.ts';
-import { accountProblemHit, accountReadyFor, accountWorked, claudeConfigured, claudeLogin, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
+import { accountProblemHit, accountReadyFor, accountWorked, checkCappedAccounts, claudeConfigured, claudeLogin, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
 import { AUTH_ERROR, accountProblem, autoSwitchOn } from './serveraccounts.ts';
 import { caps, hubName, isServer } from './mode.ts';
 import { boxFor, incognitoAvailable, INCOGNITO_CONTINUE, INCOGNITO_HOME, INCOGNITO_ONLY_HERE, INCOGNITO_UPLOADS } from './incognito.ts';
@@ -2890,7 +2890,7 @@ async function settleTurn(taskId: string, run: Run) {
   if (onServerClaude && isMultiplayer() && !outcome.limit && outcome.error?.endsWith(NO_ACCOUNT)) {
     crashTries.delete(taskId);
     accountHandled = true;
-    outcome.limit = { text: 'No Claude account is usable right now (all limited or broken).', resetsAt: null };
+    outcome.limit = { text: 'No Claude account is usable right now (all limited, past their usage cap or broken).', resetsAt: null };
     outcome.error = null;
   }
   if (outcome.limit) {
@@ -4384,6 +4384,7 @@ export function fireReminders(now = Date.now(), deliver: typeof send = send) {
 
 export function tick() {
   const now = Date.now();
+  checkCappedAccounts();
   resumeOnServerAccount();
   if (!isServer()) returnFromLimit();
   void resumeOnFallback();

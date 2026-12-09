@@ -17,6 +17,7 @@ import {
   addAccountCode,
   addAccountStatus,
   checkAccountAgain,
+  setAccountCap,
   confirmEnvRemoved,
   listAccountsFor,
   removeAccountMp,
@@ -96,6 +97,11 @@ async function multiplayer(ctx: Ctx, req: http.IncomingMessage, res: http.Server
     if (parts[2] && parts[3] === 'env-removed') {
       confirmEnvRemoved(ctx, parts[2]);
       return json(res, 200, { ok: true });
+    }
+    if (parts[2] && parts[3] === 'cap') {
+      // A higher cap (or none) can make the account usable again: tasks that wait for one go on.
+      const cap = setAccountCap(ctx, parts[2], body);
+      return json(res, 200, { ok: true, cap, resumed: resumeOnServerAccount() });
     }
     if (parts[2] && parts[3] === 'check') {
       // The account is tried again: tasks that wait for an account go on (the next turn shows whether it works).
