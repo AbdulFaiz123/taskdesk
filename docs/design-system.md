@@ -1,0 +1,55 @@
+# Design system
+
+How Taskdesk keeps one look on the web, the desktop app and the phone apps, and how to build new UI that fits in
+by itself. The rules for what a screen looks like are in [ui.md](ui.md); this page is about where the parts are and
+what checks them.
+
+## Where things are
+
+| What | Where |
+| --- | --- |
+| Tokens: colors (light and dark), type scale, radii, spacing, layers (z-index), motion, focus ring | `design/tokens.json`, the one source |
+| The tokens as CSS variables | `web/tokens.css`, generated: `node scripts/tokens.mjs` (never edit it by hand) |
+| Shared React parts | `web/ui.tsx`: `Button`, `IconButton`, `Badge`, `Kbd`, `Switch`, `Icon`, `Spinner`, `Select`, `InfoTip`, `Dialog`, `CloseButton` |
+| Their class names (tested) | `web/ui/classes.ts` |
+| Icons | `web/icons.tsx`, used by name: `<Icon name="archive" />` |
+| The shared CSS rules | `web/styles.css` (base rules and "Shared parts in the shadcn style"), one file per feature in `web/css/` |
+| Every token and part in all its states | the gallery in the app: `#/design`, G D, ⌘K "Design system" |
+| iPhone and Android | `ios/Taskdesk/Theme.swift`, `android/…/ui/Theme.kt`: their values must match `design/tokens.json` |
+
+## Building new UI
+
+1. Look at the gallery (`#/design`) first. Use a shared part when there is one: `<Button variant="ghost" kbd="esc">`,
+   not a `<button className="btn ghost">` with its own styles. An icon-only button is `<IconButton label="…">`, so it
+   always has a name for screen readers.
+2. Style with tokens only: `var(--ink-muted)`, `var(--fs-sm)`, `var(--radius-sm)`, `var(--space-3)`,
+   `var(--z-popover)`. No hex or rgb colors, no pixel font sizes or radii, no z-index of 10 or more as a number.
+3. New CSS goes into a file of its own in `web/css/` (loaded by itself, `web/featurestyles.ts`), not at the end of
+   `web/styles.css`.
+4. A value that is not a token yet: add it to `design/tokens.json`, run `node scripts/tokens.mjs`, and use the
+   variable. A phone app that needs another value names why in the token's `mobile` entry.
+5. A new shared part goes into `web/ui/parts.tsx` with its classes in `web/ui/classes.ts` (and a test), and into the
+   gallery (`web/DesignGallery.tsx`).
+6. Something that truly cannot follow a rule (a brand color of another product, a canvas drawing): put
+   `design-lint: allow <reason>` on that line.
+
+## The checks
+
+All three ratchet: a baseline file holds today's counts per file (or page), and a count may only go down. A new
+problem fails; a fixed one asks you to lower the baseline (`--update`), so it cannot come back.
+
+| Check | Command | Baseline | Runs in |
+| --- | --- | --- | --- |
+| Tokens: web, iOS and Android match `design/tokens.json` | `node scripts/tokens.mjs --check` | none (must match) | CI, `pnpm design:check` |
+| Design lint: raw colors, sizes, radii, z-index, inline styles, raw buttons and dialogs, unknown tokens (web, Swift, Kotlin) | `node scripts/design-lint.mjs` | `design/lint-baseline.json` | CI, `pnpm design:check` |
+| Design audit: every main page in headless Chrome, desktop and phone width, light and dark: axe-core (WCAG 2.2 AA), colors, sizes and radii on screen that are no token, sideways overflow, page errors | `pnpm build && pnpm design:audit` | `design/audit-baseline.json` | workflow "Design audit" on PRs that touch the web UI |
+| Screenshots: each page compared with master's newest ones | `pnpm design:audit --shots <dir> --compare <old dir>` | none (for the reviewer) | the same workflow: changed screens in the job summary, images in the artifact |
+
+`--list` on the lint and the audit prints every finding with its place. Details: [ui.md](ui.md), "Design lint" and
+"Design audit".
+
+## Open points
+
+- The phone apps still use the warm stone palette, the web the zinc one (13 named differences in
+  `design/tokens.json`). Bringing them together is a product decision.
+- What is left in the baselines is the backlog: fix it file by file and lower the baseline in the same PR.

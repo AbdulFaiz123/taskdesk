@@ -60,7 +60,7 @@ env -u TASKDESK_SOCKET -u TASKDESK_ADMIN_SOCKET TASKDESK_DATA=/tmp/td-test TASKD
 
 - One topic per pull request. Describe what changes for the person who uses Taskdesk, and how you checked it.
 - Before you push: `pnpm typecheck` and `pnpm test`. CI runs both and a build, plus `pnpm licenses:check` (run it when you change dependencies) and `shellcheck -S warning scripts/*.sh` (when you change a shell script).
-- UI changes: add a screenshot or a short video.
+- UI changes: add a screenshot or a short video. Build with the shared parts and tokens ([docs/design-system.md](docs/design-system.md), the gallery at `#/design`); `pnpm design:check` runs in CI, and the "Design audit" workflow checks every page in a browser.
 - Keyboard first: every new action gets a key, shows it in its tooltip and is listed in the `?` help and the ⌘K palette.
 - No keys, tokens or personal data in code, tests or fixtures.
 - Pull requests are squash-merged.

@@ -1,9 +1,10 @@
 # UI rules (web, desktop app, phone apps)
 
 Taskdesk uses one look everywhere: the shadcn style, built in our own CSS (`web/styles.css`, no Tailwind, no component
-library), in Taskdesk's warm stone colors and Geist. The shared rules are the block "Shared parts in the shadcn style"
-at the end of `web/styles.css`; shared React parts are in `web/ui.tsx`. The iPhone (`ios/Taskdesk/Theme.swift`) and
-Android (`android/…/Theme.kt`) apps use the same colors, radii and button kinds.
+library), with Geist. The tokens (colors, type, radii, spacing, layers) come from `design/tokens.json`; the shared
+React parts are in `web/ui.tsx`; the gallery `#/design` shows all of them. The iPhone (`ios/Taskdesk/Theme.swift`) and
+Android (`android/…/Theme.kt`) apps use the same tokens and button kinds. Where things are and how to build new UI:
+[design-system.md](design-system.md).
 
 ## Rules
 
