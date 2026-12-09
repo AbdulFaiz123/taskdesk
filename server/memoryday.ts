@@ -1,6 +1,6 @@
 // What the nightly curator reads to find facts worth keeping (docs/memory.md, kit/retro/NIGHTLY.md "Memory"): the
 // person's own messages of the day across their tasks, each with the agent's text right before it (a correction makes
-// sense only with what it corrects). Pure: the store's tasks and events come in. Tests: memoryday.test.ts.
+// sense only with what it corrects). Pure: the store's tasks and events come in. Tests: memory.test.ts.
 import type { ChatEvent, Task } from './store.ts';
 
 export type DayMessage = { at: number; text: string; before?: string };

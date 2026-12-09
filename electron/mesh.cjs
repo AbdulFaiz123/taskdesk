@@ -9,7 +9,7 @@
 // fixed per server (saved in server.json): the page's own storage (drafts, settings of this device) belongs to its
 // address and so stays across starts. The helper ends with the app (its stdin closes).
 //
-// Pure parts are tested in mesh.test.cjs; mesh.e2e.test.cjs runs the real helper against a real Headscale (CI).
+// Pure parts are tested in mesh.test.cjs; scripts/mesh-desktop-check.sh runs the real helper against a real Headscale (CI).
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const net = require('node:net');
