@@ -452,6 +452,9 @@ kbd { display: inline-grid; flex: none; white-space: nowrap; place-items: center
 @supports (position-anchor: --a) { .toast { position-anchor: --chat-head; left: anchor(center, 50%); top: anchor(bottom, calc(env(safe-area-inset-top) + 2px)); margin-top: 6px; } }
 @keyframes toast-in { from { opacity: 0; transform: translate(-50%, -6px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
+/* A long toast wraps inside the window instead of running off both edges (narrow window, phone). */
+.toast { width: max-content; max-width: min(640px, calc(100vw - 24px)); box-sizing: border-box; white-space: normal; text-wrap: balance; }
+@supports (position-anchor: --a) { .toast { max-width: min(640px, calc(100vw - 24px), calc(anchor-size(width, 100vw) - 24px)); } }
 /* Clicks go through the toast's text to what lies under it (a tall card's options); only its buttons take clicks. */
 .toast { pointer-events: none; }
 .toast button { pointer-events: auto; }
@@ -2012,10 +2015,6 @@ input.switch:disabled { opacity: 0.5; }
   .phone .md, .phone .msg-user { font-size: var(--fs-base); }
   .phone .md { line-height: 24px; }
   .btn kbd { display: none; }
-  /* Usage: key figures and rows wrap instead of running out of the pane. */
-  .usum { flex-wrap: wrap; }
-  .usum > div { flex: 1 1 120px; min-width: 0; }
-  .ubar-row { flex-wrap: wrap; gap: 2px 12px; }
   .ubar-row .ubar-val { flex: 1 1 auto; text-align: right; }
 }
 
@@ -2263,11 +2262,12 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .panel .facts .pconn { display: flex; margin: 4px 0 0; }
 
 /* Settings › Usage (⇧Y, Usage.tsx): quiet bars per person, kind and category, a day chart and the top tasks. */
-.usum { display: flex; gap: 10px; }
-.usum > div { flex: 1; display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
+/* Usage's key figures and rows wrap when the pane is narrow (a narrow window, the panel open), not only on a phone. */
+.usum { display: flex; flex-wrap: wrap; gap: 10px; }
+.usum > div { flex: 1 1 130px; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); }
 .usum b { font-size: var(--fs-xl); font-weight: 600; font-variant-numeric: tabular-nums; }
 .usum .muted { font-size: var(--fs-xs); }
-.ubar-row { display: flex; align-items: center; gap: 12px; font-size: var(--fs-sm); }
+.ubar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: var(--fs-sm); }
 .ubar-label { flex: 0 0 190px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ubar-line { flex: 1; height: 6px; border-radius: 3px; background: var(--surface-strong); overflow: hidden; }
 .ubar-line > span { display: block; height: 100%; border-radius: 3px; background: var(--ink); }
@@ -3286,6 +3286,8 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .ib-head .btn svg { width: 14px; height: 14px; }
 .ib-head .btn.on { background: var(--action); color: var(--on-action); }
 .ib-sp { flex: 1; }
+/* A narrow window: the header keeps one line, Channels and style shows as its gear only. */
+@media (max-width: 560px) { .ib-head { gap: 6px; padding: 0 12px; } .ib-views { margin-left: 4px; } .ib-chan-label { display: none; } }
 .ib-views { display: flex; gap: 2px; margin-left: 10px; background: var(--surface-hover); padding: 2px; border-radius: var(--radius-sm); }
 .ib-views button { border: 0; background: none; height: 26px; padding: 0 10px; border-radius: 6px; font-size: var(--fs-sm); color: var(--ink-muted); }
 .ib-views button.on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-card); }

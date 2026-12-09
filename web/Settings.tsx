@@ -195,6 +195,10 @@ export function Settings({
     e.preventDefault();
     e.stopPropagation();
   };
+  // On a narrow window the sections are one row that scrolls sideways: keep the open one in view.
+  useEffect(() => {
+    navRef.current?.querySelector<HTMLButtonElement>(`[data-id="${marked}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [marked]);
   useEffect(() => {
     navRef.current?.querySelector<HTMLButtonElement>(`[data-id="${marked}"]`)?.focus({ preventScroll: true });
     // only when Settings opens
