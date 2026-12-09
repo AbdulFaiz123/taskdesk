@@ -144,7 +144,7 @@ const desktopUpdater = () => (window as Window & { taskdeskApp?: DesktopUpdater 
 const macUpdater = () => desktopUpdater()?.updateNow;
 // When this browser asked the server for an update (ms), kept across a reload: the panel follows it to the end.
 const SRV_ASKED_KEY = "srv-update-asked";
-import { withNote } from "./dock.ts";
+import { dockOf, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
 import { behindLabel, updateLabel } from "./serverinfo.ts";
 import { isTyping } from "./typing.ts";
@@ -5703,7 +5703,7 @@ export function App() {
         ) : task ? (
           taskThread && inbox ? (
             <div className="ib-split">
-              <InboxThreadPane id={taskThread} data={inbox} now={now} flash={flash} inList={!inboxThread} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />
+              <InboxThreadPane id={taskThread} data={inbox} now={now} flash={flash} inList={!inboxThread} asking={!!task && task.status !== "archived" && dockOf(events[task.id] ?? [], true).asks.length > 0} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />
               <div className="ib-agent">{chatEl}</div>
             </div>
           ) : (

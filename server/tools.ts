@@ -373,7 +373,8 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         let answer: string | null = null;
         try {
           // Nor for an approval card (only the person's passkey answers it) a card of several questions or a next-step box (for the person).
-          answer = ev.commands.some((c) => c.where === 'mac') || approval || ev.more || ev.offer ? null : await orchestrate(taskId, 'ask');
+          // Nor in an Inbox conversation's session: its card is the person's decision on their own message (inbox.ts).
+          answer = ev.commands.some((c) => c.where === 'mac') || approval || ev.more || ev.offer || getTask(taskId)?.channel === 'inbox' ? null : await orchestrate(taskId, 'ask');
         } finally {
           if (!answer) patchEvent(taskId, ev.id, { deciding: false });
         }

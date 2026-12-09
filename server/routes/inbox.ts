@@ -13,7 +13,7 @@
 //   POST   /api/inbox/threads                  { source, ext, subject?, url?, people?, summary?, state?, draft?, messages? } → upsert;
 //                                              a new message from someone else starts the thread's session (research + draft)
 //   GET    /api/inbox/threads/:id              the whole thread
-//   POST   /api/inbox/threads/:id              { state?, draft?, waits?, options?, researching?, unread?, snoozeUntil?, summary? }
+//   POST   /api/inbox/threads/:id              { state?, draft?, waits?, researching?, unread?, snoozeUntil?, summary? }
 //   POST   /api/inbox/threads/:id/send         { text? } → Gmail and Slack: Taskdesk sends it (inboxsync.ts); others: the thread's session
 //   POST   /api/inbox/threads/:id/sent         { messageId?, url? } | { error } (the session's report); without a draft
 //                                              { text, messageId?, url?, state? }: a message the agent sent itself, shown at once

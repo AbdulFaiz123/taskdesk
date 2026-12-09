@@ -774,6 +774,8 @@ export function InboxThreadPane(props: {
   flash: Flash;
   /** Opened from the task list (not the Inbox): J/K, E and Esc stay the list's keys, for the session. */
   inList?: boolean;
+  /** Its session has an open question card (shown in its chat on the right). */
+  asking?: boolean;
 }) {
   const { id, data, now, flash } = props;
   const brief = data.threads.find((t) => t.id === id);
@@ -898,24 +900,6 @@ export function InboxThreadPane(props: {
     },
     [t, flash],
   );
-  // A choice of the agent's "needs" box: its reply goes to the session, which goes on with it.
-  const [picked, setPicked] = useState<{ id: string; waits: string; label: string } | null>(null);
-  const pick = useCallback(
-    (o: { label: string; reply?: string }) => {
-      if (!t?.waits) return;
-      const mark = { id: t.id, waits: t.waits, label: o.label };
-      setPicked(mark);
-      sessionOf(t)
-        .then((task) => api.reply(task, o.reply ?? o.label, "continue"))
-        .then(
-          () => flash(`Sent to the agent: ${o.label}`),
-          (e: Error) => (setPicked((p) => (p === mark ? null : p)), flash(e.message)),
-        );
-    },
-    [t, flash],
-  );
-  const pickedNow = picked && t && picked.id === t.id && picked.waits === t.waits ? picked.label : null;
-  const choices = t?.waits && !t.draft ? (t.waitOptions ?? []) : [];
   const researchNow = useCallback(() => {
     if (!t) return;
     api.inboxResearch(t.id).then(
@@ -963,12 +947,10 @@ export function InboxThreadPane(props: {
       if (k === "e") return take(), done();
       if (k === "h") return take(), setSnoozing(true);
       if (k === "a") return take(), ask();
-      const n = Number(k);
-      if (n >= 1 && n <= choices.length && !pickedNow) return take(), pick(choices[n - 1]);
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [list, id, t, snoozing, sendIt, saveDraft, done, ask, goNext, flash, props, choices, pick, pickedNow]);
+  }, [list, id, t, snoozing, sendIt, saveDraft, done, ask, goNext, flash, props]);
 
   if (!t) {
     return (
@@ -1116,23 +1098,7 @@ export function InboxThreadPane(props: {
             <div className="ib-waits">
               <b>The agent needs you</b>
               <span>{t.waits}</span>
-              {choices.length > 0 && (
-                <div className="ib-waits-opts">
-                  {choices.map((o, i) => (
-                    <button
-                      key={o.label}
-                      type="button"
-                      className={`btn sm ${pickedNow === o.label ? "picked" : ""}`}
-                      disabled={!!pickedNow}
-                      onClick={() => pick(o)}
-                      data-tip={o.reply && o.reply !== o.label ? `${o.reply} · ${i + 1}` : `Answer · ${i + 1}`}
-                    >
-                      {pickedNow === o.label && <I.check />}
-                      {o.label} <kbd>{i + 1}</kbd>
-                    </button>
-                  ))}
-                </div>
-              )}
+              {props.asking && <span className="ib-waits-card">Answer on its card on the right (1–9).</span>}
             </div>
           )}
           <textarea

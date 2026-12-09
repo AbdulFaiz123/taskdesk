@@ -191,7 +191,8 @@ test('a new message from someone else: its own session researches it and drafts,
   const note = inboxThreadNote('Alex', full, inbox.readInbox(null).sources.find((x) => x.id === src.id));
   assert.match(note, new RegExp(`Thread ${t.id}`));
   assert.match(note, /Sign-off: VG/);
-  assert.match(note, /No cards/);
+  assert.match(note, /No report_done/);
+  assert.match(note, /ask_user card/, "a decision goes on a normal card");
   // A model of the person's choice wins; read-only channels get no drafts.
   await api('POST', '/api/inbox/auto', { model: 'haiku' });
   assert.deepEqual(await draftModel(null), { provider: 'claude', model: 'haiku' });
@@ -490,21 +491,4 @@ test('Done by the person puts the conversation\'s session away too; back from Do
   assert.notEqual(getTask(task)?.status, 'archived');
   await api('POST', `/api/inbox/threads/${id}`, { state: 'done' });
   assert.equal(getTask(task)?.status, 'archived');
-});
-
-test('waits with options: the agent offers choices, a draft or a new research clears them', async () => {
-  const src = (await api('POST', '/api/inbox/sources', { channel: 'telegram', account: '@choices' })).body.source;
-  const th = (await api('POST', '/api/inbox/threads', { source: src.id, ext: 'c1', messages: [{ id: '1', from: 'Ann', at: 1, text: 'A or B?' }] }, agentCtx)).body;
-  const long = 'x'.repeat(1200);
-  const t = inbox.updateThread(null, th.id, { waits: long, options: [{ label: 'A (recommended)', reply: 'Take A.' }, 'B', 'B', { label: '' }, ...Array(10).fill(0).map((_, i) => `O${i}`)] }, 'agent');
-  assert.equal(t.state, 'needs');
-  assert.equal(t.waits, long, 'a longer waits is kept whole');
-  assert.deepEqual(t.waitOptions!.slice(0, 2), [{ label: 'A (recommended)', reply: 'Take A.' }, { label: 'B' }]);
-  assert.equal(t.waitOptions!.length, 6, 'at most 6, no duplicates or empty labels');
-  assert.equal(inbox.updateThread(null, th.id, { waits: 'just tell me' }, 'agent').waitOptions, undefined, 'a new waits without options has none');
-  inbox.updateThread(null, th.id, { waits: 'pick', options: ['A'] }, 'agent');
-  assert.equal(inbox.updateThread(null, th.id, { draft: 'hello' }, 'agent').waitOptions, undefined, 'a draft ends them');
-  inbox.updateThread(null, th.id, { waits: 'pick', options: ['A'] }, 'agent');
-  inbox.markResearching(null, th.id, true);
-  assert.equal(inbox.findThread(null, th.id)!.waitOptions, undefined, 'a new research ends them');
 });
