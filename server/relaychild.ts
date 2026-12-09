@@ -121,8 +121,10 @@ export class RelayChild extends EventEmitter implements SpawnedProcess {
       const line = data.subarray(at, nl + 1);
       at = nl + 1;
       if (line[0] === 0) this.frame(line.subarray(1, line.length - 1).toString());
-      else if (this.held) this.held.push(Buffer.from(line));
-      else this.deliver(line, true);
+      else if (this.held) {
+        this.held.push(Buffer.from(line));
+        if (this.waitsForAnswer(line)) this.flushHeld();
+      } else this.deliver(line, true);
     }
     this.rest = Buffer.from(data.subarray(at));
   }
@@ -237,6 +239,24 @@ export class RelayChild extends EventEmitter implements SpawnedProcess {
   hold() {
     this.held ??= [];
   }
+  /**
+   * A held line the SDK must see before the detach ends: a control request (a hook, an MCP call of an in-process server)
+   * or the answer to `initialize`. Held, a hook call waited through the whole restart and Claude Code gave up on it
+   * after 30 s (it then drops the person's message), and a missing init answer let the next attach send Claude Code a
+   * second `initialize`, which denies a hook that waits. Not after the detach: the snapshot already has the offset.
+   */
+  private waitsForAnswer(line: Buffer): boolean {
+    if (this.detached || this.proto !== 'claude' || line.indexOf('"control_') < 0) return false;
+    if (line.indexOf('"control_request"') >= 0) return true;
+    return this.initId !== null && line.indexOf(this.initId) >= 0;
+  }
+  /** Gives the held lines so far to the SDK (in order, so the offset stays right) and keeps holding the next ones. */
+  private flushHeld() {
+    const held = this.held ?? [];
+    this.held = [];
+    for (const l of held) this.deliver(l, true);
+  }
+
   /** Gives the held lines to the SDK and goes on. */
   release() {
     const held = this.held ?? [];

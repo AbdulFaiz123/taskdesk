@@ -201,6 +201,42 @@ test('RelayChild: a detach neither ends the unit nor sends eof; held lines are n
   assert.equal(exitEvents, 0, 'the SDK does not see an end');
 });
 
+test('RelayChild: while held, a hook call and the answer to initialize still reach the SDK, in order; other lines wait', async () => {
+  // A service restart caught a session that had just started: its initialize answer and the step-list hook call came
+  // after hold(). Held, the hook waited through the whole restart, Claude Code gave up after 30 s and dropped the message.
+  const p = fakeProc();
+  const c = new RelayChild(p as never, { from: 0, stopUnit: () => {} });
+  const got = lines(c);
+  c.stdin.write('{"type":"control_request","request_id":"i1","request":{"subtype":"initialize"}}\n');
+  await new Promise((r) => setTimeout(r, 20));
+  c.hold();
+  const before = '{"type":"system","subtype":"status"}\n';
+  const init = '{"type":"control_response","response":{"subtype":"success","request_id":"i1","response":{"commands":[]}}}\n';
+  p.stdout.write(before + init);
+  await until(() => got.length === 2);
+  assert.deepEqual(c.initResponse, { commands: [] }, 'kept for the reattach');
+  assert.equal(c.offset, before.length + init.length, 'the lines before it go too, so the offset stays right');
+  const msg = '{"type":"assistant","x":1}\n';
+  p.stdout.write(msg);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(got.length, 2, 'a plain line waits');
+  const hook = '{"type":"control_request","request_id":"h1","request":{"subtype":"hook_callback","callback_id":"hook_0"}}\n';
+  p.stdout.write(hook);
+  await until(() => got.length === 4);
+  assert.equal(got[2], msg.trim());
+  assert.equal(got[3], hook.trim());
+  assert.equal(c.openRequests().length, 1, 'the detach waits for its answer');
+  c.stdin.write('{"type":"control_response","response":{"subtype":"success","request_id":"h1","response":{}}}\n');
+  await until(() => c.openRequests().length === 0);
+  // After the detach nothing more goes to the SDK: the snapshot already has the offset.
+  c.detach();
+  const offset = c.offset;
+  p.stdout.write('{"type":"control_request","request_id":"h2","request":{}}\n');
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(got.length, 4);
+  assert.equal(c.offset, offset);
+});
+
 test('RelayChild: keeps the answer to initialize; a reattach answers its own initialize with it', async () => {
   // First session: the SDK's initialize goes to Claude Code, its answer is kept.
   const p = fakeProc();

@@ -627,6 +627,16 @@ class Inbox implements AsyncIterable<SDKUserMessage> {
     this.unread.delete(uuid);
     if (p && this.taskId) for (const id of p.evIds) patchEvent(this.taskId, id, { queued: false, parentUuid: ref.parentUuid, ...(ref.sessionId ? { sessionId: ref.sessionId } : {}) });
   }
+  /**
+   * Claude Code is done with a message it never read (a hook blocked it, or it did not answer in time): it is no longer
+   * unread, so the turn can end. Returns it, or null when the CLI had read it (or it is not this session's).
+   */
+  dropped(uuid: string): Pushed | null {
+    const p = this.unread.get(uuid);
+    if (!p) return null;
+    this.unread.delete(uuid);
+    return p;
+  }
   /** Takes back a message the CLI has not been given yet. */
   unpush(uuid: string): boolean {
     const i = this.items.findIndex((m) => (m as { uuid?: string }).uuid === uuid);
@@ -725,6 +735,10 @@ type Run = {
   detaching?: boolean;
   /** When readSession last got a message (the detach waits until the SDK has handed on what it read). */
   lastMsgAt?: number;
+  /** Claude Code's last word on a message it did not take (`system/informational` with `prompt_submit_outcome`). */
+  promptBlocked?: PromptBlock | null;
+  /** Chat events of messages already sent again once after a drop (no second try). */
+  resent?: Set<string>;
   /** Tool call ids → their chat events (kept by a detach, so a result after the restart finds its row). */
   toolEvents?: Map<string, string>;
   /** "Send now" interrupted the turn: its end is not an error, the queued messages start the next turn at once. */
@@ -792,8 +806,12 @@ function chatHooks(task: Task, fresh: boolean): Options['hooks'] | undefined {
 /** The step list's rule next to each message: the same rule in the long system prompt (`agentAppend`) alone was not
  *  enough, Sonnet made no list for any of four messages with 2–3 tasks; with this line beside the message it did. */
 function stepListHooks(taskId: string): NonNullable<Options['hooks']>['UserPromptSubmit'] {
-  return [{ hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: stepListNote(taskId) } })] }];
+  return [{ timeout: PROMPT_HOOK_TIMEOUT_S, hooks: [async () => ({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: stepListNote(taskId) } })] }];
 }
+/** Seconds Claude Code waits for that hook's answer before it drops the person's message. Its own default (30 s) was
+ *  shorter than a service restart: a message that came in during one was lost and the task showed Working for hours.
+ *  The answer comes at once, so this only matters while the service is away. */
+export const PROMPT_HOOK_TIMEOUT_S = 180;
 
 /** The rule, plus the steps still open in the task's list (also a list the person no longer sees, so the agent closes it). */
 export function stepListNote(taskId: string): string {
@@ -1741,6 +1759,10 @@ async function readSession(task: Task, run: Run, provider: Provider, q: ReturnTy
   for await (const m of q as AsyncIterable<SDKMessage>) {
     run.lastMsgAt = Date.now();
     observeUsage({ task: task.id, person: task.owner, kind: run.fresh || scheduledRuns.has(task.id) ? 'workflow' : 'task', account: run.account ?? null, provider: provider.kind }, m);
+    const block = promptBlock(m);
+    if (block) run.promptBlocked = block;
+    const ended = commandEnded(m);
+    if (ended && promptDropped(task.id, run, ended)) closeWhenSettled(run);
     if (m.type === 'user' && 'isReplay' in m && m.isReplay && m.uuid) {
       run.inbox.ack(m.uuid, { parentUuid: run.lastUuid, sessionId: m.session_id || (run.fresh ? getTask(task.id)?.freshRun?.sessionId : getTask(task.id)?.sessionId) || null });
       run.lastUuid = m.uuid;
@@ -2656,6 +2678,51 @@ export async function handleMcp(taskId: string, msg: { jsonrpc?: string; id?: st
     default:
       return fail(-32601, `Method not found: ${msg.method}`);
   }
+}
+
+/** Why Claude Code did not take a message: `kept` false means it dropped it; `noVerdict` means the hook never answered
+ *  (it timed out or failed), as opposed to a hook that blocked the message on purpose. */
+export type PromptBlock = { kept: boolean; noVerdict: boolean; reason: string };
+
+export function promptBlock(m: unknown): PromptBlock | null {
+  const s = m as { type?: string; subtype?: string; content?: unknown; prompt_submit_outcome?: { kind?: string; prompt_kept?: boolean } };
+  if (s?.type !== 'system' || s.subtype !== 'informational' || !s.prompt_submit_outcome) return null;
+  const o = s.prompt_submit_outcome;
+  return { kept: o.prompt_kept !== false, noVerdict: o.kind === 'no_verdict', reason: typeof s.content === 'string' ? s.content : '' };
+}
+
+/** The uuid of a message Claude Code is done with (`command_lifecycle` completed or cancelled), or null. */
+export function commandEnded(m: unknown): string | null {
+  const c = m as { type?: string; command_uuid?: string; state?: string };
+  if (c?.type !== 'command_lifecycle' || !c.command_uuid) return null;
+  return c.state === 'completed' || c.state === 'cancelled' ? c.command_uuid : null;
+}
+
+/**
+ * Claude Code finished a message without reading it (no replay came for it): it dropped it. Before, it stayed unread for
+ * good, so the session never closed and the task showed Working with nothing running. A message whose hook did not
+ * answer (Taskdesk's own, during a restart) goes in once more; one a hook blocked, or a second drop, is left out with a
+ * note in the chat. Returns true when the inbox changed.
+ */
+export function promptDropped(taskId: string, run: Pick<Run, 'inbox' | 'promptBlocked' | 'resent'>, uuid: string): boolean {
+  const block = run.promptBlocked;
+  // A message the CLI read is acknowledged before it ends; only one it dropped is still unread here.
+  if (!run.inbox.unread.has(uuid)) return false;
+  run.promptBlocked = null;
+  const p = run.inbox.dropped(uuid);
+  if (!p) return false;
+  run.resent ??= new Set();
+  const again = !!block?.noVerdict && !p.evIds.some((id) => run.resent!.has(id));
+  if (again) {
+    for (const id of p.evIds) run.resent.add(id);
+    console.error(`[${taskId}] Claude Code dropped a message (${block?.reason.replace(/\s+/g, ' ').trim() || 'no reason'}): sending it again`);
+    run.inbox.push(p.text, p.evIds, false);
+    return true;
+  }
+  for (const id of p.evIds) patchEvent(taskId, id, { queued: false, sendingNow: false });
+  const why = block?.reason.replace(/^UserPromptSubmit operation blocked by hook:\s*/i, '').trim();
+  addEvent(taskId, { kind: 'status', text: `The agent did not get your last message${why ? ` (${why})` : ''}. Send it again.` });
+  return true;
 }
 
 function closeWhenSettled(run: Run) {
