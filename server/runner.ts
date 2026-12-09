@@ -44,7 +44,7 @@ import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAway
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES } from './computercua.ts';
 import { computerUseOn } from '../web/features.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
-import { browserExpected, browserFor, browserReady, macOnline, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
+import { browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
 import { afterTurnHandover } from './handover.ts';
 import { taskVaults } from './vaultmcp.ts';
@@ -4609,6 +4609,18 @@ function startRun(taskId: string, job: WorkflowJob, gateNote: string) {
 }
 
 let timer: NodeJS.Timeout | null = null;
+/** The person handed the server browser back after Take over (any client): the agent of the task it was taken from
+ *  goes on. Only a task of the profile's own person, never an archived one. */
+export function handBackMessage(note: string): string {
+  const n = note.trim();
+  return `I took over the server browser for a moment and handed it back${n ? `: ${/[.!?]$/.test(n) ? n : `${n}.`}` : '.'} Go on from the page as it is now.`;
+}
+onHandBack((profile, taskId, note) => {
+  const task = getTask(taskId);
+  if (!task || task.status === 'archived' || profileFor(task.owner ?? null) !== profile) return;
+  void send(taskId, handBackMessage(note), 'continue', 'person', undefined, { person: task.owner ?? null }).catch(() => {});
+});
+
 export function startTimers() {
   if (timer) return;
   tick();
