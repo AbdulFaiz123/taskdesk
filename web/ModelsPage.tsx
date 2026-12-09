@@ -16,7 +16,7 @@ import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
 import { NO_PROVIDER, byVendor, fullest, providerGroups, providerLimit, vendorOrder, type Section, type Win } from './vendors.ts';
-import { Notice } from "./ui.tsx";
+import { Notice, Progress } from "./ui.tsx";
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
 const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
@@ -35,10 +35,9 @@ function UsageBar({ wins, head, caps }: { wins: Win[]; head?: string; caps?: Rec
   const lines = wins.map((x) => `${x.name}: ${Math.round(x.pct)} % used${caps?.[x.name] ? ` (cap ${caps[x.name]} %)` : ''}${x.resetsAt ? `, ${resetText(x.resetsAt)}` : ''}`);
   return (
     <span className="mrow-usage" title={[head, ...lines].filter(Boolean).join('\n')}>
-      <span className={`mbar ${pct >= 90 || (cap && pct >= cap) ? 'full' : ''}`}>
-        <span style={{ width: `${pct}%` }} />
+      <Progress className="mbar" size="sm" value={pct} tone={pct >= 90 || (cap && pct >= cap) ? 'bad' : 'neutral'}>
         {cap ? <i className="mbar-cap" style={{ left: `${cap}%` }} /> : null}
-      </span>
+      </Progress>
       <span className="mrow-pct">
         {pct} % · {w.name}
       </span>

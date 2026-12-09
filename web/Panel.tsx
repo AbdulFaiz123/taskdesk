@@ -17,7 +17,7 @@ import { WorkPanel } from './WorkList.tsx';
 import { planOf, showPlan } from './plan.ts';
 import { StepsPanel } from './Steps.tsx';
 import { contextPct, loadFolded, loadOrder, moveBy, moveTo, saveFolded, saveOrder, type SectionId, toggleFold } from './panelorder.ts';
-import { Dot } from "./ui.tsx";
+import { Dot, Progress } from "./ui.tsx";
 
 const URL_RE = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|(https?:\/\/[^\s)<>"'`\]]+)/g;
 const MEDIA_RE = /\.(mp4|webm|mov|png|jpe?g|gif|webp)$/i;
@@ -338,9 +338,7 @@ function ContextSection({ task, fullContext }: { task: Task; fullContext: boolea
       <h3>
         Context {pct !== null && <span className="pcount">{pct}%</span>}
       </h3>
-      <div className="ctx-bar" role="meter" aria-label="Context used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? 0}>
-        <span className={pct !== null && pct >= 80 ? 'hot' : ''} style={{ width: `${pct ?? 0}%` }} />
-      </div>
+      <Progress meter label="Context used" value={pct ?? 0} tone={pct !== null && pct >= 80 ? 'warn' : 'muted'} />
       <div className="ctx-line">{used !== undefined ? `${kTok(used)} of ${reported ? kTok(win) : win >= 1_000_000 ? '1M' : `${Math.round(win / 1000)}k`} used` : 'Nothing used yet'}</div>
     </section>
   );

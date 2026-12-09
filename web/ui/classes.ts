@@ -7,6 +7,8 @@ export type ButtonSize = "sm" | "md" | "lg";
 export type BadgeTone = "neutral" | "outline" | "ok" | "bad" | "warn" | "now";
 export type IconButtonSize = "xs" | "sm" | "md";
 export type DotTone = "ok" | "wait" | "bad" | "info" | "warn" | "prio" | "muted" | "accent";
+export type ProgressTone = "neutral" | "muted" | "accent" | "ok" | "info" | "warn" | "bad";
+export type ProgressSize = "xs" | "sm" | "md";
 export type NoticeTone = "neutral" | "info" | "warn" | "danger";
 
 const join = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
@@ -40,6 +42,12 @@ export function dotClass(tone: DotTone = "muted", size: "sm" | "md" = "md", puls
   return join("dot", tone, size === "sm" && "sm", pulse && "pulse", extra);
 }
 
+/** `.progress`: a track with a fill. Tone of the fill: neutral (ink), muted, accent (the action color), ok, info, warn, bad. xs 3 px, sm 4 px,
+ *  md 6 px; `moving` adds a shine for a step whose length is not known. */
+export function progressClass(tone: ProgressTone = "neutral", size: ProgressSize = "md", moving = false, extra?: string) {
+  return join("progress", tone, size !== "md" && size, moving && "moving", extra);
+}
+
 /** Every variant a part has, for the gallery (#/design) and the tests. */
 export const BUTTON_VARIANTS: ButtonVariant[] = ["primary", "outline", "ghost", "danger", "danger-solid"];
 export const BUTTON_SIZES: ButtonSize[] = ["sm", "md", "lg"];
@@ -47,3 +55,5 @@ export const BADGE_TONES: BadgeTone[] = ["neutral", "outline", "ok", "bad", "war
 export const NOTICE_TONES: NoticeTone[] = ["neutral", "info", "warn", "danger"];
 export const ICON_BUTTON_SIZES: IconButtonSize[] = ["xs", "sm", "md"];
 export const DOT_TONES: DotTone[] = ["ok", "wait", "bad", "info", "warn", "prio", "muted", "accent"];
+export const PROGRESS_TONES: ProgressTone[] = ["neutral", "muted", "accent", "ok", "info", "warn", "bad"];
+export const PROGRESS_SIZES: ProgressSize[] = ["xs", "sm", "md"];

@@ -2,7 +2,7 @@
 // already: paste its join code right here; a new server: the setup page; or this computer). Then name, the agent connection (one model account), GitHub (optional), the shortcuts (a practice inbox
 // where every step waits for the real key), then the app opens on the setup task: an agent sets up the rest with the
 // person, its checklist on the right (SetupRail). From ⌘K › Welcome tour: optional computer permissions, then practice and tips.
-import { Button } from "./ui/parts.tsx";
+import { Button, Progress } from "./ui/parts.tsx";
 import { keyText, modKey } from './keys.ts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type OnboardingState, type SetupInfo } from './api.ts';
@@ -1024,9 +1024,7 @@ function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () =>
         </p>
         <h1 className="coach-title">Your hands stay on the keyboard.</h1>
         <p className="tour-lede">This inbox is a demo with made-up tasks. Four keys get you through your day; every step waits for the real key, so your fingers learn it once.</p>
-        <div className="coach-bar">
-          <div style={{ width: `${(doneSteps / STEPS.length) * 100}%` }} />
-        </div>
+        <Progress className="coach-bar" tone="ok" size="sm" value={(doneSteps / STEPS.length) * 100} label="Practice progress" />
         {cur ? (
           <div className={`coach-step ${miss ? 'miss' : ''}`} key={`${cur.id}-${miss}`}>
             <div className="coach-say">{cur.say}</div>

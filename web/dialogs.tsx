@@ -2,7 +2,7 @@ import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
-import { InfoTip, Notice } from './ui.tsx';
+import { InfoTip, Notice, Progress } from './ui.tsx';
 import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
@@ -247,7 +247,7 @@ export function Bar({ label, w }: { label: string; w: UsageWindow | null }) {
           </span>
           <span>not reported</span>
         </div>
-        <div className="ubar-track" />
+        <Progress value={0} />
       </div>
     );
   const used = Math.max(0, Math.min(100, Math.round(w.pct)));
@@ -260,9 +260,7 @@ export function Bar({ label, w }: { label: string; w: UsageWindow | null }) {
         </span>
         <span>{w.resetsAt ? resetText(w.resetsAt) : ''}</span>
       </div>
-      <div className="ubar-track">
-        <div className="ubar-fill" style={{ width: `${used}%` }} />
-      </div>
+      <Progress value={used} tone={used >= 90 ? 'bad' : 'accent'} />
     </div>
   );
 }

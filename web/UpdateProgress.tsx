@@ -3,7 +3,7 @@
 // happens right now and how long it has been running. It stays until the update ends; a failure stays until closed.
 import { useEffect, useState } from "react";
 import { updateView, type UpdateFeed } from "./updateprogress.ts";
-import { CloseX, Dot } from "./ui.tsx";
+import { CloseX, Dot, Progress } from "./ui.tsx";
 
 function clock(ms: number) {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -33,9 +33,7 @@ export function UpdatePanel({ feed, startedAt, onClose, onRetry }: { feed: Updat
           </li>
         ))}
       </ol>
-      <div className="up-bar" role="progressbar" aria-label="Update progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(v.percent)}>
-        <div className={`up-fill${v.moving ? " moving" : ""}`} style={{ width: `${v.percent}%` }} />
-      </div>
+      <Progress value={v.percent} tone={v.tone === "done" ? "ok" : v.tone === "failed" ? "bad" : "info"} moving={v.moving} label="Update progress" />
       <div className="up-line">
         <span>{v.line}</span>
         {v.detail && <span className="up-detail">{v.detail}</span>}

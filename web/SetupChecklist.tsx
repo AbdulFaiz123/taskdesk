@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type SetupAction, type SetupChecklist as Checklist, type SetupItemView } from "./api.ts";
 import { StarTick } from "./StarPrompt.tsx";
 import { I } from "./icons.tsx";
+import { Progress } from "./ui.tsx";
 import { SETUP_ITEMS_EVENT, forDevice, progress, progressLine, stateLine, withBrowser } from "./setupItems.ts";
 import { clientOs } from "./device.ts";
 
@@ -76,9 +77,7 @@ export function SetupRail({ onOpenSection, onTerminal, flash }: {
         <div className="sc-count">
           {progressLine(p)}
         </div>
-        <div className="sc-bar">
-          <span style={{ width: `${p.total ? (100 * p.done) / p.total : 0}%` }} />
-        </div>
+        <Progress className="sc-bar" tone="ok" size="sm" value={p.total ? (100 * p.done) / p.total : 0} label="Setup progress" />
       </div>
       <ul className="sr-list">
         {items.map((i) => {

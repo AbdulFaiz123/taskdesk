@@ -10,7 +10,7 @@ import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
 import { Avatar } from "./Team.tsx";
-import { InfoTip, Select, Dot } from "./ui.tsx";
+import { InfoTip, Select, Dot, Progress } from "./ui.tsx";
 import { Page } from "./Page.tsx";
 import { BotFace, BotFaceEdit, FacePicker, faceText } from "./BotFace.tsx";
 import { agoText } from "./ago.ts";
@@ -73,9 +73,7 @@ const statusLine = (b: BotStats) => (b.stuck ? `Stuck: ${b.stuck.why}` : b.bot.m
 function Bar({ b, big = false }: { b: BotStats; big?: boolean }) {
   if (b.budget <= 0) return null;
   return (
-    <span className={`bot-bar ${b.budgetState} ${big ? "big" : ""}`} title={`${money(b.spent)} of ${money(b.budget)} company spend this month`}>
-      <i style={{ width: `${pct(b)}%` }} />
-    </span>
+    <Progress className={`bot-bar${big ? " big" : ""}`} size={big ? "md" : "xs"} value={pct(b)} tone={b.budgetState === "over" ? "bad" : b.budgetState === "near" ? "warn" : "muted"} tip={`${money(b.spent)} of ${money(b.budget)} company spend this month`} />
   );
 }
 

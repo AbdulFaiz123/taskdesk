@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import { api, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { Select } from "./ui.tsx";
+import { Progress, Select } from "./ui.tsx";
 import { personColor, personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
 
@@ -28,9 +28,7 @@ function Bars({ rows, color, tip }: { rows: UsageShare[]; color?: (id: string) =
       {rows.map((r) => (
         <div key={r.id} className="mrow ubar-row" data-tip={tip ? tip(r) : `${r.calls.toLocaleString("en")} calls · ${money(r.cost)}`}>
           <span className="ubar-label">{r.label}</span>
-          <span className="ubar-line">
-            <span style={{ width: `${(r.cost / max) * 100}%`, background: color?.(r.id) }} />
-          </span>
+          <Progress className="ubar-line" value={(r.cost / max) * 100} color={color?.(r.id)} />
           <span className="ubar-val">
             {pct(r.share)} <span className="muted">· {money(r.cost)}</span>
           </span>

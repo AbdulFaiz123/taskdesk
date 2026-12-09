@@ -5,8 +5,8 @@
 import { useEffect, useState } from "react";
 import { Page } from "./Page.tsx";
 import { I } from "./icons.tsx";
-import { Badge, Button, CloseX, Dialog, Dot, Icon, IconButton, Kbd, Notice, Select, Spinner, Switch, type IconName } from "./ui.tsx";
-import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS, DOT_TONES, NOTICE_TONES } from "./ui/classes.ts";
+import { Badge, Button, CloseX, Dialog, Dot, Icon, IconButton, Kbd, Notice, Progress, Select, Spinner, Switch, type IconName } from "./ui.tsx";
+import { BADGE_TONES, BUTTON_SIZES, BUTTON_VARIANTS, DOT_TONES, NOTICE_TONES, PROGRESS_SIZES, PROGRESS_TONES } from "./ui/classes.ts";
 import { groupTokens, type TokenRow } from "./designsystem.ts";
 import { SetupRail } from "./SetupChecklist.tsx";
 import { Toast } from "./Toast.tsx";
@@ -181,6 +181,21 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
           </span>
           <span className="dg-check">
             <Dot tone="info" size="sm" /> sm
+          </span>
+        </div>
+        <div className="dg-stack">
+          {PROGRESS_TONES.map((t, i) => (
+            <span key={t} className="dg-check dg-progress">
+              <Progress tone={t} value={20 + i * 12} /> {t}
+            </span>
+          ))}
+          {PROGRESS_SIZES.map((z) => (
+            <span key={z} className="dg-check dg-progress">
+              <Progress size={z} value={55} /> {z}
+            </span>
+          ))}
+          <span className="dg-check dg-progress">
+            <Progress tone="info" value={70} moving /> moving
           </span>
         </div>
         <div className="dg-line">
