@@ -3089,7 +3089,8 @@ export async function orchestrate(taskId: string, situation: 'ask' | 'done' | 's
   const decision = await judge(task, situation);
   if (decision.stuck) routeUp(taskId, 'the orchestrator saw it was stuck');
   // The orchestrator saw Taskdesk itself misbehave: offer the person a bug report to the Taskdesk team.
-  if (decision.bug) {
+  // A planned restart (an update, a deploy) is no bug: the agent only gets the "service restarted" note and goes on.
+  if (decision.bug && !/restart/i.test(decision.bug)) {
     try {
       offerReport(taskId, 'orchestrator', decision.bug);
     } catch (e) {
