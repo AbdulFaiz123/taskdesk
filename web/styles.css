@@ -1522,9 +1522,11 @@ div.out-row { cursor: default; }
 .update-panel.failed .up-fill { background: var(--danger); }
 /* A step without its own percent: a light band runs over the bar, so it never looks stuck. */
 .up-fill.moving { background-image: linear-gradient(90deg, transparent 0%, color-mix(in srgb, var(--surface) 55%, transparent) 50%, transparent 100%); background-size: 60px 100%; background-repeat: no-repeat; animation: up-run 1.2s linear infinite; }
-.up-line { display: flex; justify-content: space-between; gap: 10px; color: var(--ink-muted); }
-.up-line > span:first-child { min-width: 0; }
-.up-detail { flex: none; font-variant-numeric: tabular-nums; color: var(--ink-faint); }
+/* The step's line and its detail: a short detail (a size, a percent) stays on the right, a long one (a sentence from
+   the installer) wraps to its own line below instead of running over the step's text. */
+.up-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; color: var(--ink-muted); }
+.up-line > span:first-child { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.up-detail { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; color: var(--ink-faint); }
 .update-panel.failed .up-line { flex-direction: column; gap: 2px; }
 .update-panel.failed .up-detail { color: var(--ink-muted); }
 .update-panel > .btn { align-self: flex-start; }
