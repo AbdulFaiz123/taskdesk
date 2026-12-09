@@ -10,7 +10,7 @@ import { canNotify } from "./notify.ts";
 import { ensureWebPush, stopWebPush, webPushPossible } from "./webpush.ts";
 import { I } from "./icons.tsx";
 import { Embedded } from "./surface.tsx";
-import { catalogEntries, findRow, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
+import { catalogEntries, findRow, hitWhere, markParts, searchSettings, settingsRows, type SearchCtx } from "./settingssearch.ts";
 import { InfoTip, shortNote } from "./ui.tsx";
 import { isTyping } from "./typing.ts";
 
@@ -269,7 +269,7 @@ export function Settings({
                   <span className="settings-hit-label">
                     {markParts(h.label, q).map(([t, m], j) => (m ? <mark key={j}>{t}</mark> : <span key={j}>{t}</span>))}
                   </span>
-                  <span className="settings-hit-where">{h.isSection ? "Section" : [h.sectionLabel, h.group].filter((x) => x && x !== h.label).join(" › ")}</span>
+                  <span className="settings-hit-where">{hitWhere(h)}</span>
                 </button>
               ))}
             </div>
