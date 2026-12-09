@@ -4,6 +4,15 @@ What changed for the person who uses Taskdesk. Versions follow [semantic version
 
 ## Unreleased
 
+- Welcome tour on a server: the GitHub step no longer hangs on a new account; it signs in without gh's interactive questions and shows the device code at once.
+- Codex: no extra chat message that only repeats the card's question or the Done summary, and Codex no longer says that Claude Code's step tools were missing.
+- Codex signed out: the task says to sign in with ChatGPT again instead of showing raw connection errors and offering a bug report. A retry after a failed turn names the task's own engine (not always Claude Code).
+- A restart or update of the Taskdesk service while a task works no longer offers "Report this error to the Taskdesk team".
+- Without a Claude account, the small helpers (such as sorting and tagging to-dos) use your default provider (e.g. Codex) instead of doing nothing.
+- Setup checklist: "Open passwords" turns Passwords on and opens it, instead of a dead end.
+- The working timer never shows a negative time when a turn starts.
+- Server install: it no longer stops at the very end without a message when Tailscale's service is not running.
+
 ## 0.3.1 (2026-12-08)
 
 - Onboarding text matches the app again: the welcome tour shows the Active and Archive views (and Scheduled instead of Workflows) and words its steps for everyday work or software development; the setup checklist, README, SETUP.md and the setup guides join devices with the Taskdesk network's join codes (no Tailscale account), name Taskdesk's own vaults first for passwords, link the Linux desktop app and say that Android is an APK until Google Play is live.
