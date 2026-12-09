@@ -127,7 +127,7 @@ Tasks can also run on other models than Claude, with all of Taskdesk (questions,
 | Provider | Runs on | What the person needs |
 | --- | --- | --- |
 | OpenRouter | Claude Code (Anthropic-compatible API) | a key from openrouter.ai/keys, typed with `taskdesk secret set OPENROUTER_API_KEY` |
-| OpenAI Codex | the Codex CLI that comes with `@openai/codex-sdk` | sign in with ChatGPT (`S` in `⇧A`), or an OpenAI key (`OPENAI_API_KEY`) |
+| OpenAI Codex | the Codex CLI that comes with `@openai/codex-sdk` | sign in with ChatGPT (`S` in `⇧A`), or an OpenAI key (`OPENAI_API_KEY`). On a server the sign-in is a device code: allow it once in ChatGPT › Settings › Security › "Enable device code sign-in for Codex", else ChatGPT stops at the code |
 | Ollama | Claude Code | Ollama 0.14 or newer running (`ollama serve`) and a model pulled (`ollama pull qwen3-coder:30b`) |
 | LM Studio | Claude Code | LM Studio 0.4.1 or newer with the server on (port 1234) |
 | Custom endpoint | Claude Code | any Anthropic-compatible address (LiteLLM, a gateway); key optional |

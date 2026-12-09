@@ -2121,7 +2121,8 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
   };
   switch (item.type) {
     case 'agent_message':
-      if (done && item.text.trim()) {
+      // Codex sometimes sends the same message twice in one turn (two items, same text): show it once.
+      if (done && item.text.trim() && item.text.trim() !== outcome.lastText.trim()) {
         addEvent(taskId, { kind: 'assistant', text: item.text });
         outcome.lastText = item.text;
       }

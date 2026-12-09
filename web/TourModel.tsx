@@ -265,6 +265,15 @@ export function ConnectModel({ server, shared, admin = false, claudeInstalled, o
               </button>
             </div>
           )}
+          {pick === 'codex' && server && !keyForm && (
+            // A server signs in to Codex with a device code (`codex login --device-auth`), which ChatGPT refuses until
+            // the person allows it once in their ChatGPT security settings.
+            <p className="tm-note">
+              First allow device code sign-in once: ChatGPT › Settings › Security › "Enable device code sign-in for Codex" (
+              <a href="https://chatgpt.com/#settings/Security" target="_blank" rel="noreferrer" data-here="">open it</a>
+              ). Without it, ChatGPT stops at the code.
+            </p>
+          )}
           {login && (
             <TourSignIn
               provider={login.provider}
