@@ -262,6 +262,10 @@ export const DE_CHAT: Record<string, string> = {
   // Open cards (Dock.tsx)
   '{label} + note': '{label} + Notiz',
   'Taskdesk suggests': 'Taskdesk schlägt vor',
+  'Taskdesk suggests · {text}': 'Taskdesk schlägt vor · {text}',
+  'Done · {text}': 'Fertig · {text}',
+  'Show card': 'Karte zeigen',
+  'Show the whole card · 1': 'Ganze Karte zeigen · 1',
   'Needs your passkey': 'Braucht deinen Passkey',
   'Runs in the terminal; the agent gets the result': 'Läuft im Terminal; der Agent bekommt das Ergebnis',
   'Again': 'Nochmal',

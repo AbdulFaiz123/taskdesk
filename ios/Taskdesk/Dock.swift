@@ -607,6 +607,8 @@ struct PastAnswer: Hashable {
 /// Above the reply box while the open card is scrolled out of sight: what waits; a tap scrolls to the card's top.
 struct DockLine: View {
     let text: String
+    /// "chevron.down": the line back to the card further down; "chevron.up": the folded open card, which opens here.
+    var icon: String = "chevron.down"
     let open: () -> Void
 
     var body: some View {
@@ -615,7 +617,7 @@ struct DockLine: View {
                 Circle().fill(Palette.ink).frame(width: 7, height: 7)
                 Text(text).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
+                Image(systemName: icon).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)
             }
             .padding(.horizontal, 14).frame(height: 44)
             .background(Palette.surface, in: RoundedRectangle(cornerRadius: 14))
@@ -636,5 +638,26 @@ struct ExplainButton: View {
         }
         .buttonStyle(PressStyle())
         .accessibilityLabel("Explain this")
+    }
+}
+
+/// The open card folds to one line once the person sends something while it stays open (an Explain, a question): their
+/// message and the agent's answer show right above it. The rules of web/dock.ts `sentAfterCard` and `cardFolded`, the
+/// cases of web/cardfold.cases.json (CardFoldTests).
+enum CardFold {
+    /// The person's messages after the open card (not the agent's, Taskdesk's, or a voice message in which nothing was
+    /// said; the phone's events leave out rewound ones).
+    static func sentAfter(_ events: [ChatEvent], card: String) -> Int {
+        guard let at = events.firstIndex(where: { $0.id == card }) else { return 0 }
+        return events[(at + 1)...].filter { e in
+            e.kind == "user" && (e.by == "person" || e.by == "coordinator") && e.voice?.state != "empty"
+        }.count
+    }
+
+    /// `fold`: a card folded at once by a tap on this phone; `opened`: the card the person opened again and how many
+    /// messages were after it then.
+    static func folded(card: String, sent: Int, fold: String?, opened: (id: String, n: Int)?) -> Bool {
+        if let o = opened, o.id == card, o.n == sent, fold != card { return false }
+        return sent > 0 || fold == card
     }
 }

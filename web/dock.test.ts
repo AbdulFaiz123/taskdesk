@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './api.ts';
-import { proposalButtons, withNote, belowCardFrom, cardAnswers, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel } from './dock.ts';
+import fs from 'node:fs';
+import { proposalButtons, withNote, cardAnswers, cardFolded, foldLineText, NO_FOLD, sentAfterCard, doneAnswers, dockOf, doneSteps, openDoneOf, readAnswer, replyArchiveOf, sideQuestion, answeredBelow, wantsText, withNoteLabel } from './dock.ts';
 
 let n = 0;
 const ev = (e: Record<string, unknown>): ChatEvent => ({ id: `e${++n}`, at: n, ...e }) as ChatEvent;
@@ -105,18 +106,16 @@ test('a pick with a note: the reply, then the note on its own paragraph', () => 
   assert.equal(withNote('Use the EU region', undefined), 'Use the EU region');
 });
 
-test('an Explain click and what follows show below the open card', () => {
-  const d = done();
-  const ex = user('Explain "A"', { explain: true });
-  const before = [user('Explain "old"', { explain: true }), user('a'), d];
-  const below = (evs: ChatEvent[]) => belowCardFrom(evs, dockOf(evs, true));
-  assert.equal(below(before), null);
-  assert.equal(below([...before, user('why?', { mode: 'wait' })]), null);
-  assert.equal(below([...before, ex, ev({ kind: 'assistant', text: 'a' }), user('Explain "B"', { explain: true })]), ex.id);
-  assert.equal(below([...before, user('Explain "A"', { explain: true, hidden: 'rewound' })]), null);
-  // The card is no longer open: everything is in the stream again.
-  assert.equal(below([...before, ex, user('Now do Y')]), null);
-  assert.equal(belowCardFrom([...before, ex], dockOf([...before, ex], false)), null);
+type FoldCases = { sent: { name: string; card: string; n: number; events: unknown[] }[]; folded: { name: string; card: string; sent: number; fold: string | null; opened: { id: string; n: number } | null; folded: boolean }[] };
+const cases = JSON.parse(fs.readFileSync(new URL('./cardfold.cases.json', import.meta.url), 'utf8')) as FoldCases;
+
+test('the open card folds to its line once the person sends something while it stays open (cardfold.cases.json)', () => {
+  for (const c of cases.sent) assert.equal(sentAfterCard(c.events as ChatEvent[], c.card), c.n, c.name);
+  for (const c of cases.folded) assert.equal(cardFolded(c.card, c.sent, { fold: c.fold, opened: c.opened }), c.folded, c.name);
+  assert.deepEqual(NO_FOLD, { fold: null, opened: null });
+  assert.equal(foldLineText(done({ summary: '**Shipped** the fix.\n\nMore text.' }) as never), 'Done · Shipped the fix.');
+  assert.equal(foldLineText(ask('Which `region`?') as never), 'Which region?');
+  assert.equal(foldLineText(ask('Merge with X?', { proposal: { kind: 'merge' } }) as never), 'Taskdesk suggests · Merge with X?');
 });
 
 test('an answered card shows what the person picked and their note, or what they wrote', () => {

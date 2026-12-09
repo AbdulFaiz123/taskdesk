@@ -23,7 +23,7 @@ import {
   usePicks,
   type CardRef,
 } from "./Chat.tsx";
-import { doneSteps, proposalButtons, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
+import { doneSteps, foldLineText, proposalButtons, wantsText, withNoteLabel, type AskEv, type Dock, type DoneEv } from "./dock.ts";
 import { openApproval } from "./approval.ts";
 import { I } from "./icons.tsx";
 import { MacCmd } from "./Mac.tsx";
@@ -81,6 +81,25 @@ export function OpenCards(p: DockProps) {
   return (
     <section className="dock" aria-label={dock.done ? tr("Done") : tr("Taskdesk suggests")}>
       {body}
+    </section>
+  );
+}
+
+/** The open card folded to one line at the end of the chat: the person sent something while it stays open (an Explain
+ *  click, a question with Q), so their message and the agent's answer show right above it (dock.ts sentAfterCard). A
+ *  click (or a number key) shows the card whole again. */
+export function FoldedOpenCard({ card, onOpen }: { card: AskEv | DoneEv; onOpen: () => void }) {
+  const tr = useT();
+  return (
+    <section className="dock" aria-label={card.kind === "done" ? tr("Done") : tr("Needs you")}>
+      {/* design-lint: allow a whole card line that opens, like the folded past cards, not a Button */}
+      <button type="button" className="dock-folded" onClick={onOpen} data-tip={tr("Show the whole card · 1")} aria-expanded={false}>
+        <span className="dock-folded-dot" aria-hidden="true" />
+        <span className="dock-folded-text">{foldLineText(card, tr)}</span>
+        <span className="dock-folded-open">
+          {tr("Show card")} <I.chevron />
+        </span>
+      </button>
     </section>
   );
 }
