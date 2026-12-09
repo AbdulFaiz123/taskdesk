@@ -24,7 +24,7 @@ import { CdpMux, PipeTransport, SocketTransport, type CdpCaller, type MuxClient 
 import { blockedSite, cookiesForSite, normSite, storageForSite, type Cookie, type StorageEntry } from './sitefilter.ts';
 import { isMultiplayer, listPeople, type Person, type PersonId } from './people.ts';
 import type { Ctx } from './ctx.ts';
-import { LiveVideo, liveVideoArgs } from './livevideo.ts';
+import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
 import { blankTab, tabForUrl } from '../web/tabpick.ts';
 import { keepTabs, openerTask, TabActivity, TAB_SWEEP_MS, watchTabs } from './browsertabs.ts';
@@ -1198,7 +1198,34 @@ export class LiveView {
     }
     if (this.session !== s) return;
     const url = this.tabs.get(target)?.url ?? '';
-    await this.video.show(target, url, w, h).catch((e: Error) => this.notify(`Video: ${e.message}`));
+    await this.video.show(target, url, w, h).catch((e: Error) => {
+      // A tab in a browser context of its own (an agent's isolated context): no video of it. Pictures of this same
+      // tab instead, never the video of another tab.
+      if (e instanceof NotCapturable) return this.endVideo();
+      this.notify(`Video: ${e.message}`);
+    });
+  }
+
+  /**
+   * Ends every viewer's video (the shown tab cannot be captured): their peer connections close (older apps then fall
+   * back by themselves), `rtc-end` tells the app at once, and the pictures of the shown tab flow again.
+   */
+  private async endVideo() {
+    for (const v of this.viewers) {
+      if (!v.vid) continue;
+      const vid = v.vid;
+      v.vid = undefined;
+      v.videoOn = false;
+      v.metaKey = undefined;
+      await this.video.remove(vid).catch(() => {});
+      if (v.ws.readyState !== WebSocket.OPEN) continue;
+      v.ws.send(JSON.stringify({ t: 'rtc-end' }));
+      if (this.lastFrame) {
+        v.picW = this.lastFrame.w;
+        v.ws.send(JSON.stringify(this.lastFrame));
+      }
+    }
+    if (!this.lastFrame) void this.snapshot().catch(() => {});
   }
 
   private fitOf(): Viewer['fit'] {
@@ -2049,6 +2076,7 @@ export class LiveView {
         v.videoOn = false;
         const vid = v.vid;
         await this.updateVideo(true);
+        if (v.vid !== vid) return; // the shown tab cannot be captured (endVideo): pictures only
         await this.video.add(vid, (sig) => {
           if (v.ws.readyState === WebSocket.OPEN && v.vid === vid) v.ws.send(JSON.stringify({ t: 'rtc', sdp: sig.sdp, candidate: sig.candidate, state: sig.state }));
         });
@@ -2059,7 +2087,7 @@ export class LiveView {
         return;
       case 'rtc-playing': {
         // The video shows (or stopped): pictures only while it does not.
-        v.videoOn = !!m.on;
+        v.videoOn = !!m.on && !!v.vid; // a late "playing" after endVideo would stop the pictures for good
         v.metaKey = undefined;
         const f = this.lastFrame;
         if (!f || v.ws.readyState !== WebSocket.OPEN) return;

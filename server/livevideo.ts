@@ -23,6 +23,43 @@ export const liveVideoArgs = () => [`--allowlisted-extension-id=${LIVE_VIDEO_ID}
 type Signal = { vid: string; sdp?: unknown; candidate?: unknown; state?: string };
 const CALL_MS = 15_000;
 
+/**
+ * The viewed tab cannot be captured as video: Chrome's extension APIs see only the profile's own tabs, not pages in
+ * a browser context an agent made (chrome-devtools-mcp's isolated contexts, Target.createBrowserContext). The live
+ * view then shows that tab as pictures (CDP screencast of the same target) instead.
+ */
+export class NotCapturable extends Error {}
+
+/**
+ * The tab id of the target, run in the extension's service worker. Inline (not a function of sw.js), so a Chrome the
+ * browser host kept across a deploy runs the current rule too. By target id only: never another tab on the same
+ * address, and never just the active tab (that showed a default-context tab for a tab in an isolated context).
+ * Chrome without chrome.debugger.getTargets: only when exactly one tab is on this address.
+ */
+export const findTabJs = (key: string, url: string) => `(async (key, url) => {
+  if (chrome.debugger && chrome.debugger.getTargets) {
+    const ts = await chrome.debugger.getTargets().catch(() => null);
+    if (ts) {
+      const t = ts.find((x) => x.id === key && typeof x.tabId === 'number');
+      return t ? t.tabId : null;
+    }
+  }
+  if (!url) return null;
+  const same = (await chrome.tabs.query({})).filter((t) => t.url === url || t.pendingUrl === url);
+  return same.length === 1 ? same[0].id : null;
+})(${JSON.stringify(key)}, ${JSON.stringify(url)})`;
+
+/** The target is a page in a browser context other than the default one (Target.createBrowserContext). */
+export async function inOwnContext(cdp: CdpCaller, targetId: string): Promise<boolean> {
+  const [targets, contexts] = await Promise.all([
+    cdp.call<{ targetInfos: { targetId: string; browserContextId?: string }[] }>('Target.getTargets', {}, undefined, CALL_MS).catch(() => null),
+    cdp.call<{ defaultBrowserContextId?: string }>('Target.getBrowserContexts', {}, undefined, CALL_MS).catch(() => null),
+  ]);
+  const ctx = targets?.targetInfos.find((t) => t.targetId === targetId)?.browserContextId;
+  const def = contexts?.defaultBrowserContextId;
+  return !!ctx && !!def && ctx !== def;
+}
+
 export class LiveVideo {
   private cdp: CdpCaller | null = null;
   private sw: string | null = null;
@@ -121,6 +158,14 @@ export class LiveVideo {
   }
 
   private async showNow(key: string, url: string, w: number, h: number) {
+    // A page in a browser context of its own is never a tab of the extension: known from CDP alone, before the
+    // extension is asked (or even loaded).
+    const cdp = this.getCdp();
+    if (cdp && (await inOwnContext(cdp, key))) {
+      if (this.off) await this.evalIn(this.off, 'td.release()').catch(() => {});
+      this.current = null;
+      throw new NotCapturable('This tab cannot be shown as video (it is in a browser context of its own).');
+    }
     await this.ensure();
     const W = Math.max(320, Math.min(3840, Math.round(w)));
     const H = Math.max(320, Math.min(3840, Math.round(h)));
@@ -132,8 +177,8 @@ export class LiveVideo {
     // halfway), and Chrome refuses a second capture of a tab ("Cannot capture a tab with an active stream").
     await this.evalIn(this.off!, 'td.release()').catch(() => {});
     this.current = null;
-    const tabId = await this.evalIn(this.sw!, `self.tdTab(${JSON.stringify(url)}, ${JSON.stringify(key)})`);
-    if (typeof tabId !== 'number') throw new Error('The viewed tab was not found for the video.');
+    const tabId = await this.evalIn(this.sw!, findTabJs(key, url));
+    if (typeof tabId !== 'number') throw new NotCapturable('This tab cannot be shown as video (it is in a browser context of its own).');
     const streamId = await this.evalIn(this.sw!, `self.tdStreamId(${tabId})`);
     await this.evalIn(this.off!, `td.capture(${JSON.stringify(streamId)}, ${W}, ${H})`);
     this.current = { key, w: W, h: H };

@@ -2,19 +2,7 @@
 // own). The service worker finds the viewed tab, hands out a capture id for it and keeps the offscreen document that
 // does the capture and the WebRTC connections.
 
-/**
- * The tab the live view shows: by its DevTools target id (chrome.debugger.getTargets, no attach), so two tabs on the
- * same address never mix up. Else the active tab with this URL (the live view activates the tab it shows).
- */
-self.tdTab = async (url, targetId) => {
-  if (targetId && chrome.debugger?.getTargets) {
-    const t = (await chrome.debugger.getTargets().catch(() => [])).find((x) => x.id === targetId && typeof x.tabId === 'number');
-    if (t) return t.tabId;
-  }
-  const tabs = await chrome.tabs.query({});
-  const same = tabs.filter((t) => t.url === url || t.pendingUrl === url);
-  return (same.find((t) => t.active) ?? same[0] ?? tabs.find((t) => t.active))?.id ?? null;
-};
+// The viewed tab is found by livevideo.ts itself (findTabJs, run in this worker), so a kept Chrome runs the current rule.
 
 /** A one-time id to capture this tab (Chrome allows it only for an allowlisted extension: --allowlisted-extension-id). */
 self.tdStreamId = (tabId) =>

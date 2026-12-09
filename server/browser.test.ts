@@ -15,7 +15,7 @@ import type { LiveView as LiveViewT, ServerBrowser as ServerBrowserT } from './b
 // A throwaway data folder before anything reads it (people.json decides single-user or multiplayer).
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'td-browser-test-'));
 process.env.TASKDESK_DATA = path.join(TMP, 'data');
-const { LiveView, ServerBrowser, onHandBack, findChrome, importLogin, navUrl, startEndpoint, desktopUA, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
+const { LiveView, ServerBrowser, claimTab, onHandBack, findChrome, importLogin, navUrl, startEndpoint, desktopUA, profileNames, personProfiles, migrateDefaultProfile, ownedProfile, browserFor, activeProfileNames } = await import('./browser.ts');
 const { reloadPeople, isMultiplayer, PEOPLE_FILE } = await import('./people.ts');
 
 const BIN = findChrome();
@@ -560,6 +560,61 @@ test('live view video: the viewed tab arrives as WebRTC video at full pixel size
   assert.equal(v.got.filter((x) => x.t === 'frame').length, n, 'pictures still sent while the video plays');
   await probe.cdp.call('Target.closeTarget', { targetId });
   probe.client.close();
+  v.close();
+  assert.ok(await until(() => view.viewerCount === 0));
+});
+
+test('isolated context: the task\'s tab there shows by its address, as pictures of that tab, never the video of another tab', { skip }, async (t) => {
+  const m = await start();
+  // Red in an agent's isolated context (Target.createBrowserContext), blue in the default context (the active tab there).
+  const pages = http.createServer((q, res) => res.writeHead(200, { 'content-type': 'text/html' }).end(`<body style="margin:0;background:${q.url === '/red' ? '#f00' : '#00f'}"></body>`));
+  await new Promise<void>((r) => pages.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${(pages.address() as { port: number }).port}`;
+  const probe = await m.caller();
+  const { browserContextId } = await probe.cdp.call<{ browserContextId: string }>('Target.createBrowserContext', {});
+  const { targetId: red } = await probe.cdp.call<{ targetId: string }>('Target.createTarget', { url: `${base}/red`, browserContextId });
+  const { targetId: blue } = await probe.cdp.call<{ targetId: string }>('Target.createTarget', { url: `${base}/blue` });
+  t.after(async () => {
+    await probe.cdp.call('Target.disposeBrowserContext', { browserContextId }).catch(() => {});
+    await probe.cdp.call('Target.closeTarget', { targetId: blue }).catch(() => {});
+    probe.client.close();
+    pages.closeAllConnections();
+    pages.close();
+  });
+  // Both are the task's; blue is the one it used last.
+  claimTab('default', red, 'social');
+  await new Promise((r) => setTimeout(r, 20));
+  claimTab('default', blue, 'social');
+  const view = new LiveView('default', () => browser!.mux);
+  const v = await viewer(view);
+  const shown = () => v.got.filter((x) => x.t === 'state').pop()?.active;
+  v.send({ t: 'size', ack: true, w: 800, h: 600, dpr: 1 });
+  assert.ok(await until(() => !!shown()), 'the viewer got no state');
+  v.send({ t: 'newtab', open: true, url: `${base}/red`, task: 'social' });
+  assert.ok(await until(() => shown() === red), `the isolated tab is not shown: ${shown()}`);
+  // Video asked for: the isolated tab cannot be captured, so the video ends (no offer) and pictures of it come.
+  const before = v.got.length;
+  v.send({ t: 'rtc-start' });
+  assert.ok(await until(() => v.got.slice(before).some((x) => x.t === 'rtc-end')), `no rtc-end for a tab that cannot be video: ${JSON.stringify(v.got.slice(before).filter((x) => x.t !== 'frame'))}`);
+  assert.ok(!v.got.slice(before).some((x) => x.t === 'rtc' && x.sdp), 'a video offer for another tab');
+  // The pictures are of the red tab (the old code captured the active default-context tab: blue).
+  const pixel = async (jpeg: string) => {
+    const r = await probe.cdp.call<{ result: { value: number[] } }>('Runtime.evaluate', {
+      expression: `(async () => { const i = new Image(); i.src = 'data:image/jpeg;base64,${jpeg}'; await i.decode(); const c = new OffscreenCanvas(i.width, i.height); const x = c.getContext('2d'); x.drawImage(i, 0, 0); return [...x.getImageData(i.width >> 1, i.height >> 1, 1, 1).data]; })()`,
+      awaitPromise: true,
+      returnByValue: true,
+    }, sess);
+    return r.result.value;
+  };
+  const { sessionId: sess } = await probe.cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId: blue, flatten: true });
+  assert.ok(await until(() => v.got.slice(before).some((x) => x.t === 'frame')), 'no picture after the video ended');
+  const [r, g, b] = await pixel(v.got.slice(before).filter((x) => x.t === 'frame').pop().data);
+  assert.ok(r > 200 && g < 60 && b < 60, `the picture is not the red isolated tab: rgb(${r}, ${g}, ${b})`);
+  // Without an address: the tab the task used last (blue); the red tab was never navigated away.
+  v.send({ t: 'newtab', open: true, task: 'social' });
+  assert.ok(await until(() => shown() === blue), 'without an address the task\'s last used tab shows');
+  const { targetInfos } = await probe.cdp.call<{ targetInfos: { targetId: string; url: string }[] }>('Target.getTargets');
+  assert.equal(targetInfos.find((x) => x.targetId === red)?.url, `${base}/red`);
   v.close();
   assert.ok(await until(() => view.viewerCount === 0));
 });

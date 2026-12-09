@@ -36,3 +36,12 @@ test('the active empty tab is reused first', () => {
   const t = [{ id: 'a', url: 'about:blank' }, { id: 'b', url: 'https://www.google.com/' }];
   assert.deepEqual(tabForUrl(t, 'x', 'https://x.example/', 'b'), { nav: 'b', claim: true });
 });
+
+test('the tab on the asked address wins over the task\'s newer tab on another site (any browser context)', () => {
+  const own = [
+    { id: 'reddit', url: 'https://www.reddit.com/settings/profile', task: 's', at: 1 },
+    { id: 'linkedin', url: 'https://www.linkedin.com/company/1/admin/dashboard/', task: 's', at: 5 },
+  ];
+  assert.deepEqual(tabForUrl(own, 's', 'https://www.reddit.com/settings/profile'), { show: 'reddit' });
+  assert.deepEqual(tabForUrl(own, 's', null), { show: 'linkedin' });
+});
