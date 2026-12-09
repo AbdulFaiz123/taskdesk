@@ -35,7 +35,7 @@
   },
   "web/App.tsx": {
     "btn-class": 21,
-    "button-raw": 30,
+    "button-raw": 27,
     "part-class": 8,
     "svg-inline": 1
   },
@@ -273,6 +273,9 @@
     "button-raw": 1,
     "color-raw": 2
   },
+  "web/Toast.tsx": {
+    "button-raw": 3
+  },
   "web/Todos.tsx": {
     "btn-class": 7,
     "button-raw": 20
@@ -384,7 +387,7 @@
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 167,
+    "color-raw": 163,
     "css-unset": 16,
     "font-size-raw": 25,
     "radius-raw": 168,

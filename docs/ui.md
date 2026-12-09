@@ -43,7 +43,11 @@ stay gets `design-lint: allow <reason>` on its line. Rules and tests: `scripts/d
 
 `pnpm build && pnpm design:audit` opens every main page (the gallery `#/design`, the task list, To-dos, Later,
 Scheduled, Bots, Hire a Bot and the Settings sections) on a test instance with demo data in headless Chrome, at desktop
-and phone width, light and dark, and checks what the static lint cannot see:
+width (light and dark), the desktop app's narrow window (760 px) and phone width (light and dark). It also opens
+states that only show after a key or a click (`STATES` in `scripts/design-audit.mjs`: ⌘K, ?, ⇧A, ⇧P, a settings
+search, an open setup item), and the gallery's "Notices in place" shows the floating parts (toast, update panel, setup
+checklist) with long texts in the page, so their wrapping is checked at every width. A new dialog or floating part
+goes into one of the two. It checks what the static lint cannot see:
 
 - axe-core (WCAG 2.2 AA): contrast, names of buttons and fields, roles;
 - colors, font sizes and radii on screen that are no token value;
