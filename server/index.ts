@@ -32,6 +32,7 @@ import { startWhatsApp } from './whatsapp.ts';
 import { notifyChat, startChannels } from './channels.ts';
 import { startAwake } from './awake.ts';
 import { startSystem } from './system.ts';
+import { startLoadHistory } from './loadhistory.ts';
 import { startCleanup } from './cleanup.ts';
 import { isServer } from './mode.ts';
 import { handleLiveView, planBrowsers, startBrowsers, stopBrowsers } from './browser.ts';
@@ -519,6 +520,7 @@ server.listen(PORT, '127.0.0.1', () => {
   // Mac mode: the channel to the Taskdesk server, when one is set (macagent.ts).
   if (!isServer() && !DEMO) startMacAgent();
   if (!DEMO) startSystem(); // the demo keeps its made-up numbers
+  if (!DEMO) startLoadHistory(); // one sample a minute for Settings › Load (loadhistory.ts)
   if (isServer() && !DEMO) void startBrowsers().catch((e) => {
     planBrowsers(false);
     console.error(`[browser] ${(e as Error).message}`);

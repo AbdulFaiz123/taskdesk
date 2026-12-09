@@ -23,6 +23,7 @@ import { botsShown, getSettings, userName } from '../settings.ts';
 import { systemFixPrompt } from '../prompts.ts';
 import { awakeStatus, sudoersReady } from '../awake.ts';
 import { systemStatus, type SystemStatus } from '../system.ts';
+import { loadHistory } from '../loadhistory.ts';
 import { MODE, caps, hubName, isServer } from '../mode.ts';
 import { linkedServer, privateMode } from '../private.ts';
 import { uiCaps } from '../caps.ts';
@@ -350,6 +351,11 @@ export function register(router: Router) {
       return json(res, 200, { exists: true, instructions, ...(await gitInfoAs(me, dir)) });
     }
     if (parts[1] === 'awake' && method === 'GET') return json(res, 200, awakeStatus());
+    // Settings › Load: the last 1 to 30 days of one-minute samples as chart buckets, stats and the upgrade verdict.
+    if (parts[1] === 'system' && parts[2] === 'history' && method === 'GET') {
+      const days = Math.min(30, Math.max(1, Math.round(Number(url.searchParams.get('days')) || 7)));
+      return json(res, 200, loadHistory(days));
+    }
     if (parts[1] === 'system' && method === 'GET' && parts.length === 2) return json(res, 200, DEMO ? DEMO_SYSTEM : await systemStatus());
     if (parts[1] === 'system' && parts[2] === 'fix' && method === 'POST') {
       // "Let an agent fix it": one task on this Mac, in the home folder. A click while that task is not archived opens it again.

@@ -53,6 +53,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['G R   or   ⌘4', 'Later'],
     ['G F   or   ⌘5', 'Scheduled: tasks that repeat'],
     ['G D', 'Design system: tokens and shared parts'],
+    ['G L', 'Load: is this machine big enough?'],
     ['⇧⌘E', 'New scheduled task (on New task: Repeat)'],
     ['J / K   or   ↓ / ↑', 'Next / previous task'],
     ['#Inbox', ''],

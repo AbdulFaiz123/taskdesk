@@ -26,6 +26,7 @@ export type SettingsId =
   | "import"
   | "places"
   | "usage"
+  | "load"
   | "memory"
   | "notifications"
   | "phone"

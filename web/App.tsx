@@ -77,6 +77,7 @@ import { AccountRow } from "./AccountRow.tsx";
 import { getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
+import { LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
 import { CHROME_BRIDGE_EVENT, MAC_EVENT, MacDialog, SITE_LOGINS_EVENT, closingText, openMacLog, SiteLoginRequests, USE_MAC, refreshMac, useMac } from "./Mac.tsx";
 import { PairPhone } from "./PairPhone.tsx";
@@ -4017,6 +4018,13 @@ export function App() {
           ),
       },
       {
+        id: "load",
+        label: server ? tr("Load: is this server big enough?") : tr("Load: is this computer big enough?"),
+        group: "Taskdesk",
+        keys: "G L",
+        run: () => setSettings("load"),
+      },
+      {
         id: "design",
         label: tr("Design system: tokens and parts"),
         group: "Taskdesk",
@@ -4365,6 +4373,11 @@ export function App() {
           go({ page: "design" });
           return;
         }
+        if (k === "l") {
+          e.preventDefault();
+          setSettings("load");
+          return;
+        }
         if (k === "m" && inboxOn) {
           e.preventDefault();
           showInbox();
@@ -4610,6 +4623,7 @@ export function App() {
     ...(server ? [{ id: "import" as const, label: tr("Import from your computer"), group: "Devices", parent: "mac" as const, keys: "⇧D, I" }] : []),
     ...(has("iphone", caps) ? [{ id: "phone" as const, label: tr("Phone app"), group: "Devices", keys: "⇧I" }] : []),
     ...(placesShown || caps.mesh ? [{ id: "places" as const, label: tr("Places"), group: "Devices", keys: "⇧P" }] : []),
+    { id: "load" as const, label: tr("Load"), group: "Devices", keys: "G L" },
   ];
   // Several people have one connector page (as on the phone): ⇧M and ⇧L both open it. Sections merged into another
   // one open that one.
@@ -4920,6 +4934,8 @@ export function App() {
       }
       case "memory":
         return <MemoryPage flash={(t) => flash(t)} />;
+      case "load":
+        return <LoadPage server={server} />;
       case "usage":
         return (
           <UsagePage

@@ -710,6 +710,7 @@ const rawApi = {
   awake: () => call<AwakeStatus>('GET', '/api/awake'),
   system: () => call<SystemStatus>('GET', '/api/system'),
   fixSystem: () => call<Task>('POST', '/api/system/fix'),
+  loadHistory: (days: number) => call<LoadHistory>('GET', `/api/system/history?days=${days}`),
   /** Working as its own tab (each person's own, every device; off = one Active tab). Returns the new state. */
   setWorkingChip: (on: boolean) => call<{ on: boolean }>('POST', '/api/settings/working-chip', { on }).then((r) => r.on),
   /** Web Push of this browser (server/webpush.ts): the server's VAPID key, and whether this endpoint is subscribed. */
@@ -997,6 +998,13 @@ export type SystemStatus = {
   free: number; total: number; low: boolean; saveError: string | null;
   cpu: number; cpuAvg: number; cpuHigh: boolean;
   memUsed: number; memTotal: number; memLow: boolean;
+};
+/** Settings › Load (server/loadhistory.ts): one-minute samples of this machine as chart buckets, stats and a verdict. */
+export type LoadBucket = { at: number; cpu: number; cpuMax: number; load: number; mem: number; tasks: number; busy: number };
+export type LoadHistory = {
+  days: number; bucketMin: number; buckets: LoadBucket[];
+  stats: { minutes: number; cpuBusyShare: number; memTightShare: number; cpuP95: number; loadP95: number; memP95: number; tasksP95: number; tasksMax: number; disk: number; cores: number; memGb: number };
+  advice: { verdict: 'collecting' | 'ok' | 'watch' | 'upgrade'; reasons: { kind: 'cpu' | 'memory' | 'disk'; level: 'watch' | 'upgrade'; share?: number; pct?: number }[]; suggest: { cores?: number; memGb?: number; disk?: boolean } };
 };
 export type AwakeStatus = { on: boolean; working: number; holding: boolean; ready: boolean; command: string | null };
 export type CuaPermissions = { installed: boolean; accessibility: boolean; screenRecording: boolean };

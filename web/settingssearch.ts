@@ -34,6 +34,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   import: "import move bring setup from my computer connectors keys memory rules claude.md git export-to migrate",
   places: "where agents run machines ssh hosts remote network devices join",
   usage: "cost spend limits tokens price money billing",
+  load: "cpu memory ram disk busy slow server size upgrade bigger cores capacity performance history",
   logins: "connectors integrations mcp tools sign in keys apps services",
   connectors: "connectors integrations mcp tools folder apps services",
   folders: "connectors per folder project mcp",
@@ -139,6 +140,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "usage", label: "Per category", words: "coding ops research category" }, // i18n-ignore
   { section: "usage", label: "Why the limits fill fast", words: "limits why usage high context cache" }, // i18n-ignore
   { section: "usage", label: "What the cost pays for", words: "cache read write output input night" }, // i18n-ignore
+  { section: "load", label: "CPU and memory", words: "cpu memory ram chart busy limit history upgrade size" }, // i18n-ignore
   { section: "usage", label: "Top tasks", words: "expensive biggest tasks" }, // i18n-ignore
   // Connectors (several people: one page)
   { section: "logins", label: "Add a connector", words: "add search connect url mcp integration", find: "Add a connector", only: ["mp"] }, // i18n-ignore

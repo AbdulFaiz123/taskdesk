@@ -9,6 +9,7 @@ import { DE_PAGES } from './pages.ts';
 import { DE_SETTINGS } from './settings.ts';
 import { DE_UNDO } from './undo.ts';
 import { DE_SERVER } from './server.ts';
+import { DE_LOAD } from './load.ts';
 
 export const PARTS: Record<string, Record<string, string>> = {
   app: DE_APP,
@@ -21,4 +22,5 @@ export const PARTS: Record<string, Record<string, string>> = {
   settings: DE_SETTINGS,
   undo: DE_UNDO,
   server: DE_SERVER,
+  load: DE_LOAD,
 };
