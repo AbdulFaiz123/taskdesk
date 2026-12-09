@@ -119,6 +119,8 @@ type TurnOutcome = {
   lastText: string;
   error: string | null;
   aborted: boolean;
+  /** Codex reported a 401 (signed out) in its event stream: its stderr then holds only transport errors. */
+  codexSignedOut?: boolean;
   /** The account hit its usage limit: the text Claude Code showed, and when it resets (ms), if known. */
   limit: { text: string; resetsAt: number | null; /** a limit of one model or extra usage only: the account itself is not limited */ partial?: boolean; /** another provider's sign-in expired (not a quota): moves on like a limit */ signedOut?: boolean } | null;
 };
@@ -1921,7 +1923,7 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     } catch (e) {
       // The task's unit from the turn before is still stopping (a queued message starts the next turn at once):
       // stop it and start once more, as for Antigravity.
-      if (CODEX_SIGNED_OUT.test((e as Error).message)) throw new Error(codexSignedOut(provider, ownerName(task)));
+      if (CODEX_SIGNED_OUT.test((e as Error).message) || run.outcome.codexSignedOut) throw new Error(codexSignedOut(provider, ownerName(task)));
       if (seen || attempt > 0 || !(shared && UNIT_BUSY.test((e as Error).message))) throw e;
       await stopRunAs(run.unit).catch(() => {});
     }
@@ -2061,7 +2063,7 @@ async function codexReattach(task: Task, run: Run, provider: Provider, snap: Rel
       const code = await ended;
       if (child.gone || run.abort.signal.aborted) return;
       if (code !== 0) {
-        if (CODEX_SIGNED_OUT.test(stderr)) throw new Error(codexSignedOut(provider, ownerName(task)));
+        if (CODEX_SIGNED_OUT.test(stderr) || run.outcome.codexSignedOut) throw new Error(codexSignedOut(provider, ownerName(task)));
         throw new Error(`Codex Exec exited with code ${code ?? 1}: ${stderr}`);
       }
       if (!run.outcome.error && !run.outcome.limit) await refreshCodexContext(task, provider);
@@ -2172,6 +2174,7 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
       });
       return;
     case 'error':
+      if (CODEX_SIGNED_OUT.test(item.message)) outcome.codexSignedOut = true;
       if (done) addEvent(taskId, { kind: 'status', text: item.message.slice(0, 500) });
       return;
     default:
