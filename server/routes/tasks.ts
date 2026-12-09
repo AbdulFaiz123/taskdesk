@@ -559,7 +559,9 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     // Archive no longer stops a workflow: its schedule goes with the chat into the other task.
     if (task.workflow?.jobs?.length) updateTask(into.id, { workflow: { jobs: [...(into.workflow?.jobs ?? []), ...task.workflow.jobs] } });
     if (into.remindAt) updateTask(into.id, { remindAt: null });
-    void send(into.id, message, into.status === 'working' || into.busy ? 'continue' : 'wait', 'system');
+    // The person's act, like a message of theirs: the agent works on (never 'wait', a question only), and the done card
+    // the other task showed closes (`handover`, web/dock.ts movesOn); a new one comes when the agent is done again.
+    void send(into.id, message, 'continue', 'system', undefined, { handover: true });
     return { status: 200, body: { ok: true, mergedInto: into.id } };
   }
   if (choice !== 'split') {

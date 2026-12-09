@@ -161,6 +161,8 @@ test('Merge: the state goes to the other task, this one is archived with its cha
   assert.equal(cards(gone.id)[0].answered, true);
   const handover = store.getEvents(into.id).find((e) => e.kind === 'user' && e.by === 'system');
   assert.ok(handover?.kind === 'user');
+  assert.equal(handover.handover, true, 'the note moves the work on like the person\'s message (the done card closes)');
+  assert.equal(handover.mode, 'continue', 'the agent works on: never a question only');
   for (const part of ['merged the task “Pricing copy”', 'Goal: Do: Pricing copy', 'Done: Copy for the three plans is written.', 'branch feature', 'Changed on feature: src/pricing.ts', 'PR #7 https://example.com/pr/7']) {
     assert.ok(handover.text.includes(part), `handover has "${part}"`);
   }

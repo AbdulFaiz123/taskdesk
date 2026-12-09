@@ -303,6 +303,8 @@ struct ChatEvent: Codable, Identifiable, Equatable {
     /// A question the agent only answered (server runner.ts stamps it when the turn ends): like an Explain, the done
     /// card the task went back to stays open.
     var asks: Bool?
+    /// Taskdesk's note of a person's act (a merge): closes the done card like their message (web/dock.ts `movesOn`).
+    var handover: Bool?
     /// A merge or split card ("merge" / "split"): only its buttons answer it.
     var proposal: Proposal?
     /// An activity row (kind "activity"): what happened (its icon), the other task it names, who did it.

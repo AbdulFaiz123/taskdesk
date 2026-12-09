@@ -40,6 +40,8 @@ test('the done card stays through side questions and Explain, and folds on a nor
   assert.equal(openDoneOf([user('a'), d, user('Now do Y', { hidden: 'rewound' })])?.id, d.id);
   // A system note (a restart) does not fold it.
   assert.equal(openDoneOf([user('a'), d, user('restarted', { by: 'system' })])?.id, d.id);
+  // The person merged another task into this one: Taskdesk's handover note moves the work on like their message.
+  assert.equal(openDoneOf([user('a'), d, user('[Taskdesk: the person merged …]', { by: 'system', handover: true })]), null);
   // A question in the reply box the agent only answered (the service stamps it `asks`): the done card stays.
   assert.equal(openDoneOf([user('a'), d, user('Why X?', { asks: true }), ev({ kind: 'assistant', text: 'Because.' })])?.id, d.id);
 });

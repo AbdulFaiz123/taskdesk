@@ -161,6 +161,8 @@ data class ChatEvent(
     val mode: String? = null,
     val explain: Boolean? = null,
     val asks: Boolean? = null,
+    /** Taskdesk's note of a person's act (a merge): closes the done card like their message (web/dock.ts movesOn). */
+    val handover: Boolean? = null,
     val hidden: String? = null,
     val voice: VoiceMeta? = null,
     /** Images and videos of a card (paths on the Taskdesk machine, read through /media?path=). */

@@ -28,7 +28,7 @@ object Cards {
 
     /** A person's message that moves the work on: not a question only (wait), not an Explain, not one the agent only answered. */
     fun movesOn(e: ChatEvent): Boolean =
-        e.kind == "user" && e.hidden == null && (e.by == "person" || e.by == "coordinator") && e.explain != true && e.asks != true && e.mode != "wait"
+        e.kind == "user" && e.hidden == null && (e.by == "person" || e.by == "coordinator" || e.handover == true) && e.explain != true && e.asks != true && e.mode != "wait"
 
     fun openDoneOf(events: List<ChatEvent>): ChatEvent? {
         for (e in events.asReversed()) {
