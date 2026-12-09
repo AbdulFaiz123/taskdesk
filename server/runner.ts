@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import readline from 'node:readline';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { can, unsupported, type Engine } from './engines.ts';
+import { can, capsOf, unsupported, type Engine } from './engines.ts';
 import { execFileSync } from 'node:child_process';
 import { query, tool, createSdkMcpServer, forkSession, getSessionMessages, type McpServerConfig, type Options, type SDKMessage, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
@@ -2958,13 +2958,14 @@ async function settleTurn(taskId: string, run: Run) {
     if (secs !== null) {
       crashTries.set(taskId, tries);
       run.keepFresh = true;
-      const why = lost ? 'The Claude Code session of this task is gone; Taskdesk starts a new one with the conversation so far.' : outcome.error.replace(/\.?$/, '.');
+      const engine = capsOf(engineOf(getProvider(getTask(taskId)?.provider))).label;
+      const why = lost ? `The ${engine} session of this task is gone; Taskdesk starts a new one with the conversation so far.` : outcome.error.replace(/\.?$/, '.');
       addEvent(taskId, { kind: 'status', text: `${why} Trying again in ${secs} s (${tries}/${CRASH_RETRIES}).` });
       updateTask(taskId, { status: 'working', pending: null });
       setTimeout(() => {
         const t = getTask(taskId);
         if (!t || t.status === 'archived' || running.has(taskId) || t.status !== 'working') return;
-        void send(taskId, lost ? 'Continue where you stopped.' : 'The Claude Code process stopped unexpectedly. Check where you stopped and continue.', 'continue', 'system');
+        void send(taskId, lost ? 'Continue where you stopped.' : `The ${engine} process stopped unexpectedly. Check where you stopped and continue.`, 'continue', 'system');
       }, secs * 1000).unref();
       return;
     }
