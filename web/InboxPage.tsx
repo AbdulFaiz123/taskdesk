@@ -130,7 +130,9 @@ async function sessionOf(t: Pick<InboxThread, "id" | "task">): Promise<string> {
 
 type Flash = (m: string, opts?: { undo?: boolean }) => void;
 /** Done and snooze are steps of the app's one undo history (undo.ts): Z puts the conversation back as it was, in the
- *  Inbox and in the mailbox (the same edit mirrors it). Without a step, Z took back the action before it. */
+ *  Inbox and in the mailbox (the same edit mirrors it), and goes back to it like Superhuman and a task's Archive:
+ *  `back` opens it again (thread view) or puts the cursor on its row (list). Without a step, Z took back the action
+ *  before it. */
 function putAway(t: InboxThread, what: string, fields: Parameters<typeof api.inboxEditThread>[1], back?: () => void) {
   const before = { state: t.state, unread: t.unread, snoozeUntil: t.snoozeUntil ?? null };
   return undoable(`${what} ${quote(t.subject || who(t))}`, () => api.inboxEditThread(t.id, fields), () => (back?.(), api.inboxEditThread(t.id, before)));
@@ -211,12 +213,14 @@ export function InboxList(props: {
   const away = useCallback(
     (t: InboxThread, ok: string, fields: Parameters<typeof api.inboxEditThread>[1]) => {
       // Z brings the row back at once, also before the server's list caught up.
-      const back = () =>
+      const back = () => {
         setGone((g) => {
           const n = new Set(g);
           n.delete(t.id);
           return n;
         });
+        setCursor(t.id);
+      };
       const call = () => putAway(t, ok, fields, back);
       setCursor(neighbour(live, t.id));
       setLeaving((l) => new Set(l).add(t.id));
@@ -852,6 +856,9 @@ export function InboxThreadPane(props: {
     if (n && n !== id) props.onOpen(n);
     else props.onBack();
   }, [list, id, props]);
+  // Z after Done or snooze comes back to this conversation, wherever the person went since (props.onOpen is App's go).
+  const onOpen = props.onOpen;
+  const reopen = useCallback((tid: string) => () => onOpen(tid), [onOpen]);
   const sendIt = useCallback(() => {
     if (!t) return;
     const text = draft.trim();
@@ -879,9 +886,9 @@ export function InboxThreadPane(props: {
   }, [t, dirty, draft, flash]);
   const done = useCallback(() => {
     if (!t) return;
-    putAway(t, "Done", { state: "done", unread: false }).then(() => flash("Done", { undo: true }), (e: Error) => flash(e.message));
+    putAway(t, "Done", { state: "done", unread: false }, reopen(t.id)).then(() => flash("Done", { undo: true }), (e: Error) => flash(e.message));
     goNext();
-  }, [t, flash, goNext]);
+  }, [t, flash, goNext, reopen]);
   // A: put the cursor into this conversation's own session (on the right), made when it has none yet.
   const ask = useCallback(
     (what = "") => {
@@ -931,7 +938,7 @@ export function InboxThreadPane(props: {
           take();
           setSnoozing(false);
           const said = `Snoozed: ${c[n - 1].label.toLowerCase()}`;
-          putAway(t, said, { snoozeUntil: c[n - 1].until }).then(() => flash(said, { undo: true }), (er: Error) => flash(er.message));
+          putAway(t, said, { snoozeUntil: c[n - 1].until }, reopen(t.id)).then(() => flash(said, { undo: true }), (er: Error) => flash(er.message));
           return goNext();
         }
         if (e.key === "Escape") return take(), setSnoozing(false);
@@ -950,7 +957,7 @@ export function InboxThreadPane(props: {
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [list, id, t, snoozing, sendIt, saveDraft, done, ask, goNext, flash, props]);
+  }, [list, id, t, snoozing, sendIt, saveDraft, done, ask, goNext, flash, props, reopen]);
 
   if (!t) {
     return (
@@ -1033,7 +1040,7 @@ export function InboxThreadPane(props: {
           onPick={(until, label) => {
             setSnoozing(false);
             const said = `Snoozed: ${label.toLowerCase()}`;
-            putAway(t, said, { snoozeUntil: until }).then(() => flash(said, { undo: true }), (e: Error) => flash(e.message));
+            putAway(t, said, { snoozeUntil: until }, reopen(t.id)).then(() => flash(said, { undo: true }), (e: Error) => flash(e.message));
             goNext();
           }}
           onClose={() => setSnoozing(false)}
