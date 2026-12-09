@@ -92,7 +92,6 @@
     "btn-class": 1
   },
   "web/DatePick.tsx": {
-    "button-raw": 6,
     "dialog-raw": 1
   },
   "web/Dock.tsx": {
@@ -381,7 +380,7 @@
     "font-size-raw": 24,
     "radius-raw": 134,
     "selector-dup": 11,
-    "styles-rule": 2756,
+    "styles-rule": 2752,
     "z-index-raw": 36
   }
 }
