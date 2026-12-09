@@ -1,5 +1,5 @@
 // Dictation like Wispr Flow: hold fn and speak, release and the text is typed where the cursor is.
-// A short tap on fn starts hands-free mode; the next fn press ends it. Esc cancels.
+// A short tap on fn does nothing (hold to talk); the toggle key (⌃⌥D) starts hands-free mode and ends it. Esc cancels.
 // fn comes from a small Swift helper (taskdesk-fn); speech is turned into text by the Taskdesk service
 // (whisper.cpp on this Mac). In Taskdesk the live text streams straight into the text box at the cursor; for other
 // apps a small overlay at the bottom of the screen shows it, and the text is pasted at the end.
@@ -12,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const RATE = 16000;
-const TAP_MS = 300; // shorter fn press = tap = hands-free
+const TAP_MS = 300; // a shorter fn press is a tap: nothing (hold to talk, like Wispr Flow; hands-free is the toggle key)
 const PARTIAL_MS = 650; // how often the live text updates
 const PARTIAL_WINDOW_S = 25; // live text uses at most the last 25 s; the final pass uses everything
 const SHOW_AFTER_MS = 200;
@@ -278,10 +278,8 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     log('dictation start', mode, target, `focused=${main ? main.isFocused() : 'none'}`, `visible=${main ? main.isVisible() : 'none'}`);
     // The key went up while this started (the microphone prompt): a tap listens on, a hold ends now.
     if (mode === 'hold' && !key.held && key.upAt >= key.downAt) {
-      if (key.upAt - key.downAt < TAP_MS) {
-        r.mode = 'free';
-        send('dict:start', { mode: 'free' });
-      } else void stop();
+      if (key.upAt - key.downAt < TAP_MS) cancel();
+      else void stop();
     }
   }
 
@@ -341,11 +339,13 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     // Cancelled before the bar showed (a shortcut like ⌥ + L): nothing to say.
     if (Date.now() - r.downAt < SHOW_AFTER_MS) return void overlay?.hide();
     send('dict:state', { state: 'cancelled' });
-    setTimeout(() => overlay?.hide(), 500);
+    setTimeout(() => !rec && overlay?.hide(), 500);
   }
 
   async function stop() {
-    if (!rec) return;
+    // Once: a press while it already finishes (the last audio, the request) must not deliver it again.
+    if (!rec || rec.stopping) return;
+    rec.stopping = true;
     pageState('busy');
     try {
       await deliverText(rec);
@@ -366,6 +366,8 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     });
     while (r.busy) await new Promise((res) => setTimeout(res, 15));
     finish(r);
+    // A new recording may start while this one is still on its way (request, clean-up): the bar is then that one's.
+    const say = (...a) => !rec && send(...a);
     const inTaskdesk = r.target === 'taskdesk' && !deliver;
     let text = '';
     let reused = false;
@@ -382,9 +384,9 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
         } catch (err) {
           log('dictation error', String(err.message || err));
           if (inTaskdesk) pageLive('cancel');
-          send('dict:state', { state: 'error', message: String(err.message || err) });
-          overlay?.showInactive();
-          setTimeout(() => overlay?.hide(), 2500);
+          say('dict:state', { state: 'error', message: String(err.message || err) });
+          if (!rec) overlay?.showInactive();
+          setTimeout(() => !rec && overlay?.hide(), 2500);
           return;
         }
       }
@@ -393,20 +395,20 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     log('dictation heard', `audio ${(r.samples / RATE).toFixed(1)} s`, `peak ${r.peak.toFixed(3)}`, text ? `${text.length} chars` : 'nothing');
     if (!text) {
       if (inTaskdesk) pageLive('cancel');
-      send('dict:state', { state: 'empty' });
-      setTimeout(() => overlay?.hide(), 700);
+      say('dict:state', { state: 'empty' });
+      setTimeout(() => !rec && overlay?.hide(), 700);
       return;
     }
     if (config.cleanup) {
-      send('dict:text', { text });
-      send('dict:state', { state: 'polishing' });
+      say('dict:text', { text });
+      say('dict:state', { state: 'polishing' });
       if (inTaskdesk) pageLive('polish', text);
       text = await polish(text);
     }
-    send('dict:text', { text, final: true });
+    say('dict:text', { text, final: true });
     (deliver || insert)(text, r.target);
     log(`dictation timing: text ${tText - t0} ms${reused ? ' (partial reused)' : ''}, total ${Date.now() - t0} ms, audio ${(r.samples / RATE).toFixed(1)} s`);
-    send('dict:state', { state: 'done' });
+    say('dict:state', { state: 'done' });
     setTimeout(() => {
       if (!rec) overlay?.hide();
     }, 900);
@@ -544,10 +546,9 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       if (!rec) void start('hold');
     } else if (word === 'up') {
       if (!rec || rec.mode !== 'hold') return;
-      if (Date.now() - rec.downAt < TAP_MS) {
-        rec.mode = 'free'; // a tap: keep listening until the next fn press
-        send('dict:start', { mode: 'free' });
-      } else void stop();
+      // A tap (or fn pressed by accident): drop it, nothing typed.
+      if (Date.now() - rec.downAt < TAP_MS) cancel();
+      else void stop();
     } else if (word === 'other') {
       // fn was a modifier (fn + arrow, fn + F-key): not dictation.
       if (rec && rec.mode === 'hold') cancel();
