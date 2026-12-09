@@ -461,6 +461,23 @@ export function wakeSnoozed(person: string | null, now = Date.now()): InboxThrea
   return woke;
 }
 
+/**
+ * Every message from someone else has a later message of the person in the same line: the main line, or the Slack
+ * thread it is a reply in (a reply in a thread also answers that thread's root). A reply in one Slack thread of a DM
+ * never answers the DM's other messages. A ready draft written after the person's last message means a reply is still
+ * due. Email threads have no `reply`, so there it is "the newest message is mine". Pure, tested.
+ */
+export function isAnswered(t: Pick<InboxThread, 'messages' | 'draft'>): boolean {
+  const msgs = t.messages;
+  const mine = msgs.filter((m) => m.fromMe);
+  if (!mine.length) return false;
+  const ids = new Set(msgs.map((m) => m.id));
+  const line = (m: InboxMessage) => (m.reply && m.reply !== m.id && ids.has(m.reply) ? m.reply : '');
+  const lastMine = Math.max(...mine.map((m) => m.at));
+  if (t.draft?.state === 'ready' && t.draft.at > lastMine) return false;
+  return msgs.every((o) => o.fromMe || mine.some((m) => m.at > o.at && (line(m) === line(o) || m.reply === o.id)));
+}
+
 /** When Taskdesk last changed this thread in the real mailbox (the sync leaves it alone for a moment, `MIRROR_QUIET`). */
 export const MIRROR_QUIET = 3 * 60_000;
 /** Answered: a conversation whose newest message is the person's own leaves the Inbox (Done; archived in Gmail by the
@@ -470,7 +487,7 @@ export function answeredToDone(person: string | null, now = Date.now()): InboxTh
   const out: InboxThread[] = [];
   for (const t of data.threads) {
     if (t.state === 'done' || (t.snoozeUntil && t.snoozeUntil > now) || t.draft?.state === 'sending') continue;
-    if (!t.messages.at(-1)?.fromMe) continue;
+    if (!isAnswered(t)) continue;
     t.state = 'done';
     t.waits = undefined;
     t.waitOptions = undefined;

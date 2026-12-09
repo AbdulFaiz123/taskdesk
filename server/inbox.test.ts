@@ -387,6 +387,23 @@ test('backlog: open conversations without an agent get a turn, newest first, FYI
   assert.equal(sync.backlogOf(null, 0).length, sync.MAX_SESSIONS - 1, 'a turn still researching takes a place');
 });
 
+test('answered: a reply in one Slack thread of a DM does not close the DM', () => {
+  const at = (n: number) => n * 1000;
+  const m = (id: string, n: number, fromMe = false, reply?: string) => ({ id, from: fromMe ? 'Me' : 'J', fromMe, at: at(n), text: 'x', reply });
+  // J asks (k), I answer in its thread; later J posts two FYIs top-level, then I write once more in k's thread.
+  const dm = [m('k', 1), m('r1', 2, true, 'k'), m('f1', 3), m('f2', 4), m('r2', 5, true, 'k')];
+  assert.equal(inbox.isAnswered({ messages: dm }), false, 'the top-level FYIs are still unanswered');
+  assert.equal(inbox.isAnswered({ messages: [...dm, m('t', 6, true)] }), true, 'a later top-level message answers them');
+  assert.equal(inbox.isAnswered({ messages: [m('k', 1), m('r1', 2, true, 'k')] }), true, 'a thread reply answers its root');
+  assert.equal(inbox.isAnswered({ messages: [m('k', 1), m('r1', 2, true, 'k'), m('r3', 3, false, 'k')] }), false, 'the other side wrote last in the thread');
+  // Email: no reply fields, the newest message decides.
+  assert.equal(inbox.isAnswered({ messages: [m('a', 1), m('b', 2, true)] }), true);
+  assert.equal(inbox.isAnswered({ messages: [m('a', 1), m('b', 2, true), m('c', 3)] }), false);
+  assert.equal(inbox.isAnswered({ messages: [m('a', 1)] }), false);
+  // A ready draft newer than my last message: a reply is still due.
+  assert.equal(inbox.isAnswered({ messages: [m('a', 1), m('b', 2, true)], draft: { text: 'y', at: at(3), by: 'agent', state: 'ready' } as never }), false);
+});
+
 test('answered: a conversation the person wrote last leaves the Inbox, and comes back when the other side writes', async () => {
   const src = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'answered@example.com', connector: 'google-answered' })).body.source;
   const mine = inbox.upsertThread(null, { source: src.id, ext: 'a1', people: ['A'], messages: [{ id: 'a1-1', from: 'A', at: 1000, text: 'hi' }, { id: 'a1-2', from: 'Me', fromMe: true, at: 2000, text: 'hello' }] }).id;
