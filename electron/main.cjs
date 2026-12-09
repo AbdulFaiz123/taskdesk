@@ -24,6 +24,7 @@ const cuaDriver = require('./cuadriver.cjs');
 const serverVersion = require('./serverversion.cjs');
 const linux = require('./linux.cjs');
 const mesh = require('./mesh.cjs');
+const joinhandover = require('./joinhandover.cjs');
 const setupClaim = require('./setupclaim.cjs');
 const setupPageMod = require('./setuppage.cjs');
 const setupWatch = require('./setupwatch.cjs');
@@ -615,6 +616,28 @@ async function joinServer(code) {
     // The running helper of the same network holds the state folder: end it first.
     if (MESH && MESH.control === j.control) stopMesh();
     node = await mesh.start({ bin: mesh.helperPath(__dirname), control: j.control, target: j.target, key: j.key, state: mesh.stateDir(app.getPath('userData'), j.control), port, log: (l) => console.log('[mesh]', l) });
+    // The app showed its own service until now (the welcome tour, the setup session): hand what the person set up here
+    // to the server while the join helper is up, so the server goes on where this computer stopped instead of
+    // starting its tour from zero (joinhandover.cjs). Never blocks the join: a failure only leaves the server's own
+    // tour and "Import from your computer". Only the outcome is logged, never the bundle.
+    if (joinhandover.movesSetup({ url: URL, mesh: MESH })) {
+      let localKey = '';
+      try {
+        localKey = joinhandover.armHandover();
+      } catch (err) {
+        console.log(`[move] no one-time key for this computer's service: ${err?.code || err?.message || err}`);
+      }
+      const moved = await joinhandover.moveSetup({
+        local: joinhandover.localBase(URL),
+        server: `http://127.0.0.1:${port}`,
+        serverHeaders: { [mesh.HEADER]: node.secret },
+        localKey,
+        serverName: mesh.serverName(j.target),
+        log: (l) => console.log('[move]', l),
+      });
+      joinhandover.disarmHandover();
+      console.log(`[move] ${moved.state}${moved.why ? `: ${moved.why}` : ''}${moved.moved?.length ? `: ${moved.moved.join(', ')}` : ''}`);
+    }
     const ended = new Promise((r) => node.child.once('exit', () => r(true)));
     node.stop();
     // It must be gone before the app starts again on its state and port; a helper that does not end gets killed.

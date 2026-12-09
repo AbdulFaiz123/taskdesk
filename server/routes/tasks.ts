@@ -51,6 +51,7 @@ import { declineHandover, handoverOffer, takeHandover } from '../handover.ts';
 import { remindAtOf } from '../../web/when.ts';
 import { priorityFor, priorityLeft } from '../../web/priority.ts';
 import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice.ts';
+import { claudeCodeReply } from '../movedsignin.ts';
 
 /** What a request to /api/tasks/<id>/<action> does, for authz.ts. */
 /** A reminder time for an activity row: "Mon 21 Nov, 09:00" (the server's time zone). */
@@ -487,6 +488,20 @@ async function answerProposal(ctx: Ctx, task: Task, card: AskEv, choice: string,
     }
     return { status: r.status, body: r.body };
   }
+  if (p.kind === 'security') {
+    // Closing or opening SSH on the server: only the person (an admin), never an agent.
+    if (ctx.actor.kind === 'agent' || ctx.via || !isAdmin(ctx)) return { status: 403, body: { error: 'Only an admin of this server decides this, by their own click.' } };
+    patchEvent(task.id, card.id, { answered: true });
+    if (choice !== 'security-yes') {
+      void send(task.id, `${userName()} said not now to: ${card.question} Do not ask again unless they bring it up.`, 'continue', 'system');
+      return { status: 200, body: { ok: true } };
+    }
+    const { requestSecurity, serverSecurity } = await import('../serversecurity.ts');
+    if (!serverSecurity().installed) return { status: 409, body: { error: 'The security hardening is not set up on this server yet.' } };
+    requestSecurity(p.action);
+    void send(task.id, `${userName()} approved: ${card.question} It runs now (\`${p.action}\`); wait for \`GET /api/server-security\` to say done and report it in one line.`, 'continue', 'system');
+    return { status: 200, body: { ok: true } };
+  }
   if (p.kind === 'budget') {
     // Only a person approves money: never an agent, also not the Bot's own (it proposed it).
     if (ctx.actor.kind === 'agent' || ctx.via || (isMultiplayer() && !can(ctx, task, 'reply'))) return { status: 403, body: { error: 'Only a person approves a Bot\'s budget.' } };
@@ -848,6 +863,10 @@ export function register(router: Router) {
             return json(res, 200, { ok: true });
           }
           if (!picked) return json(res, 400, { error: 'Empty reply' });
+          // The code from claude.ai for the moved session's sign-in card (movedsignin.ts): it goes to the sign-in, never
+          // to an agent.
+          const signIn = claudeCodeReply(ctx, task.id, typeof body.askId === 'string' ? body.askId : undefined, picked);
+          if (signIn) return json(res, signIn.status, signIn.body);
           // A merge or split card (streams.ts): Taskdesk answers it, not the agent. Only its buttons answer it; other
           // text (the iPhone sends the newest open card's id with a typed message) goes to the agent as a message.
           const found = typeof body.askId === 'string' ? getEvents(task.id).find((e): e is AskEv => e.id === body.askId && e.kind === 'ask') : undefined;

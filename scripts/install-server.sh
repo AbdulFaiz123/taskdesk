@@ -62,6 +62,33 @@ step() { printf '\n%s\n' "$1"; }
 as_user() { sudo -u "$USER_NAME" -H env PATH="$HOME_DIR/.local/bin:/usr/local/bin:/usr/bin:/bin" ELECTRON_SKIP_BINARY_DOWNLOAD=1 "$@"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 systemd_up() { [ "${SKIP_SYSTEMD:-0}" != 1 ] && [ -d /run/systemd/system ]; }
+# user_dir MODE PATH...: a folder the service user owns, made as root without following a link. The service user can
+# put a link where such a folder (or a folder above it) should be; `install -d -o` would then chown the link's target
+# (e.g. /etc) to them. So: work from inside the parent (cd -P, the parent must be no link either), leave a link in the
+# folder's place alone (with a warning), chmod only a real folder, and chown with -h (never through a link). Parents go first in the list.
+user_dir() {
+  local mode="$1" p parent name
+  shift
+  for p in "$@"; do
+    parent="$(dirname -- "$p")"
+    name="$(basename -- "$p")"
+    (
+      cd -P -- "$parent" 2>/dev/null || { warn "$parent is missing: $p not made"; exit 0; }
+      [ "$(pwd -P)" = "$parent" ] || { warn "$parent is a link (or has one in it): $p not made"; exit 0; }
+      if [ -L "$name" ]; then
+        warn "$p is a link: not touched (make it a plain folder, then run this again)"
+        exit 0
+      fi
+      [ -d "$name" ] || mkdir -m "$mode" -- "$name"
+      if [ ! -d "$name" ] || [ -L "$name" ]; then
+        warn "$p is not a folder: left as it is"
+        exit 0
+      fi
+      chmod "$mode" -- "$name"
+      chown -h "$USER_NAME:$USER_NAME" -- "$name"
+    )
+  done
+}
 # apt waits for the lock instead of failing (unattended-upgrades often holds it right after boot or at night).
 # DPkg::Lock::Timeout covers dpkg's lock; `apt-get update` ignores it for the lists lock, so a lock error is retried.
 # APT_LOCK_WAIT: seconds to wait in total (default 900).
@@ -250,10 +277,10 @@ fi
 step "User $USER_NAME and folders"
 id "$USER_NAME" >/dev/null 2>&1 || useradd --create-home --home-dir "$HOME_DIR" --shell /bin/bash "$USER_NAME"
 usermod -aG docker "$USER_NAME"
-install -d -o "$USER_NAME" -g "$USER_NAME" -m 0750 "$BASE" "$DATA" "$BASE/work" "$BASE/repos" "$APP"
+user_dir 0750 "$BASE" "$DATA" "$BASE/work" "$BASE/repos" "$APP"
 # run/: the Mac's shared Taskdesk Chrome arrives here as a Unix socket (SSH reverse tunnel), only for taskdesk.
-install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$BASE/run"
-install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$HOME_DIR/.claude" "$HOME_DIR/.claude/skills" "$HOME_DIR/Source"
+user_dir 0700 "$BASE/run"
+user_dir 0700 "$HOME_DIR/.claude" "$HOME_DIR/.claude/skills" "$HOME_DIR/Source"
 install -d -o root -g root -m 0700 "$ETC"
 if [ ! -f "$ENV_FILE" ]; then
   cat >"$ENV_FILE" <<'ENV'
@@ -490,7 +517,7 @@ else
     fi
     rm -rf "$WDIR"
   fi
-  install -d -o "$USER_NAME" -g "$USER_NAME" -m 0700 "$HOME_DIR/.taskdesk" "$HOME_DIR/.taskdesk/models"
+  user_dir 0700 "$HOME_DIR/.taskdesk" "$HOME_DIR/.taskdesk/models"
   fetch_model "$HF_WHISPER/$WHISPER_MODEL" "$WHISPER_MODEL" "$WHISPER_MODEL_SHA" || { STT_OK=0; warn "the speech model did not download; the next update tries again"; }
   fetch_model "$HF_VAD/$VAD_MODEL" "$VAD_MODEL" "$VAD_MODEL_SHA" || warn "the voice detector did not download (speech to text works without it)"
   # Older installs wrote TASKDESK_DICTATION=1 into the env file; it is the default now. A 0 an admin set stays.
@@ -678,7 +705,7 @@ else
   fi
   if [ -n "$UPD_DIR" ]; then
     install -d -m 0755 -o root -g root "$UPD_STATE"
-    install -d -m 0750 -o "$USER_NAME" -g "$USER_NAME" "$DATA/update"
+    user_dir 0750 "$DATA/update"
     sed "s#@CHECKOUT@#$UPD_DIR#g" "$APP/deploy/taskdesk-update.service" >"$UPD_UNIT"
     sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-update.path" >/etc/systemd/system/taskdesk-update.path
     install -m 0644 "$APP/deploy/taskdesk-update.timer" /etc/systemd/system/taskdesk-update.timer
@@ -688,6 +715,28 @@ else
       && ok "automatic updates every 5 minutes from $UPD_DIR (channel $(cat "$ETC/update-channel" 2>/dev/null || echo stable)); Update now in the app (⇧U)" \
       || warn "could not start taskdesk-update.timer: systemctl status taskdesk-update.timer"
   fi
+fi
+
+step "Security hardening from the app"
+# The setup item "Server security" (and POST /api/server-security) leaves a plain word in $DATA/security/request; the
+# path unit starts scripts/server/secure.sh as root from the root-owned deploy checkout (like the updates above), which
+# runs harden.sh, closes public SSH only when a private way in works, and writes /var/lib/taskdesk-security/status.json.
+if ! systemd_up; then
+  info "no systemd: run sudo $ROOT/scripts/server/secure.sh apply by hand"
+elif [ -n "${UPD_DIR:-}" ]; then
+  install -d -m 0755 -o root -g root /var/lib/taskdesk-security
+  user_dir 0750 "$DATA/security"
+  sed -e "s#@CHECKOUT@#$UPD_DIR#g" -e "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-security.service" >/etc/systemd/system/taskdesk-security.service
+  sed "s#@DATA@#$DATA#g" "$APP/deploy/taskdesk-security.path" >/etc/systemd/system/taskdesk-security.path
+  chmod 0644 /etc/systemd/system/taskdesk-security.service /etc/systemd/system/taskdesk-security.path
+  systemctl daemon-reload
+  systemctl enable --now taskdesk-security.path >/dev/null 2>&1 \
+    && ok "security hardening can be started from the app (setup item Server security)" \
+    || warn "could not start taskdesk-security.path: systemctl status taskdesk-security.path"
+  # The app shows the state from the first look on.
+  [ -f /var/lib/taskdesk-security/status.json ] || "$UPD_DIR/scripts/server/secure.sh" check >/dev/null 2>&1 || true
+else
+  info "no root-owned deploy checkout: the app cannot start the hardening; run sudo $ROOT/scripts/server/secure.sh apply by hand"
 fi
 
 if [ "${WITH_AUTO_REBOOT:-0}" = 1 ]; then

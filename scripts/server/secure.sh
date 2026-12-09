@@ -1,0 +1,214 @@
+#!/usr/bin/env bash
+# The server's security hardening, asked for in the app (setup item `security`, POST /api/server-security) and run as
+# root by deploy/taskdesk-security.service. Also by hand:
+#
+#   sudo ./scripts/server/secure.sh check            # read the state and every open port, change nothing
+#   sudo ./scripts/server/secure.sh apply            # harden.sh: firewall, automatic security updates, SSH keys
+#                                                    # only, fail2ban while SSH is public; then the port check
+#   sudo ./scripts/server/secure.sh apply-close-ssh  # the same, and SSH only over the tailnet (Tailscale only)
+#   sudo ./scripts/server/secure.sh undo             # open public SSH again
+#   sudo ./scripts/server/secure.sh confirm          # you got in over the tailnet: keep public SSH closed
+#   sudo ./scripts/server/secure.sh revert           # the lock-out guard's timer: open public SSH again unless a
+#                                                    # tailnet login came in (never from the app)
+#   sudo ./scripts/server/secure.sh --from-request DATA  # the word the service left in DATA/security/request
+#
+# Safe to run again; it reuses harden.sh (which refuses whatever would lock you out). Closing public SSH:
+# - only on the tailnet, and only when a private way in works first (harden.sh --lockdown: Tailscale up and Tailscale
+#   SSH on, or sshd on all addresses). The Taskdesk network (docs/mesh.md) has no SSH path of its own (its node runs in
+#   userspace and forwards only the web UI), so there SSH stays public with keys only and fail2ban, and the run says so.
+# - a backup of the firewall rules right before closing (/var/lib/taskdesk-security/ufw-backup), and a timer
+#   (taskdesk-security-revert, 10 minutes) that restores that backup and opens public SSH again, unless a real SSH
+#   login from the tailnet (100.64.0.0/10 in sshd's journal) came in after closing, or the person confirmed (`confirm`).
+#   A check that only sees the way in still up proves nothing about logging in, so it never disarms the timer.
+# The result for the app: /var/lib/taskdesk-security/status.json (server/serversecurity.ts reads it).
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source-path=SCRIPTDIR source=lib.sh
+. "$HERE/lib.sh"
+need_root
+
+STATE_DIR="${TASKDESK_SECURITY_DIR:-/var/lib/taskdesk-security}"
+STATUS="$STATE_DIR/status.json"
+ACTIONS="check apply apply-close-ssh undo confirm"
+# Not from the app's request file: only the timer runs it.
+INTERNAL="revert"
+REVERT_UNIT=taskdesk-security-revert
+NODE="$(command -v node || echo /usr/local/bin/node)"
+
+valid() { case " $ACTIONS $INTERNAL " in *" $1 "*) return 0 ;; esac; return 1; }
+
+ACTION="${1:-}"
+if [ "$ACTION" = --from-request ]; then
+  DATA="${2:-}"
+  { [ -n "$DATA" ] && [ -d "$DATA/security" ]; } || die "--from-request needs the service's data folder"
+  # The service (not root) owns these: never through a link (a link in the folder's place could point root anywhere).
+  { [ ! -L "$DATA" ] && [ ! -L "$DATA/security" ]; } || die "$DATA/security is a link: refused"
+  REQ="$DATA/security/request"
+  ACTION=""
+  # Read one short word without following a link and without blocking on a fifo, then delete the file.
+  if [ -f "$REQ" ] && [ ! -L "$REQ" ]; then
+    ACTION="$(dd if="$REQ" iflag=nofollow,nonblock bs=32 count=1 status=none 2>/dev/null | tr -dc 'a-z-')" || ACTION=""
+  fi
+  rm -f -- "$REQ"
+  [ -n "$ACTION" ] || exit 0
+  case " $ACTIONS " in *" $ACTION "*) ;; *) die "unknown action '${ACTION}' in the request" ;; esac
+fi
+valid "$ACTION" || die "unknown action '${ACTION}' (check, apply, apply-close-ssh, undo, confirm)"
+
+install -d -m 0755 "$STATE_DIR"
+exec 9>"$STATE_DIR/lock"
+flock -w 600 9 || die "another run did not end within 10 minutes"
+
+network() {
+  if [ "$(head -1 /etc/taskdesk/network 2>/dev/null)" = mesh ]; then echo mesh
+  elif have tailscale && tailscale ip -4 >/dev/null 2>&1; then echo tailscale
+  else echo none; fi
+}
+locked() { [ -f /etc/taskdesk/harden/locked-down ]; }
+ssh_state() {
+  if ! have ss || ! ss -Hltn 'sport = :22' 2>/dev/null | grep -q .; then
+    if have tailscale && [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null)" = true ]; then echo private; else echo none; fi
+  elif locked; then echo private
+  else echo public; fi
+}
+hardened() { [ -f "$STATE_DIR/hardened" ] && echo 1 || echo 0; }
+revert_at() { cat "$STATE_DIR/revert-at" 2>/dev/null || echo 0; }
+
+# status STATE MESSAGE: the file for the app, with the port audit.
+status() {
+  "$NODE" "$HERE/secure.mjs" status --out "$STATUS" --state "$1" --action "$ACTION" --message "$2" \
+    --network "$(network)" --ssh "$(ssh_state)" --revert-at "$(revert_at)" --hardened "$(hardened)"
+}
+fail() {
+  status failed "$1" || true
+  die "$1"
+}
+
+status running "Started $ACTION" >/dev/null || true
+
+backup_firewall() {
+  [ -d /etc/ufw ] || return 0
+  rm -rf "$STATE_DIR/ufw-backup.new"
+  cp -a /etc/ufw "$STATE_DIR/ufw-backup.new"
+  [ -f /etc/taskdesk/harden/locked-down ] && touch "$STATE_DIR/ufw-backup.new/.was-locked-down"
+  rm -rf "$STATE_DIR/ufw-backup"
+  mv "$STATE_DIR/ufw-backup.new" "$STATE_DIR/ufw-backup"
+  chmod 0700 "$STATE_DIR/ufw-backup"
+}
+
+# A timer that runs `revert` in 10 minutes: public SSH opens again (and the firewall backup comes back) unless a login
+# over the tailnet came in by then, or the person confirmed. A failed earlier run of the unit would block the name.
+arm_revert() {
+  date +%s >"$STATE_DIR/locked-at"
+  systemd_up || return 0
+  systemctl stop "$REVERT_UNIT.timer" "$REVERT_UNIT.service" >/dev/null 2>&1 || true
+  systemctl reset-failed "$REVERT_UNIT.timer" "$REVERT_UNIT.service" >/dev/null 2>&1 || true
+  systemd-run --quiet --unit="$REVERT_UNIT" --on-active=10min --timer-property=AccuracySec=10s \
+    "$HERE/secure.sh" revert >/dev/null || return 1
+  echo $((($(date +%s) + 600) * 1000)) >"$STATE_DIR/revert-at"
+}
+disarm_revert() {
+  if systemd_up; then systemctl stop "$REVERT_UNIT.timer" >/dev/null 2>&1 || true; fi
+  rm -f "$STATE_DIR/revert-at" "$STATE_DIR/locked-at"
+}
+# A real SSH login from the tailnet (100.64.0.0/10) since public SSH was closed, in sshd's journal. Tailscale SSH does
+# not go through sshd: there the person confirms in the app.
+tailnet_login() {
+  local since
+  since="$(cat "$STATE_DIR/locked-at" 2>/dev/null)" || return 1
+  [ -n "$since" ] && have journalctl || return 1
+  journalctl -q -o cat --since "@$since" -u ssh -u sshd 2>/dev/null \
+    | grep -Eq 'Accepted [a-z/-]+ for [^ ]+ from 100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.[0-9]+\.[0-9]+ '
+}
+# Back to before closing: public SSH open, the firewall rules from the backup taken right before.
+open_again() {
+  "$HERE/harden.sh" --undo-lockdown || return 1
+  if [ -d "$STATE_DIR/ufw-backup" ] && [ -d /etc/ufw ]; then
+    rm -rf /etc/ufw.taskdesk-new
+    cp -a "$STATE_DIR/ufw-backup" /etc/ufw.taskdesk-new
+    rm -f /etc/ufw.taskdesk-new/.was-locked-down
+    rm -rf /etc/ufw.taskdesk-old
+    mv /etc/ufw /etc/ufw.taskdesk-old && mv /etc/ufw.taskdesk-new /etc/ufw && rm -rf /etc/ufw.taskdesk-old
+    if have ufw && grep -q '^ENABLED=yes' /etc/ufw/ufw.conf 2>/dev/null; then ufw reload >/dev/null; fi
+    rm -rf "$STATE_DIR/ufw-backup"
+  fi
+}
+# The way in still works: Tailscale up, and Tailscale SSH or sshd listening on all addresses (so the tailnet address).
+private_way_in() {
+  have tailscale && tailscale ip -4 >/dev/null 2>&1 || return 1
+  [ "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' 2>/dev/null)" = true ] && return 0
+  ss -Hltn 'sport = :22' 2>/dev/null | awk '{print $4}' | grep -Eq '^(0\.0\.0\.0|\*|\[::\]):22$'
+}
+
+case "$ACTION" in
+  check)
+    out="$(status "done" "Checked")"
+    ok "$out"
+    ;;
+  undo)
+    disarm_revert
+    open_again || fail "opening public SSH again failed: it may still be closed (journalctl -u taskdesk-security)"
+    out="$(status "done" "Public SSH is open again (keys only, fail2ban)")"
+    ok "$out"
+    ;;
+  confirm)
+    if [ -f "$STATE_DIR/revert-at" ]; then
+      disarm_revert
+      rm -rf "$STATE_DIR/ufw-backup"
+      out="$(status "done" "Confirmed: SSH only over the tailnet stays")"
+    else
+      out="$(status "done" "Nothing to confirm")"
+    fi
+    ok "$out"
+    ;;
+  revert)
+    [ -f "$STATE_DIR/revert-at" ] || exit 0
+    if tailnet_login; then
+      disarm_revert
+      rm -rf "$STATE_DIR/ufw-backup"
+      out="$(status "done" "SSH only over the tailnet: a login over the tailnet came in, so it stays")"
+    else
+      disarm_revert
+      open_again || fail "the lock-out guard could not open public SSH again (journalctl -u taskdesk-security-revert)"
+      out="$(status reverted "No login over the tailnet within 10 minutes: public SSH is open again and the firewall as before")"
+    fi
+    ok "$out"
+    ;;
+  apply | apply-close-ssh)
+    "$HERE/harden.sh" || fail "harden.sh failed; nothing was closed (journalctl -u taskdesk-security)"
+    touch "$STATE_DIR/hardened"
+    msg="Firewall on, automatic security updates on, SSH keys only"
+    if [ "$ACTION" = apply-close-ssh ]; then
+      case "$(network)" in
+        tailscale)
+          if locked; then
+            msg="$msg; SSH already only over the tailnet"
+          else
+            private_way_in || fail "$msg; public SSH stays open: no SSH over the tailnet yet (tailscale up --ssh)"
+            backup_firewall
+            arm_revert || fail "$msg; public SSH stays open: the lock-out guard's timer did not start"
+            if ! "$HERE/harden.sh" --lockdown; then
+              disarm_revert
+              open_again >/dev/null 2>&1 || true
+              fail "$msg; closing public SSH failed, it stays open"
+            fi
+            if private_way_in; then
+              msg="$msg; SSH only over the tailnet now. Log in over the tailnet within 10 minutes (or confirm in the app), else public SSH opens again by itself"
+            else
+              msg="$msg; SSH closed, but the tailnet way in is down: public SSH opens again by itself in 10 minutes"
+            fi
+          fi
+          ;;
+        mesh) msg="$msg; SSH stays public with keys only and fail2ban: the Taskdesk network has no SSH path of its own" ;;
+        *) msg="$msg; SSH stays public with keys only and fail2ban: no tailnet on this server" ;;
+      esac
+    elif locked; then
+      msg="$msg; SSH only over the tailnet"
+    else
+      msg="$msg; SSH public with keys only and fail2ban"
+    fi
+    out="$(status "done" "$msg")"
+    ok "$msg"
+    ok "$out"
+    ;;
+esac

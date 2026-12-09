@@ -782,6 +782,22 @@ export const addAccountStatusLocal = (id: string) => localFlow(id);
 export const addAccountCodeLocal = (id: string, code: string) => (localFlow(id), submitSetupCode(id, code));
 export const addAccountCancelLocal = (id: string) => (localFlow(id), cancelSetupFlow(id));
 
+/**
+ * Single computer, the move to a server at the join (routes/joinhandover.ts): the Claude accounts added in the app with
+ * setup-token. Their tokens are long-lived and never rotate (a shared server keeps the same kind), so this computer and
+ * the server can both use one without signing the other out. The computer's own terminal login (Claude Code's OAuth,
+ * whose refresh token rotates) is never among them. Never logged.
+ */
+export function localTokensForMove(): { email: string; plan: string; token: string }[] {
+  if (isServer()) return [];
+  const out: { email: string; plan: string; token: string }[] = [];
+  for (const a of localIndex().accounts) {
+    const token = readLocalToken(a.email);
+    if (token) out.push({ email: a.email, plan: a.plan, token });
+  }
+  return out;
+}
+
 /** Single computer: forget a setup-token account and its token. Saved logins of the kit are removed with taskdesk. */
 export function removeAccountLocal(email: string) {
   const e = email.trim().toLowerCase();
@@ -1303,7 +1319,9 @@ const EMAIL = /^[^\s@]{1,64}@[^\s@]+\.[^\s@]{2,}$/;
  * shows the email address, and the id and env label are derived from it. A new account belongs to the company and
  * everyone may use it (an admin may give it to someone and share it differently).
  */
-export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email?: unknown; plan?: unknown; owner?: unknown; sharedWith?: unknown }): Promise<SetupView> {
+/** `own` (Taskdesk's own callers only, never from a request body): the account becomes the person's own, shared with
+ *  nobody (the sign-in after the move from their computer: their private subscription, movedsignin.ts). */
+export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email?: unknown; plan?: unknown; owner?: unknown; sharedWith?: unknown }, opts: { own?: boolean } = {}): Promise<SetupView> {
   const p = me(ctx);
   if (!mp()) throw new Error('Adding accounts here works on a shared server only.');
   const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
@@ -1334,7 +1352,10 @@ export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email
   if (known(registry())) throw new Error(`${email} is added already. Sign it in again instead.`);
   let owner = COMPANY;
   let sharedWith: string[] = ['*'];
-  if (body.owner !== undefined || body.sharedWith !== undefined) {
+  if (opts.own) {
+    owner = p.id;
+    sharedWith = [];
+  } else if (body.owner !== undefined || body.sharedWith !== undefined) {
     if (!p.admin) throw new Forbidden('Only an admin can add an account for someone else or share it.');
     const o = str(body.owner).toLowerCase() || COMPANY;
     if (!validOwner(o)) throw new Error(`No person "${o}".`);
@@ -1356,6 +1377,50 @@ export async function startAddAccount(ctx: Ctx, body: { account?: unknown; email
       return id;
     },
   });
+}
+
+/**
+ * The move from the person's computer (routes/joinhandover.ts): a setup-token account the computer had becomes the
+ * person's own account here (owner the person, shared with nobody; they can share it in ⇧A). An account this server
+ * has already stays as it is. Returns what happened; never the token.
+ */
+let profileFetch: typeof fetch = (...a) => fetch(...a);
+/** For tests: no request to Anthropic. */
+export const _setProfileFetch = (f: typeof fetch | null) => void (profileFetch = f ?? ((...a) => fetch(...a)));
+
+/** The account email Anthropic names for `token` (its OAuth profile); null when the token may not read it (setup-tokens
+ *  usually may not) or Anthropic does not answer. Never logs the token. */
+async function tokenEmail(token: string): Promise<string | null> {
+  try {
+    const r = await profileFetch('https://api.anthropic.com/api/oauth/profile', { headers: { Authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20' }, signal: AbortSignal.timeout(5_000) });
+    if (!r.ok) return null;
+    const e = ((await r.json()) as { account?: { email?: unknown } })?.account?.email;
+    return typeof e === 'string' && e ? e.trim().toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A setup-token account the person had on their computer (the move, routes/joinhandover.ts): the person's own here,
+ * shared with nobody. The email comes from the computer; when Anthropic names the token's account (its profile), it
+ * must be that one ('mismatch' otherwise). An account the registry has already is never replaced ('known').
+ */
+export async function adoptMovedAccount(personId: string, a: { email: string; plan?: string; token: string }): Promise<'added' | 'known' | 'invalid' | 'mismatch'> {
+  if (!mp() || !getPerson(personId)) return 'invalid';
+  const email = String(a.email ?? '').trim().toLowerCase();
+  if (!EMAIL.test(email) || !isClaudeToken(String(a.token ?? '').trim())) return 'invalid';
+  const id = accountIdOf(email);
+  if (registry().accounts.some((x) => x.id === id || x.email.toLowerCase() === email)) return 'known';
+  const named = await tokenEmail(a.token.trim());
+  if (named && named !== email) return 'mismatch';
+  const r = registry();
+  if (r.accounts.some((x) => x.id === id || x.email.toLowerCase() === email)) return 'known';
+  writeToken(id, a.token.trim());
+  r.accounts.push({ id, label: id.toUpperCase().replace(/-/g, '_'), email, plan: String(a.plan ?? '').slice(0, 40), org: '', owner: personId, sharedWith: [] });
+  if (r.removed?.includes(id)) r.removed = r.removed.filter((x) => x !== id);
+  regSave();
+  return 'added';
 }
 
 function myFlow(ctx: Ctx, id: string): SetupView {
