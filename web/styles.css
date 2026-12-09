@@ -2863,6 +2863,17 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .pw-items tr:hover, .pw-items tr:focus { background: var(--surface-hover); outline: none; }
 .pw-form input.plain, .pw-form textarea.plain, .pw-form select.plain, .pw-actions input.plain, .pw-actions select.plain { height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); }
 .pw-form textarea.plain { height: auto; padding: 6px 8px; resize: vertical; }
+.pw-form .pw-saved::placeholder { color: var(--ink); letter-spacing: 2px; opacity: 1; }
+.pw-form .pw-saved:focus::placeholder { color: var(--muted); }
+.pw-code-cell { width: 1%; }
+.pw-code { display: inline-flex; align-items: center; gap: 6px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.pw-code:hover { background: var(--surface-hover); }
+.pw-code-digits { font-family: var(--mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+.pw-code.big { padding: 3px 10px; font-size: 18px; }
+.pw-code.big .pw-code-digits { letter-spacing: 2px; }
+.pw-code-left { color: var(--muted); font-size: 11px; min-width: 2.4em; text-align: right; }
+.pw-code.ending .pw-code-left { color: var(--del); }
+.pw-code-row { padding: 0; }
 /* Import (PasswordVaults.tsx ImportFile): pick the app, then its steps and the file. */
 .pw-import { gap: 10px; }
 .pw-import-head { display: flex; align-items: center; gap: 10px; }
