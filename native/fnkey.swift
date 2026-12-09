@@ -1,7 +1,7 @@
 // Taskdesk key helper: watches the dictation key everywhere and pastes dictated text into the front app.
 // Started by the Taskdesk app; talks over stdin/stdout, one line per message.
-//   out: ready | noperm | down | up | other | esc | pasted | noaccess | learned <spec> | learn-timeout
-//   in:  paste | keys <spec,spec,…> | learn | ask (the Input Monitoring prompt, only when the person asks for it)
+//   out: ready | noperm | down | up | other | esc | pasted | noaccess | focus text | focus none | focus unknown | learned <spec> | learn-timeout
+//   in:  paste | focus (is a text box focused in the front app?) | keys <spec,spec,…> | learn | ask (the Input Monitoring prompt, only when the person asks for it)
 // A spec names a key: "fn" (any keyboard that reports fn/🌐 to macOS), "key:<keycode>" (a modifier or F13–F20)
 // "hid:<usagePage>:<usage>" (a raw HID button, for keyboards whose keys never become macOS key events)
 // or "hidpp:<cid>" (a Logitech key read over HID++: the 🎤 Dictation key of MX Keys, only when chosen).
@@ -286,10 +286,27 @@ func paste() {
   say("pasted")
 }
 
+// Is a text box focused in the front app? "unknown" without Accessibility or when the app does not say.
+func focusKind() {
+  guard AXIsProcessTrusted() else { say("focus unknown"); return }
+  let sys = AXUIElementCreateSystemWide()
+  var ref: CFTypeRef?
+  guard AXUIElementCopyAttributeValue(sys, kAXFocusedUIElementAttribute as CFString, &ref) == .success, let el = ref else { say("focus unknown"); return }
+  let e = el as! AXUIElement
+  var role: CFTypeRef?
+  AXUIElementCopyAttributeValue(e, kAXRoleAttribute as CFString, &role)
+  let r = (role as? String) ?? ""
+  if ["AXTextField", "AXTextArea", "AXComboBox", "AXSearchField"].contains(r) { say("focus text"); return }
+  var settable: DarwinBoolean = false
+  if AXUIElementIsAttributeSettable(e, kAXSelectedTextAttribute as CFString, &settable) == .success, settable.boolValue { say("focus text"); return }
+  say(r.isEmpty ? "focus unknown" : "focus none")
+}
+
 var hidStarted = false
 
 func command(_ line: Substring) {
   if line == "paste" { paste() }
+  else if line == "focus" { focusKind() }
   else if line == "ask" { _ = CGRequestListenEventAccess() }  // the Input Monitoring prompt, once; the person asked
   else if line == "learn" {
     learning?.cancel()

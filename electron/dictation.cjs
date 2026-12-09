@@ -147,6 +147,56 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     });
   }
 
+  // The popup for text no box took (nothing focused): near the mouse, the text, Copy (Enter) and Close (Esc).
+  // The text is not put on the clipboard by itself: the person's clipboard stays theirs until they press Copy.
+  let popup = null;
+  function showPopup(text) {
+    send('dict:state', { state: 'done' });
+    setTimeout(() => !rec && overlay?.hide(), 400);
+    const W = 420;
+    const H = Math.min(260, 110 + Math.ceil(text.length / 52) * 19);
+    const pt = screen.getCursorScreenPoint();
+    const wa = screen.getDisplayNearestPoint(pt).workArea;
+    const x = Math.min(Math.max(pt.x - W / 2, wa.x + 8), wa.x + wa.width - W - 8);
+    const y = Math.min(Math.max(pt.y + 18, wa.y + 8), wa.y + wa.height - H - 8);
+    if (!popup || popup.isDestroyed()) {
+      popup = new BrowserWindow({
+        width: W,
+        height: H,
+        x: Math.round(x),
+        y: Math.round(y),
+        show: false,
+        frame: false,
+        transparent: true,
+        resizable: false,
+        hasShadow: false,
+        skipTaskbar: true,
+        alwaysOnTop: true,
+        webPreferences: { contextIsolation: true, sandbox: true, preload: path.join(__dirname, 'dictpopup-preload.cjs') },
+      });
+      popup.setAlwaysOnTop(true, 'screen-saver');
+      popup.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+      popup.on('closed', () => (popup = null));
+      popup.on('blur', () => setTimeout(() => popup && !popup.isDestroyed() && !popup.isFocused() && popup.close(), 20000));
+      popup.loadFile(path.join(__dirname, 'dictpopup.html'));
+    } else popup.setBounds({ x: Math.round(x), y: Math.round(y), width: W, height: H });
+    const p = popup;
+    const put = () => {
+      p.webContents.send('dictpopup:text', text);
+      p.show();
+      p.focus();
+    };
+    if (p.webContents.isLoading()) p.webContents.once('did-finish-load', put);
+    else put();
+    log('dictation popup', text.length);
+  }
+  ipcMain.on('dictpopup:copy', (e, text) => {
+    if (popup && e.sender === popup.webContents) clipboard.writeText(text);
+  });
+  ipcMain.on('dictpopup:close', (e) => {
+    if (popup && e.sender === popup.webContents) popup.close();
+  });
+
   async function post(samples) {
     const res = await fetch(`${serviceUrl}/api/dictate?lang=auto`, {
       method: 'POST',
@@ -404,25 +454,23 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       pageLive('final', text).then((res) => {
         log('page final', res);
         // No box took the text (no task open, box gone): keep it on the clipboard so nothing is lost.
-        if (res !== 'inserted' && res !== 'edited') {
-          clipboard.writeText(text);
-          send('dict:state', { state: 'copied' });
-          overlay?.showInactive();
-          setTimeout(() => !rec && overlay?.hide(), 2200);
-        }
+        if (res !== 'inserted' && res !== 'edited') showPopup(text);
       });
       return;
     }
     // Another app without the Mac's helper: Windows presses Ctrl+V through PowerShell; Linux has nothing that can press
     // paste, so the text stays on the clipboard.
     const winPaste = !helper && process.platform === 'win32';
-    if (!helper && !winPaste) {
-      clipboard.writeText(text);
-      send('dict:state', { state: 'copied' });
-      overlay?.showInactive();
-      setTimeout(() => !rec && overlay?.hide(), 2200);
+    if (!helper && !winPaste) return void showPopup(text);
+    // No text box in the front app (the helper says so): the popup, not a paste into nothing.
+    if (helper) {
+      frontFocus().then((f) => (f === 'none' ? showPopup(text) : pasteNow(text, winPaste)));
       return;
     }
+    pasteNow(text, winPaste);
+  }
+
+  function pasteNow(text, winPaste) {
     // Another app: put the text on the clipboard, press ⌘V, then give the old clipboard back.
     const saved = { text: clipboard.readText(), html: clipboard.readHTML(), image: clipboard.readImage(), rtf: clipboard.readRTF() };
     clipboard.writeText(text);
@@ -432,9 +480,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
         if (!err) return void setTimeout(() => restore(), 400);
         // Not pasted: the text stays on the clipboard, so nothing is lost.
         log('paste failed:', err.message.split('\n')[0]);
-        send('dict:state', { state: 'copied' });
-        overlay?.showInactive();
-        setTimeout(() => !rec && overlay?.hide(), 2200);
+        showPopup(text);
       });
       return;
     }
@@ -472,6 +518,23 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     }
   });
 
+  // Ask the helper whether a text box is focused in the front app: 'text' | 'none' | 'unknown' (also when it does not answer).
+  let focusWait = null;
+  function frontFocus() {
+    if (!helper) return Promise.resolve('unknown');
+    return new Promise((resolve) => {
+      const t = setTimeout(() => {
+        focusWait = null;
+        resolve('unknown');
+      }, 500);
+      focusWait = (v) => {
+        clearTimeout(t);
+        resolve(v);
+      };
+      helper.stdin.write('focus\n');
+    });
+  }
+
   function onKey(word) {
     if (word === 'down') Object.assign(key, { held: true, downAt: Date.now() });
     else if (word === 'up') Object.assign(key, { held: false, upAt: Date.now() });
@@ -498,6 +561,10 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       helperState = word;
       log('fn helper', word);
       onChange();
+    } else if (word.startsWith('focus ')) {
+      const w = focusWait;
+      focusWait = null;
+      w?.(word.slice(6));
     } else if (word === 'noaccess') {
       log('fn helper: no Accessibility permission, cannot paste');
     }
@@ -588,6 +655,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       if (process.platform !== 'darwin') globalShortcut.unregister('Control+Alt+D');
     },
     capture: () => overlay?.webContents.capturePage(), // tests and screenshots
+    popup: (text) => showPopup(text), // tests and screenshots
   };
 }
 

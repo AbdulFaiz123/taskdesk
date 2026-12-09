@@ -25,6 +25,7 @@
 </head>
 <body>
 <div class="wrap"><div class="pill" id="pill"><div class="bars" id="bars"></div><div class="text hint" id="text"><span>Listening…</span></div><span class="mode" id="mode" hidden>fn to stop · esc</span></div></div>
+<script src="micpick.cjs"></script>
 <script>
 const RATE = 16000;
 const pill = document.getElementById('pill');
@@ -70,13 +71,24 @@ function meter(peak) {
 // Each start gets a number: a fast stop and start (many quick key presses) must not let an old, slow start
 // use or close the audio of the new one.
 let micRun = 0;
-async function startMic() {
+// The input that gave sound last time (kept while the app runs), and the ones tried in this recording.
+// A silent default input (a USB receiver whose transmitter is off, a muted headset) must not mean silence:
+// after SILENT_MS without any sound the next input is tried, and the one that hears stays.
+let goodDevice = null;
+const SILENT_MS = 1200;
+let heard = 0;
+async function nextDevice(tried) {
+  return micpick.nextDevice(await navigator.mediaDevices.enumerateDevices(), tried);
+}
+async function startMic(deviceId, tried = []) {
   const run = ++micRun;
+  heard = 0;
   node = null;  // until this start is ready, a stop must not wait for an older recorder
   let myStream, myCtx;
   const stale = () => run !== micRun;
   try {
-    myStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    myStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true, ...(deviceId ? { deviceId: { exact: deviceId } } : goodDevice ? { deviceId: { ideal: goodDevice } } : {}) } });
+    const usedId = myStream.getAudioTracks()[0]?.getSettings().deviceId;
     if (stale()) return myStream.getTracks().forEach((t) => t.stop());
     myCtx = new AudioContext({ sampleRate: RATE });
     await myCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' })));
@@ -91,10 +103,19 @@ async function startMic() {
         if (!running) { dict.ended(); closeMic(); }
         return;
       }
+      heard = Math.max(heard, e.data.peak);
+      if (heard > 0.002 && usedId) goodDevice = usedId;
       dict.audio(e.data.pcm, e.data.peak);
       meter(e.data.peak);
     };
     src.connect(node);
+    setTimeout(async () => {
+      if (stale() || !running || heard > 0.002) return;
+      const next = await nextDevice([...tried, usedId, deviceId].filter(Boolean)).catch(() => null);
+      if (!next || stale() || !running) return;
+      closeMic(mine);
+      startMic(next.deviceId, [...tried, usedId].filter(Boolean));
+    }, SILENT_MS);
   } catch (err) {
     myStream && myStream.getTracks().forEach((t) => t.stop());
     myCtx && myCtx.state !== 'closed' && myCtx.close();
