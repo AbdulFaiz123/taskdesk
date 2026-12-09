@@ -8,7 +8,7 @@
 import { useEffect, useState } from "react";
 import { api, type UsagePlanList, type UsageShare, type UsageSummary, type UsageVendor } from "./api.ts";
 import { SetGroup, SetTitle } from "./Settings.tsx";
-import { Progress, Select, Segmented } from "./ui.tsx";
+import { Progress, Select, Segmented, Badge } from "./ui.tsx";
 import { personColor, personName } from "./team.ts";
 import { isTyping } from "./typing.ts";
 import { getLang, langLocale, t, uiLocale, useT } from "./i18n.ts";
@@ -345,7 +345,7 @@ export function UsagePage({ onOpenTask }: { onOpenTask?: (id: string) => void })
                   {s.scope === "all" && t.person && <span className="udot" style={{ background: personColor(t.person) }} data-tip={s.people.find((p) => p.id === t.person)?.label} />}
                   <span className="mrow-name">{t.title}</span>
                   <span className="mrow-fill" />
-                  <span className="badge">{s.categories.find((c) => c.id === t.category)?.label ?? t.category}</span>
+                  <Badge>{s.categories.find((c) => c.id === t.category)?.label ?? t.category}</Badge>
                   <b className="utop-cost">{money(t.cost)}</b>
                 </div>
                 <div className="utop-why muted">

@@ -10,7 +10,7 @@ import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
 import { Avatar } from "./Team.tsx";
-import { InfoTip, Select, Dot, Progress } from "./ui.tsx";
+import { InfoTip, Select, Dot, Progress, Badge } from "./ui.tsx";
 import { Page } from "./Page.tsx";
 import { BotFace, BotFaceEdit, FacePicker, faceText } from "./BotFace.tsx";
 import { agoText } from "./ago.ts";
@@ -232,7 +232,7 @@ function AssistantCard({ b, now, onOpen, onSettings }: { b: BotStats; now: numbe
     <BotLine
       b={b}
       sub={tr("In WhatsApp · {state}", { state: wa?.linked ? (wa.state === "connected" ? tr("connected") : wa.state) : tr("not linked") })}
-      pill={b.stuck ? <span className="bot-pill bad">{tr("Not linked")}</span> : b.working ? <span className="bot-pill live">{tr("Working")}</span> : null}
+      pill={b.stuck ? <Badge tone="bad" className="bot-pill">{tr("Not linked")}</Badge> : b.working ? <Badge tone="ok" className="bot-pill">{tr("Working")}</Badge> : null}
       when={wa?.lastAt ? tr("last message {when}", { when: agoText(wa.lastAt, now) }) : tr("no messages yet")}
       money={<span title={tr("Claude use this week")}>{tr("{money} this week", { money: money(b.aiCost) })}</span>}
       gear={tr("WhatsApp settings · ⇧H")}
@@ -293,7 +293,7 @@ export function BotsBoard({ bots: all, now, onOpen, onHire, onSettings, onAssist
       key={b.id}
       b={b}
       sub={`${tr(LEVELS[b.bot.level])} · ${b.working ? tr("working now") : b.nextWake ? tr("wakes {when}", { when: whenAt(b.nextWake, now) }) : tr("no wake-ups")}`}
-      pill={b.stuck ? <span className="bot-pill bad">{tr("Stuck")}</span> : b.needsYou ? <span className="bot-pill">{tr("Needs you")}</span> : b.working ? <span className="bot-pill live">{tr("Working")}</span> : null}
+      pill={b.stuck ? <Badge tone="bad" className="bot-pill">{tr("Stuck")}</Badge> : b.needsYou ? <Badge tone="now" className="bot-pill">{tr("Needs you")}</Badge> : b.working ? <Badge tone="ok" className="bot-pill">{tr("Working")}</Badge> : null}
       when={`${tr(b.shipped === 1 ? "{n} PR" : "{n} PRs", { n: b.shipped })} · ${b.lastWake ? tr("last {when}", { when: agoText(b.lastWake, now) }) : tr("not awake yet")}`}
       money={<span title={tr("Claude use this week: {money}", { money: money(b.aiCost) })}>{b.budget > 0 ? `${money(b.spent)} / ${money(b.budget)}` : b.spent > 0 ? tr("{money} this month", { money: money(b.spent) }) : tr("no budget")}</span>}
       gear={tr("Settings of {name}", { name: b.bot.name })}
@@ -421,8 +421,8 @@ function Org({ group, bots, card, lead }: { group: string; bots: BotStats[]; car
             {tr(all.length === 1 ? "{n} Bot" : "{n} Bots", { n: all.length })}
             {n.kids.length > 0 && ` · ${tr(n.kids.length === 1 ? "{n} subteam" : "{n} subteams", { n: n.kids.length })}`}
           </span>
-          {stuck > 0 && <span className="bot-pill bad">{tr("{n} stuck", { n: stuck })}</span>}
-          {needs > 0 && <span className="bot-pill">{tr(needs === 1 ? "{n} needs you" : "{n} need you", { n: needs })}</span>}
+          {stuck > 0 && <Badge tone="bad" className="bot-pill">{tr("{n} stuck", { n: stuck })}</Badge>}
+          {needs > 0 && <Badge tone="now" className="bot-pill">{tr(needs === 1 ? "{n} needs you" : "{n} need you", { n: needs })}</Badge>}
           <span className="bots-unit-money">{budget > 0 ? `${money(spent)} / ${money(budget)}` : spent > 0 ? tr("{money} this month", { money: money(spent) }) : ""}</span>
         </button>
         {!shut && (

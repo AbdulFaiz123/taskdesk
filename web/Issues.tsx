@@ -12,7 +12,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type
 import { agoText } from "./ago.ts";
 import { api, type Issue, type IssueFields, type IssueGroup, type IssueList, type IssueStatus, type Task } from "./api.ts";
 import { I } from "./icons.tsx";
-import { Select, Empty, Segmented } from "./ui.tsx";
+import { Select, Empty, Segmented, Badge, Dot } from "./ui.tsx";
 import { needsYou } from "./view.ts";
 import { LANES, LIST_ORDER, PRIORITY_NAMES, STATUS_NAMES, WHO, addFieldsFor, byDone, byPriority, cleanWho, dropInto, issueBack, issueChangeText, laneOf, lanesFor, matches, nextWho, quickAddHow, shownFor, type AddTarget, type LaneId, type Who } from "./issues.ts";
 import { GROUP_COLORS, REMIND_STEPS, dueLabel, hasTime, remindLabel } from "./todos.ts";
@@ -176,10 +176,10 @@ function Avatar({ who, people, task }: { who: string | null; people: IssueList["
 export function AgentState({ task }: { task?: Task }) {
   const tr = useT();
   if (!task) return null;
-  if (task.status === "archived") return <span className="is-pill done">{tr("Archived")}</span>;
-  if (needsYou(task)) return <span className="is-pill needs"><i />{task.pending === "done" ? tr("Done · check it") : tr("Needs you")}</span>;
-  if (task.busy || task.status === "working") return <span className="is-pill working"><i />{tr("Working")}</span>;
-  return <span className="is-pill idle">{tr("Idle")}</span>;
+  if (task.status === "archived") return <Badge size="sm">{tr("Archived")}</Badge>;
+  if (needsYou(task)) return <Badge tone="warn" size="sm"><Dot tone="warn" size="sm" />{task.pending === "done" ? tr("Done · check it") : tr("Needs you")}</Badge>;
+  if (task.busy || task.status === "working") return <Badge tone="ok" size="sm"><Dot tone="ok" size="sm" pulse />{tr("Working")}</Badge>;
+  return <Badge size="sm">{tr("Idle")}</Badge>;
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

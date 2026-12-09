@@ -9,7 +9,7 @@ import { SetGroup, SetRow } from "./Settings.tsx";
 import { CopyBtn } from "./Chat.tsx";
 import { ago } from "./md.tsx";
 import { firstTicks, partKeys } from "./importcomputer.ts";
-import { Notice } from "./ui.tsx";
+import { Notice, Badge } from "./ui.tsx";
 import { useT } from "./i18n.ts";
 
 export type ImportOpen = "accounts" | "github" | "passwords" | "mac";
@@ -193,22 +193,22 @@ export function ImportComputer({
               {r ? (
                 <span className={`badge ${stateBadge[r.state]}`}>{tr(stateWord[r.state])}</span>
               ) : results && p.importable ? (
-                <span className="badge">{tr("Not ticked")}</span>
+                <Badge>{tr("Not ticked")}</Badge>
               ) : p.importable ? (
                 <label className="import-tick" data-tip={tr("Import it · {key}", { key: keys[p.id] ?? "" })}>
                   <kbd>{keys[p.id]}</kbd>
                   <input type="checkbox" checked={ticks.has(p.id)} disabled={!!busy} onChange={() => toggle(p.id)} aria-label={tr("Import {name}", { name: tr(p.title) })} />
                 </label>
               ) : p.here ? (
-                <span className="badge ok">{tr("Ready here")}</span>
+                <Badge tone="ok">{tr("Ready here")}</Badge>
               ) : p.guide && onOpen ? (
                 <Button size="sm" onClick={() => onOpen(p.guide!.open)}>
                   {tr(p.guide.label)} ›
                 </Button>
               ) : p.guide ? (
-                <span className="badge">{tr("Later in the setup")}</span>
+                <Badge>{tr("Later in the setup")}</Badge>
               ) : (
-                <span className="badge">{tr("Nothing to import")}</span>
+                <Badge>{tr("Nothing to import")}</Badge>
               )}
             </SetRow>
             {p.runs && !r && (

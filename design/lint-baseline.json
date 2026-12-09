@@ -82,8 +82,7 @@
     "btn-class": 3
   },
   "web/ConnectorCatalog.tsx": {
-    "btn-class": 5,
-    "part-class": 1
+    "btn-class": 5
   },
   "web/Connectors.tsx": {
     "btn-class": 6,
@@ -108,11 +107,10 @@
   "web/HireBot.tsx": {
     "btn-class": 2,
     "button-raw": 7,
-    "dialog-raw": 1,
-    "part-class": 2
+    "dialog-raw": 1
   },
   "web/ImportComputer.tsx": {
-    "part-class": 5
+    "part-class": 1
   },
   "web/InboxPage.tsx": {
     "btn-class": 27,
@@ -138,8 +136,7 @@
   },
   "web/Logins.tsx": {
     "btn-class": 11,
-    "button-raw": 1,
-    "part-class": 3
+    "button-raw": 1
   },
   "web/Mac.tsx": {
     "btn-class": 15,
@@ -149,7 +146,7 @@
   "web/Memory.tsx": {
     "btn-class": 8,
     "button-raw": 1,
-    "part-class": 2
+    "part-class": 1
   },
   "web/Messenger.tsx": {
     "btn-class": 5,
@@ -162,7 +159,7 @@
   "web/ModelsPage.tsx": {
     "btn-class": 8,
     "button-raw": 1,
-    "part-class": 3
+    "part-class": 2
   },
   "web/Network.tsx": {
     "btn-class": 4
@@ -185,8 +182,7 @@
   },
   "web/Panel.tsx": {
     "btn-class": 1,
-    "button-raw": 5,
-    "part-class": 1
+    "button-raw": 5
   },
   "web/PasswordVaults.tsx": {
     "btn-class": 23,
@@ -202,8 +198,7 @@
   "web/Places.tsx": {
     "btn-class": 4,
     "button-raw": 1,
-    "dialog-raw": 1,
-    "part-class": 3
+    "dialog-raw": 1
   },
   "web/Repeat.tsx": {
     "btn-class": 1,
@@ -291,8 +286,7 @@
   },
   "web/Usage.tsx": {
     "btn-class": 2,
-    "button-raw": 1,
-    "part-class": 1
+    "button-raw": 1
   },
   "web/Voice.tsx": {
     "btn-class": 2,
@@ -376,7 +370,7 @@
   "web/dialogs.tsx": {
     "btn-class": 5,
     "button-raw": 8,
-    "part-class": 10
+    "part-class": 1
   },
   "web/jobs.tsx": {
     "button-raw": 2
@@ -388,12 +382,12 @@
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 155,
+    "color-raw": 152,
     "css-unset": 13,
     "font-size-raw": 24,
-    "radius-raw": 144,
+    "radius-raw": 143,
     "selector-dup": 11,
-    "styles-rule": 2858,
+    "styles-rule": 2838,
     "z-index-raw": 40
   }
 }

@@ -184,6 +184,9 @@ export function DesignGallery({ onBack }: { onBack: () => void }) {
               {t}
             </Badge>
           ))}
+          <Badge tone="warn" size="sm">
+            <Dot tone="warn" size="sm" /> sm
+          </Badge>
         </div>
         <div className="dg-line">
           {DOT_TONES.map((t) => (

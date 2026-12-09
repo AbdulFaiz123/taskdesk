@@ -2,7 +2,7 @@ import { keyText, modKey } from './keys.ts';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
-import { Empty, InfoTip, Notice, Progress } from './ui.tsx';
+import { Empty, InfoTip, Notice, Progress, Badge } from './ui.tsx';
 import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
@@ -588,9 +588,9 @@ export function AccountSwitch({
                   <Logo kind="claude" />
                   <span className="acct-email">{a.email}</span>
                   {a.active && <span className={`badge ${use ? '' : 'now'}`}>{use ? tr('Signed in') : tr('In use')}</span>}
-                  {a.expired && <span className="badge bad">{server ? tr('Token rejected') : tr('Login expired')}</span>}
-                  {!a.expired && a.limitedUntil && <span className="badge bad">{tr('Limited')} · {resetText(a.limitedUntil)}</span>}
-                  {busy === a.email && <span className="badge">{tr('Switching…')}</span>}
+                  {a.expired && <Badge tone="bad">{server ? tr('Token rejected') : tr('Login expired')}</Badge>}
+                  {!a.expired && a.limitedUntil && <Badge tone="bad">{tr('Limited')} · {resetText(a.limitedUntil)}</Badge>}
+                  {busy === a.email && <Badge>{tr('Switching…')}</Badge>}
                   <span className="acct-sub">{[a.org, a.plan, a.token ? tr('added in the app, for tasks only') : ''].filter(Boolean).join(' · ')}</span>
                   {a.usage && a.source === 'cached' && <span className="acct-checked">{tr('checked {when}', { when: minutesAgo(a.usage.at) })}</span>}
                 </span>
@@ -652,10 +652,10 @@ export function AccountSwitch({
                   <span className="acct-head">
                     <Logo kind={p.kind} />
                     <span className="acct-email">{p.name}</span>
-                    {isUse && <span className="badge now">{tr('New tasks')} · {modelName(models, providers, use!).split(' · ')[0]}</span>}
-                    {!p.ready && <span className="badge bad">{tr('Not ready')}</span>}
-                    {p.ready && limit && <span className="badge bad">{tr('Limited')}{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</span>}
-                    {busy === p.id && <span className="badge">{tr('Switching…')}</span>}
+                    {isUse && <Badge tone="now">{tr('New tasks')} · {modelName(models, providers, use!).split(' · ')[0]}</Badge>}
+                    {!p.ready && <Badge tone="bad">{tr('Not ready')}</Badge>}
+                    {p.ready && limit && <Badge tone="bad">{tr('Limited')}{limit.resetsAt ? ` · ${resetText(limit.resetsAt)}` : ''}</Badge>}
+                    {busy === p.id && <Badge>{tr('Switching…')}</Badge>}
                     {p.name !== KIND_INFO.find((k) => k.kind === p.kind)?.label && <span className="acct-sub">{tr(KIND_INFO.find((k) => k.kind === p.kind)?.label ?? '')}</span>}
                   </span>
                   <span className={`acct-note ${p.ready ? '' : 'bad'}`}>
@@ -745,8 +745,8 @@ export function AccountSwitch({
                     <span className="acct-head">
                       <Logo kind="claude" />
                       <span className="acct-email">{a.name}</span>
-                      {a.state === 'problem' && <span className="badge bad" data-tip={a.problem ?? undefined}>{tr('Not usable')}</span>}
-                      {a.state === 'limited' && <span className="badge bad">{tr('Limited')}{a.until ? ` · ${resetText(a.until)}` : ''}</span>}
+                      {a.state === 'problem' && <Badge tone="bad" tip={a.problem ?? undefined}>{tr('Not usable')}</Badge>}
+                      {a.state === 'limited' && <Badge tone="bad">{tr('Limited')}{a.until ? ` · ${resetText(a.until)}` : ''}</Badge>}
                       <span className="acct-sub">{a.plan}</span>
                     </span>
                     {a.usage ? <UsageBars usage={a.usage} /> : <span className="acct-note">{tr('Usage shows after its first session')}</span>}

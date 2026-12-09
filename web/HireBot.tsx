@@ -17,6 +17,7 @@ import type { HireChosen } from "./botdir.ts";
 import { AUTO_FOLDER, FolderPicker } from "./NewSession.tsx";
 import { folderName, tildify } from "./md.tsx";
 import { t, useT, useTN } from "./i18n.ts";
+import { Badge } from "./ui.tsx";
 
 /** Where the Bot works; a field left out: the Bot picks it (company and team only when clear, the folder: its own). */
 export type Details = { company?: string; unit?: string; cwd?: string };
@@ -304,12 +305,12 @@ function NeedBadge({ t, need, short }: { t: BotTemplate; need: NeedState; short?
   const tr = useT();
   if (!need || !t.needs?.length) return null;
   const miss = missingOf(t, need);
-  if (!miss.length) return <span className="badge hire-badge ok" title={tr("Works with {what}: connected", { what: t.needs.map((n) => tr(NEEDS[n].label)).join(", ") })}>{tr("Ready")}</span>;
+  if (!miss.length) return <Badge tone="ok" className="hire-badge" title={tr("Works with {what}: connected", { what: t.needs.map((n) => tr(NEEDS[n].label)).join(", ") })}>{tr("Ready")}</Badge>;
   const words = miss.map((n) => tr(NEEDS[n].label)).join(", ");
   return (
-    <span className="badge hire-badge need" title={tr("Needs {what}. The Bot helps you connect it.", { what: words })}>
+    <Badge className="hire-badge" title={tr("Needs {what}. The Bot helps you connect it.", { what: words })}>
       {short ? tr("Needs setup") : tr("Needs {what}", { what: words })}
-    </span>
+    </Badge>
   );
 }
 

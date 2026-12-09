@@ -45,7 +45,6 @@ kbd { display: inline-grid; flex: none; white-space: nowrap; place-items: center
 .chip svg, .chip-tail { flex: none; }
 .chip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .chip.tiny { height: 18px; padding: 0 6px; font-size: var(--fs-2xs); }
-.badge { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--radius-xs); font-size: var(--fs-xs); font-weight: 500; white-space: nowrap; background: var(--surface-strong); color: var(--ink-muted); }
 
 /* Status marks and spinners */
 .spin { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 1.6px solid color-mix(in srgb, var(--live) 25%, transparent); border-top-color: var(--live); animation: rot 0.9s linear infinite; }
@@ -530,7 +529,6 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 .acct-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .acct-email { font-weight: 500; min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .acct-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ink-muted); font-size: var(--fs-xs); white-space: nowrap; }
-.badge.now { background: var(--action); color: var(--on-action); }
 .acct-bars { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px 16px; margin-top: 2px; }
 .ubar { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .ubar-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; white-space: nowrap; font-size: var(--fs-xs); color: var(--ink-muted); }
@@ -1365,7 +1363,6 @@ div.out-row { cursor: default; }
 .sched-next { flex: none; height: 18px; padding: 0 7px; display: inline-flex; align-items: center; border-radius: 9px; background: var(--surface-strong); color: var(--ink); font-weight: 500; font-size: var(--fs-2xs); }
 .sched-next.off { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); }
 .sched-meta .badge { height: 18px; font-weight: 500; }
-.badge.warn { color: var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); }
 .warn-text { color: var(--warn); }
 .sched-meta .link-btn { font-size: var(--fs-2xs); color: var(--warn); text-decoration: underline; }
 .sched-row .icon-btn { width: 22px; height: 22px; margin: -2px -4px 0 0; }
@@ -1727,9 +1724,6 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .tp-meta { display: flex; align-items: center; gap: 2px 8px; flex-wrap: wrap; font-size: var(--fs-xs); color: var(--ink-faint); min-width: 0; }
 .tp-jobs { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .tp-when { flex: none; font-size: var(--fs-xs); color: var(--ink-muted); padding-top: 2px; white-space: nowrap; }
-.tp-pill { font-size: var(--fs-2xs); font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--action); color: var(--on-action); }
-.tp-pill.bad { background: var(--danger-soft); color: var(--danger); }
-.tp-pill.live { background: color-mix(in srgb, #2f9e5b 15%, transparent); color: #2f9e5b; }
 /* Later's "Back now" takes the time's place while the row is hovered or the button has focus. */
 .tp-row:has(.tp-act) { position: relative; }
 .tp-act { position: absolute; right: 10px; top: 10px; height: 26px; font-size: var(--fs-xs); opacity: 0; pointer-events: none; transition: opacity .12s; }
@@ -2270,9 +2264,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bot-card-title { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .bot-card-title b { font-size: var(--fs-base); font-weight: 600; }
 .bot-sub { font-size: var(--fs-xs); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bot-pill { font-size: var(--fs-xs); font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--action); color: var(--on-action); white-space: nowrap; }
-.bot-pill.bad { background: var(--danger-soft); color: var(--danger); }
-.bot-pill.live { background: color-mix(in srgb, #2f9e5b 15%, transparent); color: #2f9e5b; }
 .bot-gear { padding: 4px; opacity: 0; transition: opacity 0.12s; }
 .bot-card:hover .bot-gear, .bot-gear:focus-visible { opacity: 1; }
 .bot-metric { font-size: var(--fs-base); line-height: 1.35; }
@@ -2473,7 +2464,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bots-unit-head .chev { place-items: center; color: var(--ink-faint); }
 .bots-unit-head b { font-weight: 600; }
 .bots-unit-n { color: var(--ink-faint); font-size: var(--fs-xs); }
-.bots-unit-head .bot-pill { font-size: var(--fs-2xs); padding: 1px 7px; }
+.bots-unit-head .bot-pill, .bot-line .bot-pill { height: 18px; padding: 0 6px; font-size: var(--fs-2xs); }
 .bots-unit-money { margin-left: auto; color: var(--ink-muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 
 /* All Bots as a compact list per company (shadcn-like: one bordered box, rows with dividers). */
@@ -2487,7 +2478,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bot-line-name b { font-size: var(--fs-sm); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bot-line-metric { min-width: 0; font-size: var(--fs-sm); color: var(--ink-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bot-line-metric.bad { color: var(--danger); }
-.bot-line .bot-pill { font-size: var(--fs-2xs); padding: 2px 8px; }
 .bot-line-num { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .bot-line-num .bot-bar { width: 100%; }
 .bot-line:hover .bot-gear, .bot-line:focus-visible .bot-gear { opacity: 1; }
@@ -2781,14 +2771,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .is-av.agent svg { width: 12px; height: 12px; }
 .is-av.agent.working { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px var(--live); }
 .is-av.agent.needs { box-shadow: 0 0 0 2px var(--surface), 0 0 0 3.5px #d97706; }
-.is-pill { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 8px; border-radius: 10px; font-size: var(--fs-2xs); font-weight: 500; white-space: nowrap; flex: none; }
-.is-pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.is-pill.working { background: color-mix(in srgb, var(--live) 12%, transparent); color: var(--live); }
-.is-pill.working i { animation: is-pulse 1.4s ease-in-out infinite; }
-.is-pill.needs { background: color-mix(in srgb, #d97706 14%, transparent); color: #b45309; }
-.is-pill.idle, .is-pill.done { background: var(--surface-hover); color: var(--ink-faint); }
-@keyframes is-pulse { 50% { opacity: 0.3; } }
-@media (prefers-reduced-motion: reduce) { .is-pill.working i { animation: none; } }
 .is-tick { width: 16px; height: 16px; border: 1.5px solid var(--ink-disabled); border-radius: 50%; background: none; padding: 0; }
 .is-tick:hover { border-color: var(--live); background: color-mix(in srgb, var(--live) 15%, transparent); }
 .is-drophint { display: none; padding: 14px 10px; border: 1.5px dashed var(--info); border-radius: var(--radius-sm); text-align: center; color: var(--info); font-size: var(--fs-xs); }
@@ -2902,7 +2884,6 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .hire-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 .hire-badge { align-self: flex-start; flex: none; margin-top: 3px; }
 .hire-item .hire-badge { margin-top: 0; align-self: center; font-weight: 400; }
-.hire-badge.ok { background: color-mix(in srgb, var(--live) 8%, transparent); color: var(--add); }
 
 .hire-needs { margin: -4px 0 0; font-size: var(--fs-xs); color: var(--ink-muted); }
 .hire-needs b { font-weight: 500; color: var(--ink); }
@@ -3060,9 +3041,6 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .settings-item:focus-visible { outline-offset: -2px; outline: none; }
 
 /* Badges: one size, three tones. */
-.badge.outline { background: transparent; box-shadow: inset 0 0 0 1px var(--line-soft); color: var(--ink-muted); }
-.badge.ok { background: color-mix(in srgb, var(--live) 8%, transparent); color: var(--add); }
-.badge.bad { background: var(--danger-soft); color: var(--danger); }
 
 /* ---- Inbox (web/InboxPage.tsx, docs/inbox.md): the list like Superhuman; a conversation next to the agent's chat ---- */
 .ib-page { display: flex; flex-direction: column; min-height: 0; height: 100%; }

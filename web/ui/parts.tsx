@@ -30,9 +30,9 @@ export function IconButton({ label, tip, size = "md", on, danger, className, typ
 }
 
 /** A state next to a name: neutral, outline, ok (green: live, connected), bad (red: failed), warn, now. */
-export function Badge({ tone = "neutral", className, children, title }: { tone?: BadgeTone; className?: string; children: ReactNode; title?: string }) {
+export function Badge({ tone = "neutral", size = "md", className, children, title, tip }: { tone?: BadgeTone; size?: "sm" | "md"; className?: string; children: ReactNode; title?: string; tip?: string }) {
   return (
-    <span className={badgeClass(tone, className)} title={title}>
+    <span className={badgeClass(tone, className, size)} title={title} data-tip={tip}>
       {children}
     </span>
   );

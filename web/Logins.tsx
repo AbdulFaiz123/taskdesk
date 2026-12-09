@@ -14,7 +14,7 @@ import { RowMenu, rowMenuOpen, type Item } from './RowMenu.tsx';
 import { ConnectorCatalog, type KeyAsk, type RowNote } from './ConnectorCatalog.tsx';
 import { CATALOG, byAgent, connectedAs, newName as addedName, type CatalogEntry } from './connectorCatalog.ts';
 import { isTyping } from './typing.ts';
-import { Notice, Dot } from "./ui.tsx";
+import { Notice, Dot, Badge } from "./ui.tsx";
 import { t, uiLocale, useT } from './i18n.ts';
 
 const STATE_TEXT: Record<LoginConnector['state'], string> = { ok: 'OK', error: 'Sign-in broken', expired: 'Sign-in expired', 'needs-login': 'Not signed in' };
@@ -462,7 +462,7 @@ export function Logins({
         <div className="mrow-main">
           <Dot tone={g.id === 'protected' ? 'ok' : bad ? 'bad' : 'ok'} />
           <span className="mrow-name">{c.name}</span>
-          {c.state !== 'ok' && <span className="badge bad">{tr(STATE_TEXT[c.state])}</span>}
+          {c.state !== 'ok' && <Badge tone="bad">{tr(STATE_TEXT[c.state])}</Badge>}
           <span className="mrow-usage logins-desc" title={c.error ?? sub}>
             {busy === `check:${c.name}` ? tr('Checking…') : sub}
           </span>
@@ -504,7 +504,7 @@ export function Logins({
               <div className="mrow" key={h.id}>
                 <div className="mrow-main">
                   <span className="mrow-name">{h.title || h.id}</span>
-                  {h.trust && <span className="badge">{h.trust}</span>}
+                  {h.trust && <Badge>{h.trust}</Badge>}
                   <span className="mrow-usage logins-desc" title={h.description}>
                     {h.description}
                   </span>
@@ -609,7 +609,7 @@ export function Logins({
                       <I.chevron />
                     </span>
                     <span className={`mrow-name${svc === OWN ? '' : ' mono'}`}>{serviceTitle(svc)}</span>
-                    {bad > 0 && <span className="badge bad">{tr('{n} failed', { n: bad })}</span>}
+                    {bad > 0 && <Badge tone="bad">{tr('{n} failed', { n: bad })}</Badge>}
                     <span className="mrow-fill" />
                     <span className="mrow-usage">{rows.length}</span>
                   </button>

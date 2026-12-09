@@ -25,9 +25,10 @@ export function iconButtonClass(size: IconButtonSize = "md", opts: { on?: boolea
   return join("icon-btn", size !== "md" && size, opts.on && "on", opts.danger && "danger", extra);
 }
 
-/** `.badge` with a tone: neutral (grey), outline, ok (green: live, connected), bad (red: failed), warn, now (dark). */
-export function badgeClass(tone: BadgeTone = "neutral", extra?: string) {
-  return join("badge", tone !== "neutral" && tone, extra);
+/** `.badge` with a tone: neutral (grey), outline, ok (green: live, connected), bad (red: failed), warn, now (dark);
+ *  `sm` for a tighter row (18 px). */
+export function badgeClass(tone: BadgeTone = "neutral", extra?: string, size: "sm" | "md" = "md") {
+  return join("badge", tone !== "neutral" && tone, size === "sm" && "sm", extra);
 }
 
 /** `.notice` with a tone: a box with a soft background (neutral grey, info blue, warn amber, danger red), or `inline`:

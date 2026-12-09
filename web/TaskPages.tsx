@@ -14,7 +14,7 @@ import { rowMark } from "./rowstatus.ts";
 import { needsYou, viewOf } from "./view.ts";
 import { isTyping } from "./typing.ts";
 import { undoable } from "./undo.ts";
-import { Empty } from "./ui.tsx";
+import { Empty, Badge } from "./ui.tsx";
 
 /** A short name for a job: its title, else its prompt up to the first "run." or sentence end (like the panel's). */
 export function jobName(j: WorkflowJob) {
@@ -194,7 +194,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
                   <span className="tp-text">
                     <span className="tp-title">{name}</span>
                     <span className="tp-meta">
-                      {t.busy ? <span className="tp-pill live">{tr("Running")}</span> : t.status === "input" ? <span className="tp-pill">{tr("Needs you")}</span> : j.paused ? <span className="tp-pill bad">{tr("Paused")}</span> : null}
+                      {t.busy ? <Badge tone="ok" size="sm">{tr("Running")}</Badge> : t.status === "input" ? <Badge tone="now" size="sm">{tr("Needs you")}</Badge> : j.paused ? <Badge tone="bad" size="sm">{tr("Paused")}</Badge> : null}
                       <span className="sch-when">{cronWords(j.cron, tr)}</span>
                       {taskName !== name && <span className="tp-where">{taskName}</span>}
                       {who && <span>{who}</span>}

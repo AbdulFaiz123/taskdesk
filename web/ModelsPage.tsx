@@ -17,7 +17,7 @@ import { CloseButton, Surface } from './surface.tsx';
 import { RowMenu, type Item } from './RowMenu.tsx';
 import { t, useT } from './i18n.ts';
 import { NO_PROVIDER, byVendor, fullest, providerGroups, providerLimit, vendorOrder, type Section, type Win } from './vendors.ts';
-import { Notice, Progress, Segmented } from "./ui.tsx";
+import { Notice, Progress, Segmented, Badge } from "./ui.tsx";
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
 const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
@@ -340,7 +340,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             {groups.map((g) => (
               <div key={g.group} className="mrow-sub">
                 <span className="mrow-sub-name">{g.group}</span>
-                {g.limited && <span className="badge bad">{g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}</span>}
+                {g.limited && <Badge tone="bad">{g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}</Badge>}
                 <span className="mrow-fill" />
                 <UsageBar wins={g.wins} />
               </div>

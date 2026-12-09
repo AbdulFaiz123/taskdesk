@@ -6,7 +6,7 @@ import { api, type MemoryMode, type MemoryNote, type MemoryNoteMeta, type Memory
 import { SetGroup, SetRow, SetTitle } from "./Settings.tsx";
 import { isTyping } from "./typing.ts";
 import { uiLocale, useT } from "./i18n.ts";
-import { Empty, Segmented } from "./ui.tsx";
+import { Empty, Segmented, Badge } from "./ui.tsx";
 
 const MODES: [MemoryMode, string, string][] = [
   ["taskdesk", "Taskdesk memory", "One memory for every model: Claude Code, Codex, Antigravity and local models read and write the same notes, also after a switch"],
@@ -98,7 +98,7 @@ export function MemoryPage({ flash }: { flash: (text: string) => void }) {
       .then(() => flash(tr('"{name}" is back.', { name })))
       .catch((e) => flash((e as Error).message));
 
-  if (error) return <SetTitle title={tr("Memory")}><span className="badge bad">{error}</span></SetTitle>;
+  if (error) return <SetTitle title={tr("Memory")}><Badge tone="bad">{error}</Badge></SetTitle>;
   if (!state) return <SetTitle title={tr("Memory")} />;
   const l = state.lint;
   const issues = [

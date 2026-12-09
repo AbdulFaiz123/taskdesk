@@ -16,6 +16,7 @@ test("iconButtonClass and badgeClass", () => {
   assert.equal(iconButtonClass("xs", {}, "bp-x"), "icon-btn xs bp-x");
   assert.equal(badgeClass(), "badge");
   assert.equal(badgeClass("ok"), "badge ok");
+  assert.equal(badgeClass("warn", "x", "sm"), "badge warn sm x");
 });
 
 test("every variant, size and tone has its CSS rule", () => {
