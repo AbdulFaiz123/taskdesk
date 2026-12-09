@@ -1,7 +1,8 @@
 // The tour's optional GitHub step (first start, after the model): the same device-code sign-in as the setup
-// checklist's GitHub item (`POST /api/github/login`, a terminal in the card), so agents can clone, push and open pull
-// requests as the person. It goes through Taskdesk's GitHub App (`taskdesk github login`, kit/lib/github.mjs): the
-// login only reaches the repositories the person picks on GitHub (R, "Pick repositories", after the sign-in). Skippable: "Skip for now" marks the item Later on the checklist. A working `gh` login ticks
+// checklist's GitHub item (`POST /api/github/login`, a terminal in the card). Two levels, through Taskdesk's GitHub App
+// (`taskdesk github login`, kit/lib/github.mjs): the sign-in alone is enough for bug reports (the app is installed on
+// Taskdesk's own repository, so agents open issues there as the person); coding is the optional second level: the
+// login only reaches the person's repositories they pick on GitHub (R, "Pick repositories", after the sign-in). Skippable: "Skip for now" marks the item Later on the checklist. A working `gh` login ticks
 // the item by itself (the checklist's own check, server/routes/setup.ts); the step checks again every 3 s.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api.ts';
@@ -102,8 +103,8 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
             <I.check />
           </span>
           <span className="tour-check-text">
-            <b>GitHub</b>
-            <span>{login}</span>
+            <b>Bug reports</b>
+            <span>Signed in as {login}: agents open issues for you.</span>
           </span>
         </li>
         <li className="tour-check warn">
@@ -111,10 +112,10 @@ export function ConnectGithub({ onKeys, onLogin }: { onKeys: (on: boolean) => vo
             <I.check />
           </span>
           <span className="tour-check-text">
-            <b>Repositories</b>
-            <span>Agents only reach the ones you pick. Change them any time on GitHub.</span>
+            <b>Coding · optional</b>
+            <span>Agents work only in the repositories you pick. Change them any time on GitHub.</span>
           </span>
-          <Button className="tour-check-act" kbd="R" onClick={openRepos} title="Pick the repositories agents may use (R)">
+          <Button className="tour-check-act" kbd="R" onClick={openRepos} title="Pick the repositories agents may code in (R)">
             Pick repositories
           </Button>
         </li>

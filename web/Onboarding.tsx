@@ -674,11 +674,11 @@ export function Onboarding({
         {screen === 'github' && (
           <section className="tour-card">
             <p className="tour-eyebrow">GitHub · optional</p>
-            <h1>{ghLogin ? 'Agents can work on GitHub as you.' : 'Let agents work on GitHub as you.'}</h1>
+            <h1>{ghLogin ? 'GitHub is connected.' : 'Connect GitHub.'}</h1>
             <p className="tour-lede">
               {ghLogin
-                ? 'They clone, push branches and open pull requests with this login, only in the repositories you pick. It is also how you report a Taskdesk bug best.'
-                : 'Agents clone, push branches and open pull requests as you, only in the repositories you pick. It is also how you report a Taskdesk bug or idea best: an agent opens the issue and, when it can, the fix. Not on GitHub? Skip it.'}
+                ? 'Bug reports work now. Agents should code for you too? Pick the repositories they may work in, only those. You can change them any time.'
+                : 'Signing in is all bug reports need: when something breaks, an agent opens the issue for you. Agents should code for you too? Then you pick the repositories they may work in, only those. Not on GitHub? Skip it.'}
             </p>
             <ConnectGithub onKeys={setGhTerm} onLogin={setGhLogin} />
             {ghLogin ? (
