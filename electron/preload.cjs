@@ -50,6 +50,17 @@ const calls = {
   // setup page of a new server.
   joinServer: (code) => ipcRenderer.invoke('server:join', String(code)),
   setupServer: () => ipcRenderer.invoke('server:setup'),
+  // The tour's "Set one up now" in the tour itself (web/TourWhere.tsx): start or go on with the setup ({active, cloud,
+  // bash, providers, view, …}), read it again, follow its changes, join with the code it got, or forget it.
+  serverSetupStart: () => ipcRenderer.invoke('setup:start'),
+  serverSetupState: () => ipcRenderer.invoke('setup:state'),
+  onServerSetup: (cb) => {
+    const on = (_e, m) => cb(m);
+    ipcRenderer.on('setup:state', on);
+    return () => ipcRenderer.removeListener('setup:state', on);
+  },
+  serverSetupJoin: () => ipcRenderer.invoke('setup:join'),
+  serverSetupForget: () => ipcRenderer.invoke('setup:forget'),
   // A task newly needs the person: the window comes to the front (main.cjs 'window:front'); true when it did.
   bringToFront: () => ipcRenderer.invoke('window:front'),
   // A picture of this window for a bug report (main.cjs 'window:capture'): a JPEG data URL, or null.

@@ -7,13 +7,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DATA_DIR } from './store.ts';
 
-export type StepId = 'hello' | 'use' | 'install' | 'model' | 'github' | 'computer' | 'access' | 'practice';
-/** Every step the tour knows, in its order. The first start shows only the AI setup (TOUR_STEPS); name, use, GitHub
- *  and the shortcut practice moved to the setup agent (setupPrompt.ts) and ⌘K › Welcome tour, but stay known here, so
- *  an agent or an app that registers them still works. */
-export const ALL_STEPS: StepId[] = ['hello', 'use', 'install', 'model', 'github', 'computer', 'access', 'practice'];
-/** The first start: install what Taskdesk needs, the model sign-in, computer use (Mac). A server has no install step. */
+export type StepId = 'hello' | 'use' | 'install' | 'model' | 'github' | 'computer' | 'access' | 'intro';
+/** Every step the tour knows, in its order. The first start shows only the AI setup (TOUR_STEPS, SERVER_STEPS); name
+ *  and use moved to the setup agent (setupPrompt.ts), but stay known here, so an agent or an app that registers them
+ *  still works. (The shortcut practice is gone; a tour file that still names it reads without it, `loadTour`.) */
+export const ALL_STEPS: StepId[] = ['hello', 'use', 'install', 'model', 'github', 'computer', 'access', 'intro'];
+/** The first start on a computer (agents run on it): install what Taskdesk needs, the model sign-in, computer use (Mac). */
 export const TOUR_STEPS: StepId[] = ['install', 'model', 'computer', 'access'];
+/** The first start on a server (after the desktop app joined it): the model (required), GitHub (skippable), computer
+ *  use on the person's Mac, then the short tour of three cards (tasks; cards and Needs you; the phone). No install:
+ *  the server's admin installs what it needs. */
+export const SERVER_STEPS: StepId[] = ['model', 'github', 'computer', 'access', 'intro'];
 /** Computer use: only where the Mac app can show its permissions (the desktop app on macOS). */
 export const MAC_APP_STEPS: StepId[] = ['computer', 'access'];
 export type StepState = 'open' | 'done' | 'skipped';
@@ -34,7 +38,7 @@ export const isStepId = (s: unknown): s is StepId => typeof s === 'string' && (A
 
 /** The steps when no app registered its list: computer use only on a Mac (that is where Cua Driver runs), the install
  *  step only on a computer (a server's admin installs what it needs). */
-export const defaultSteps = (mac: boolean, server = false): StepId[] => TOUR_STEPS.filter((s) => (mac || !MAC_APP_STEPS.includes(s)) && !(server && s === 'install'));
+export const defaultSteps = (mac: boolean, server = false): StepId[] => (server ? SERVER_STEPS : TOUR_STEPS).filter((s) => (mac || !MAC_APP_STEPS.includes(s)) && !(server && s === 'install'));
 
 /** A list an app sent: known steps only, in the tour's order, the Mac-app pair only together and only on a Mac. */
 export function cleanSteps(v: unknown, mac: boolean, server = false): StepId[] | null {
@@ -52,7 +56,7 @@ export const TITLES: Record<StepId, string> = {
   github: 'GitHub (optional)',
   computer: 'Computer use on this computer (optional)',
   access: 'Computer use permissions (macOS)',
-  practice: 'Shortcut practice',
+  intro: 'How Taskdesk works (three short cards)',
 };
 
 /** For agents: which calls do a step (besides `POST /api/onboarding`). */
@@ -66,7 +70,7 @@ export const HOW: Record<StepId, string> = {
   github: 'The person signs in (POST /api/github/login is the person\'s own; an agent puts `taskdesk github login` on a card). {step: "github", action: "done"} is refused until `gh` is signed in. Skip marks the setup item "github" as Later.',
   computer: 'Recommended: "on". value "on" or "off": Settings › Features › Computer use (POST /api/settings {features: {computerUse}}) and the setup item "cua" (on: back on the list, off: declined). Off or skip also skips "access".',
   access: 'The two macOS permissions for Cua Driver: GET /api/mac-permissions, POST /api/mac-permissions/cua opens the guide. Then done, or skip.',
-  practice: 'The keyboard practice is for the person; an agent marks it done or skips it.',
+  intro: 'Three short cards for the person (tasks; cards and Needs you; the phone app); an agent marks it done or skips it.',
 };
 
 export function stepState(t: Tour, id: StepId): StepState {

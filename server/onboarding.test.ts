@@ -32,8 +32,9 @@ const get = async () => (await callApi(LOCAL_CTX, 'GET', '/api/onboarding')).bod
 test('the step list: the AI setup only, computer use only on a Mac, no install on a server, an app list cleaned', () => {
   assert.deepEqual(ob.defaultSteps(false), ['install', 'model']);
   assert.deepEqual(ob.defaultSteps(true), ['install', 'model', 'computer', 'access']);
-  assert.deepEqual(ob.defaultSteps(false, true), ['model']);
-  assert.deepEqual(ob.cleanSteps(['practice', 'hello', 'nope'], true), ['hello', 'practice']);
+  assert.deepEqual(ob.defaultSteps(false, true), ['model', 'github', 'intro']);
+  assert.deepEqual(ob.defaultSteps(true, true), ['model', 'github', 'computer', 'access', 'intro']);
+  assert.deepEqual(ob.cleanSteps(['intro', 'hello', 'intro', 'nope'], true), ['hello', 'intro']);
   assert.deepEqual(ob.cleanSteps(['install', 'model'], false, true), ['model']);
   // The permissions screen only together with its question, and never off a Mac.
   assert.deepEqual(ob.cleanSteps(['hello', 'access'], true), ['hello']);
@@ -65,7 +66,7 @@ test('marks: the current step is the first open one; computer off skips the perm
 test('an agent skips every step and finishes the tour through the API alone', async () => {
   const first = await get();
   assert.equal(first.current, firstStep);
-  assert.deepEqual(first.steps.map((s) => s.id), server ? ['model'] : ['install', 'model']);
+  assert.deepEqual(first.steps.map((s) => s.id), server ? ['model', 'github', 'intro'] : ['install', 'model']);
   assert.equal(first.finished, false);
   if (!server) {
     // Install is done only when everything is there (Claude Code is missing here).
@@ -117,16 +118,16 @@ test('done runs the effect, and is refused while it is not true', async () => {
   assert.equal((await post({ step: 'hello', action: 'maybe' })).status, 400);
 
   // The person's own clicks are marked as the person's.
-  const p = (await post({ step: 'practice', action: 'done' }, LOCAL_CTX)).body as View;
-  assert.equal(p.steps.find((s) => s.id === 'practice')?.by, 'person');
+  const p = (await post({ step: 'intro', action: 'done' }, LOCAL_CTX)).body as View;
+  assert.equal(p.steps.find((s) => s.id === 'intro')?.by, 'person');
   assert.equal(p.current, firstStep);
   // An outside agent over plain HTTP says who it is.
-  const o = (await post({ step: 'practice', action: 'skip', by: 'agent' }, LOCAL_CTX)).body as View;
-  assert.equal(o.steps.find((s) => s.id === 'practice')?.by, 'agent');
+  const o = (await post({ step: 'intro', action: 'skip', by: 'agent' }, LOCAL_CTX)).body as View;
+  assert.equal(o.steps.find((s) => s.id === 'intro')?.by, 'agent');
 
   // The app registers its screens; then they are the list.
-  const reg = (await post({ action: 'steps', steps: ['hello', 'use', 'practice'] }, LOCAL_CTX)).body as View;
-  assert.deepEqual(reg.steps.map((s) => s.id), ['hello', 'use', 'practice']);
+  const reg = (await post({ action: 'steps', steps: ['hello', 'use', 'intro'] }, LOCAL_CTX)).body as View;
+  assert.deepEqual(reg.steps.map((s) => s.id), ['hello', 'use', 'intro']);
   assert.equal(reg.current, null);
   assert.equal((await post({ step: 'model', action: 'skip' })).status, 404);
 });

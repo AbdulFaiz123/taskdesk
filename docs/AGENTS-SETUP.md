@@ -91,9 +91,12 @@ follow "Install on a server instead" below; the app's start page takes the join 
 
 The app opens on its welcome tour, the AI setup only. Tell the person what comes, one screen at a time:
 
-1. **Where should your agents run?** On a new server (the setup page: rent a machine and paste one block into it),
-   on a Taskdesk server they already have (paste its join code), or on this computer. Pick this computer unless the
-   person already has a server; the setup session offers a server of their own later.
+1. **Where should your agents live?** Self-hosted (preselected) or Taskdesk Cloud (coming soon, only a link). Self-hosted
+   asks "Set one up now" (pick a provider in the tour: it opens the provider's create page and puts the user data on
+   the clipboard, or copies one prompt for a coding agent to do it, then shows the install live and joins by itself)
+   or "I already have a Taskdesk server" (paste its join code; a pasted `taskdesk://join` link anywhere jumps there).
+   Only this computer is the small grey link below, behind a warning ("Use this computer anyway"). Pick it only when
+   the person wants no server now: the setup session offers one later.
 2. **Install what Taskdesk needs.** The app installs it by itself, without admin rights or Homebrew: Claude Code, the
    GitHub CLI and, on a Mac, Cua Driver (`server/installer.ts`). It ticks what is already there.
 3. **The model.** Claude is recommended; Codex, Antigravity, OpenRouter and local models work too. Pick a provider,
@@ -126,12 +129,16 @@ td -d '{"step":"install","action":"done"}'    # only when everything is installe
 td -d '{"step":"model","action":"done"}'      # only when a model is ready (GET /api/setup: models.ready), else 409
 td -d '{"step":"computer","action":"done","value":"on"}'   # Mac only: computer use on, the recommended answer ("off" also skips "access")
 td -d '{"step":"access","action":"done"}'     # Mac only: after the two macOS permissions for Cua Driver
+td -d '{"step":"github","action":"done"}'     # server only: after the person signed in to GitHub, else 409
+td -d '{"step":"intro","action":"done"}'      # server only: the three short cards (tasks, cards and Needs you, the phone)
 td -d '{"action":"finish","then":"agent"}'    # ends the tour; with a ready model it starts the setup task
 ```
 
-The tour is the AI setup only: install, model, and on a Mac computer use. The name, how the person uses Taskdesk,
-GitHub, connectors, the phone and the shortcut practice are the setup agent's, after the tour. The older steps
-(`hello`, `use`, `github`, `practice`) still take a do or skip from older apps, but no new tour shows them.
+The tour is the AI setup only. On a computer: install, model, and on a Mac computer use. On a server (after the
+desktop app joined it): model, GitHub (skippable), computer use on the person's Mac, and `intro`, three short cards.
+The name, how the person uses Taskdesk, connectors and the phone are the setup agent's, after the tour. The older steps
+(`hello`, `use`) still take a do or skip from older apps, but no new tour shows them. There is no shortcut practice
+any more.
 
 Skip any step with `"action":"skip"` (install: the model step then offers Claude Code's install alone; model then
 stays on the setup checklist as Later; computer is the tour's "Not now": computer use off, no permissions asked), for example:

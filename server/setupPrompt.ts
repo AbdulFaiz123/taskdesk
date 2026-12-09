@@ -68,10 +68,6 @@ ${opts.platform === 'server'
 - "Later" and "No, I don't need it" (this step is not on the checklist: nothing to mark).
 Afterwards check that the new account or provider shows as ready (\`api_list\` finds the accounts and providers calls).
 
-## Step 2c: the shortcuts (after the items)
-
-Offer the short keyboard practice on its own card (about two minutes; Taskdesk is made to be used with the keyboard): "Practice the shortcuts (Recommended)" opens it next to this chat with the \`ui\` tool, action \`command\`, id \`tour\` (the same as ⌘K › Welcome tour); "Later" and "No, I don't need it". Nothing to mark on the checklist.
-
 ## Step 3: final check and summary
 
 1. \`GET /api/setup-items\` again, and \`taskdesk doctor\`. Fix every ✗ you can.

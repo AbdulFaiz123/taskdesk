@@ -16,8 +16,11 @@ You need:
 
 About 15 minutes, most of it waiting.
 
-**The easy way, no SSH:** start in the desktop app: its start page › **Set up a new server** (File › Set Up a New
-Server… on every computer, or [taskdesk.dev/setup/](https://taskdesk.dev/setup/)). It gives you the user data for step 1
+**The easy way, no SSH:** start in the desktop app. On a fresh computer its welcome tour asks "Where should your
+agents live?": Self-hosted › **Set one up now** picks the provider right in the tour, opens its create page with the
+user data on your clipboard (or copies one prompt for your coding agent to do it) and shows the install live. Later:
+the start page › **Set up a new server** (File › Set Up a New Server… on every computer, or
+[taskdesk.dev/setup/](https://taskdesk.dev/setup/)). It gives you the user data for step 1
 with a setup token inside, shows the install live and ends with your **join link** (`taskdesk://join?…`), which the app
 joins by itself ([Without SSH](#without-ssh)). That link is all your other devices need too: no `root@`, host name or
 Tailscale address to type anywhere. The plain user data below works as well; then you fetch the join link over SSH
@@ -72,8 +75,10 @@ Watching the install: the same SSH, `tail -f /var/log/taskdesk-bootstrap.log`.
 
 The recommended way: no SSH at all. You watch the install live and join from a page on your side.
 
-1. Make a setup token: the desktop app's start page › **Set up a new server** › Make a setup token (also File › Set
-   Up a New Server…), or [taskdesk.dev/setup/](https://taskdesk.dev/setup/) › Make a setup token (a page with no
+1. Make a setup token: the desktop app's welcome tour (Self-hosted › Set one up now: it makes the token by itself and
+   copies the user data for the provider you pick, with that provider's steps; the list is `CREATE` in
+   [electron/setupclaim.cjs](../electron/setupclaim.cjs)), its start page › **Set up a new server** › Make a setup
+   token (also File › Set Up a New Server…), or [taskdesk.dev/setup/](https://taskdesk.dev/setup/) › Make a setup token (a page with no
    analytics and a strict content policy). Both make it on your device and print the user data with the token inside:
 
    ```yaml

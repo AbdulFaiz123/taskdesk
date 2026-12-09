@@ -168,8 +168,8 @@
     "dialog-raw": 1
   },
   "web/Onboarding.tsx": {
-    "btn-class": 9,
-    "button-raw": 3,
+    "btn-class": 3,
+    "button-raw": 1,
     "svg-inline": 1
   },
   "web/Page.tsx": {
@@ -369,12 +369,12 @@
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 144,
+    "color-raw": 143,
     "css-unset": 13,
     "font-size-raw": 24,
-    "radius-raw": 133,
+    "radius-raw": 129,
     "selector-dup": 11,
-    "styles-rule": 2749,
+    "styles-rule": 2698,
     "z-index-raw": 36
   }
 }

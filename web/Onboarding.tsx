@@ -1,11 +1,12 @@
-// The welcome tour. The first start is only the AI setup: in the desktop app on its own computer first where agents
-// run (a server set up already: paste its join code right here; a new server: the setup page; or this computer), then
-// "Install what Taskdesk needs" (Claude Code, the GitHub CLI, on a Mac Cua Driver: a fresh computer has none of them),
-// the model sign-in, computer use (Mac, yes recommended), then the app opens on the setup task: an agent sets up the
-// rest with the person (name, GitHub, connectors, phone, shortcut practice), its checklist on the right (SetupRail).
-// From ⌘K › Welcome tour: optional computer permissions, then practice and tips.
-import { Button, Empty, Progress } from "./ui/parts.tsx";
-import { keyText } from './keys.ts';
+// The welcome tour. In the desktop app on its own computer it starts with "Where should your agents live?"
+// (web/TourWhere.tsx): self-hosted (set a server up right in the tour, or join one), Taskdesk Cloud (coming soon), or,
+// behind a warning, only this computer. This computer: "Install what Taskdesk needs" (Claude Code, the GitHub CLI, on a
+// Mac Cua Driver), the model sign-in, computer use (Mac, yes recommended). On a server (after the join): the model
+// (required), GitHub (skippable), what the person's computer has to bring along, computer use, then three short cards
+// (tasks; cards and Needs you; the phone) and the note that Nightly care is on. Then the app opens on the setup task:
+// an agent sets up the rest with the person, its checklist on the right (SetupRail).
+// From ⌘K › Welcome tour: optional computer permissions, then the three cards and tips. (No shortcut practice.)
+import { Button } from "./ui/parts.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, type InstallStatus, type OnboardingState, type SetupInfo } from './api.ts';
 import { I } from './icons.tsx';
@@ -18,25 +19,25 @@ import { ImportComputer, type ImportControls } from './ImportComputer.tsx';
 import { tourButton } from './importcomputer.ts';
 import { isTyping } from './typing.ts';
 import { Mascot } from './Mascot.tsx';
+import { WhereFlow, setupApp } from './TourWhere.tsx';
+import { TourChoice } from './TourChoice.tsx';
+import { ConnectGithub } from './TourGithub.tsx';
 import { t, useT, useTN } from './i18n.ts';
 
 const inElectron = navigator.userAgent.includes('Electron');
-type ServerApp = { joinServer?: (code: string) => Promise<{ ok: boolean; error?: string }>; setupServer?: () => Promise<boolean> };
-/** The desktop app's calls for the "Where should your agents run?" screen (electron/preload.cjs); older apps lack them. */
-const serverApp = (): ServerApp | undefined => (inElectron ? (window as Window & { taskdeskApp?: ServerApp }).taskdeskApp : undefined);
 
-type Screen = 'where' | 'install' | 'model' | 'import' | 'computer' | 'access' | 'practice' | 'ready';
-// The first start is the AI setup only (server/onboarding.ts TOUR_STEPS): install what Taskdesk needs, the model,
-// and computer use where the Mac app can show its permissions (Mac, Electron): first the question whether agents may
-// use apps on this computer ('computer', yes recommended); only a yes shows the permissions it needs ('access').
-// Name, how the person works, GitHub and the shortcut practice are the setup agent's (server/setupPrompt.ts).
-const FIRST_RUN: Screen[] = canAllowMac() ? ['install', 'model', 'computer', 'access'] : ['install', 'model'];
-/** On a server: no install step (its admin installs what it needs); after the agent connection what the person's
- *  computer has (connectors, keys, memory, rules), to bring along. */
-const onServer = (s: Screen[]): Screen[] => s.filter((x) => x !== 'install').flatMap((x) => (x === 'model' ? ['model', 'import'] : [x]));
-/** Every screen a first start may show, to resume on after a restart (the server's list is known only later). */
-const withImport = (s: Screen[]): Screen[] => s.flatMap((x) => (x === 'model' ? ['model', 'import'] : [x]));
-// The texts of COMPUTER, WHERE, DEMO, STEP and WHY stay English here (the keys); the screens translate them.
+type Screen = 'where' | 'install' | 'model' | 'github' | 'import' | 'computer' | 'access' | 'intro' | 'ready';
+// The first start on a computer is the AI setup only (server/onboarding.ts TOUR_STEPS): install what Taskdesk needs,
+// the model, and computer use where the Mac app can show its permissions (Mac, Electron): first the question whether
+// agents may use apps on this computer ('computer', yes recommended); only a yes shows the permissions ('access').
+const MAC: Screen[] = canAllowMac() ? ['computer', 'access'] : [];
+const FIRST_RUN: Screen[] = ['install', 'model', ...MAC];
+/** On a server (server/onboarding.ts SERVER_STEPS): no install step (its admin installs what it needs); the model,
+ *  GitHub, what the person's computer has to bring along (connectors, keys, memory, rules; this app's own screen),
+ *  computer use on the person's Mac, and the three short cards. */
+const SERVER_RUN: Screen[] = ['model', 'github', 'import', ...MAC, 'intro'];
+/** Every screen a first start may show, to resume on after a restart (whether it is a server is known only later). */
+const ANY_FIRST: Screen[] = [...FIRST_RUN, ...SERVER_RUN.filter((x) => !FIRST_RUN.includes(x))];
 /** The answers of the "Let agents use apps on this computer?" screen: yes first, recommended and preselected. */
 const COMPUTER: { on: boolean; key: string; title: string; about: string; rec?: boolean }[] = [
   // i18n-ignore (English keys, translated where they show)
@@ -44,18 +45,16 @@ const COMPUTER: { on: boolean; key: string; title: string; about: string; rec?: 
   // i18n-ignore (English keys, translated where they show)
   { on: false, key: '2', title: 'Not now', about: 'Agents use their own browser and tools. You can turn it on any time in Settings › Features.' },
 ];
-/** The answers of the "Where should your agents run?" screen (first start in the desktop app on its own computer). */
-// A server is what we recommend (agents keep working while this computer sleeps, the phone reaches them): both server
-// answers carry the "Recommended" badge.
-const WHERE: { id: 'join' | 'new' | 'here'; key: string; title: string; about: string; rec?: boolean }[] = [
+/** The three short cards after a server's setup (and in ⌘K › Welcome tour). The last one also says Nightly care is on. */
+const INTRO: { title: string; text: string; icon: 'plus' | 'tray' | 'phone' }[] = [
   // i18n-ignore (English keys, translated where they show)
-  { id: 'new', key: '1', rec: true, title: 'On a new server', about: 'Rent a server at a cloud provider and paste one block into it. Taskdesk follows the install and joins it by itself. No SSH needed.' },
+  { icon: 'plus', title: 'A task is an agent at work', text: 'Write what you want, like you would to a colleague. Each task is its own agent that works in the background until it is done or needs you. C starts one.' },
   // i18n-ignore (English keys, translated where they show)
-  { id: 'join', key: '2', title: 'On my Taskdesk server', about: 'You already set one up. Paste the join code its setup gave you, and Taskdesk opens on the server. Its own setup goes on there.' },
+  { icon: 'tray', title: 'Cards bring you what needs you', text: 'When an agent has a question or is done, its task moves to Needs you with a card: pick an answer with 1 to 9, or write your own. Everything else keeps working.' },
   // i18n-ignore (English keys, translated where they show)
-  { id: 'here', key: '3', title: 'On this computer', about: 'Agents run here while this computer is on. You can still join a server later with File › Change Server.' },
+  { icon: 'phone', title: 'Your phone too', text: 'The phone app shows the same tasks and cards and tells you when one needs you. The setup chat helps you pair it.' },
 ];
-const TOUR: Screen[] = canAllowMac() ? ['computer', 'access', 'practice', 'ready'] : ['practice', 'ready'];
+const TOUR: Screen[] = [...MAC, 'intro', 'ready'];
 /** What comes after the tour: the setup task (first start), a new task, or the app as it is. */
 export type TourEnd = 'agent' | 'task' | 'none';
 
@@ -72,16 +71,16 @@ export function Onboarding({
   const tn = useTN();
   const [setup, setSetup] = useState<SetupInfo | null>(null);
   // On a server the first run has the import screen after the model (not a server step, this app's own).
-  const STEPS = useMemo(() => (firstRun ? (setup?.mode === 'server' ? onServer(FIRST_RUN) : FIRST_RUN) : TOUR), [firstRun, setup?.mode]);
+  const STEPS = useMemo(() => (firstRun ? (setup?.mode === 'server' ? SERVER_RUN : FIRST_RUN) : TOUR), [firstRun, setup?.mode]);
   // First start in the desktop app on its own computer (not a server, not the private window): ask first where agents
   // run, so someone who just set up a server pastes its code at once instead of going through this computer's setup.
-  const askWhere = firstRun && !!serverApp()?.joinServer && setup?.mode !== 'server' && !setup?.private;
+  const askWhere = firstRun && !!setupApp()?.joinServer && setup?.mode !== 'server' && !setup?.private;
   const SCREENS = useMemo<Screen[]>(() => (askWhere ? ['where', ...STEPS] : STEPS), [askWhere, STEPS]);
   // First start: go on where the tour was before a restart (macOS reopens the app after some permissions).
   // The import screen is only known once the setup info is in, so resume against the list that has it.
   const store = typeof localStorage === 'undefined' ? null : localStorage;
   // The desktop app's first start opens on the 'where' question, unless a restart resumes a later screen.
-  const [screen, setScreen] = useState<Screen>(() => (firstRun ? resumeScreen<Screen>(askWhere ? ['where', ...withImport(FIRST_RUN)] : withImport(FIRST_RUN), store, ['where']) : SCREENS[0]));
+  const [screen, setScreen] = useState<Screen>(() => (firstRun ? resumeScreen<Screen>(askWhere ? ['where', ...ANY_FIRST] : ANY_FIRST, store, ['where']) : SCREENS[0]));
   useEffect(() => {
     if (firstRun) keepScreen(screen, store);
   }, [firstRun, screen, store]);
@@ -90,11 +89,13 @@ export function Onboarding({
   const bindImportKeys = useCallback((fn: ((e: KeyboardEvent) => boolean) | null) => void (importKeys.current = fn), []);
   // The import screen's one primary button: "Import and continue" while parts are ticked, else "Continue".
   const [importCtl, setImportCtl] = useState<ImportControls | null>(null);
-  // The 'where' screen: the pick, the pasted join code, and what went wrong with it.
-  const [where, setWhere] = useState<'join' | 'new' | 'here' | null>(null);
-  const [code, setCode] = useState('');
-  const [joinErr, setJoinErr] = useState('');
-  const [joiningNow, setJoiningNow] = useState(false);
+  // The 'where' screen's warning "Only on this computer?" (its small link, and the tour's Skip there).
+  const [warn, setWarn] = useState(false);
+  // The GitHub screen: the login once signed in; true while its sign-in terminal has the keys.
+  const [ghLogin, setGhLogin] = useState<string | null>(null);
+  const [ghKeys, setGhKeys] = useState(false);
+  // The three short cards: which one shows.
+  const [card, setCard] = useState(0);
   // The tour's state on the server (server/onboarding.ts, first start only): an outside agent can do or skip a step
   // there (POST /api/onboarding), and the open tour follows it. `remote` false: an older server without it (local storage only).
   const remote = useRef<boolean | null>(null);
@@ -118,7 +119,7 @@ export function Onboarding({
   /** Records the person's done or skip on the server (the step's effect runs there too; it is the same as the app's). */
   const record = useCallback((step: Screen, action: 'done' | 'skip', value?: unknown) => {
     // 'import' is this app's own screen, not a step of the server's tour.
-    if (!firstRun || remote.current === false || step === 'ready' || step === 'import') return;
+    if (!firstRun || remote.current === false || step === 'ready' || step === 'import' || step === 'where') return;
     void api
       .onboardingStep(step, action, value)
       .then((st) => {
@@ -193,9 +194,10 @@ export function Onboarding({
   const next = useCallback(() => {
     if (screen === 'install' && installReady) record('install', 'done');
     else if (screen === 'model' && ready) record('model', 'done');
-    else if (screen === 'access' || screen === 'practice') record(screen, 'done');
+    else if (screen === 'github') record('github', ghLogin ? 'done' : 'skip');
+    else if (screen === 'access' || screen === 'intro') record(screen, 'done');
     go();
-  }, [screen, installReady, ready, record, go]);
+  }, [screen, installReady, ready, ghLogin, record, go]);
   // Skip on every screen: nothing of the screen is saved; the server marks it skipped (model: Later on the checklist).
   const skip = useCallback(() => {
     record(screen, 'skip');
@@ -239,12 +241,10 @@ export function Onboarding({
       const cur = screenRef.current;
       const at = (st.current && (STEPS as string[]).includes(st.current) ? st.current : null) as Screen | null;
       if (start) {
-        // The import screen is not a server step: resumed on it, stay while the server's next step is the one after it.
-        // (The full server list: the setup info, and with it SCREENS' import screen, may not be in yet.)
-        const withIt = withImport(FIRST_RUN);
-        const onImport = cur === 'import' && at === withIt[withIt.indexOf('import') + 1];
-        // The 'where' question comes first: the server's tour goes on once the person picked this computer.
-        if (at && cur !== 'where' && !onImport) setScreen(at);
+        // Resumed on a screen the server knows that someone already did or skipped: on to the server's next step. A
+        // screen only this app has ('where', 'import', computer use, which a server does not keep) stays as it is.
+        const own = st.steps.find((x) => x.id === cur);
+        if (at && own && own.state !== 'open') setScreen(at);
         return;
       }
       const m = st.steps.find((x) => x.id === cur);
@@ -275,33 +275,13 @@ export function Onboarding({
       clearInterval(t);
     };
   }, [firstRun, STEPS, store]);
-  const pickWhere = useCallback(
-    (w: 'join' | 'new' | 'here') => {
-      setWhere(w);
-      setJoinErr('');
-      if (w === 'new') void serverApp()?.setupServer?.();
-      if (w !== 'here') return;
-      // This computer: on to the server's first open step (a restart may have done some), else the next screen.
-      const at = last.current?.current;
-      if (at && (STEPS as string[]).includes(at)) setScreen(at as Screen);
-      else go();
-    },
-    [go, STEPS],
-  );
-  const joinNow = useCallback(() => {
-    const c = code.trim();
-    const join = serverApp()?.joinServer;
-    if (!c || !join || joiningNow) return;
-    setJoiningNow(true);
-    setJoinErr('');
-    join(c)
-      .then((r) => {
-        // On success the app starts again on the server; this page goes away with it.
-        if (!r.ok) setJoinErr(r.error || tr('That did not work. Copy the join code again.'));
-      })
-      .catch((e: unknown) => setJoinErr(String((e as Error)?.message || e)))
-      .finally(() => setJoiningNow(false));
-  }, [code, joiningNow, tr]);
+  // "Use this computer anyway": on to the server's first open step (a restart may have done some), else the next screen.
+  const here = useCallback(() => {
+    setWarn(false);
+    const at = last.current?.current;
+    if (at && (STEPS as string[]).includes(at)) setScreen(at as Screen);
+    else go();
+  }, [go, STEPS]);
   const back = useCallback(() => {
     setScreen((s) => {
       const i = SCREENS.indexOf(s);
@@ -329,32 +309,10 @@ export function Onboarding({
         importPrimary();
         return;
       }
-      if (screen === 'where' && !e.metaKey && !e.ctrlKey && !e.altKey) {
-        // The join code's field has its own Enter (join) and Esc (back to the choice).
-        if (isTyping(e)) {
-          if (e.key === 'Escape') {
-            e.preventDefault();
-            setWhere(null);
-          }
-          return;
-        }
-        const w = WHERE.find((x) => x.key === e.key);
-        if (w) {
-          e.preventDefault();
-          pickWhere(w.id);
-          return;
-        }
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          return;
-        }
-        // S: skip the choice and start on this computer (no step needs typing).
-        if (e.key.toLowerCase() === 's') {
-          e.preventDefault();
-          pickWhere('here');
-          return;
-        }
-      }
+      // The 'where' screens (web/TourWhere.tsx) have their own keys, Esc and Enter too.
+      if (screen === 'where') return;
+      // The GitHub sign-in's terminal has the keys while it is open.
+      if (screen === 'github' && ghKeys) return;
       if (screen === 'computer' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         const c = COMPUTER.find((x) => x.key === e.key);
         if (c) {
@@ -369,8 +327,20 @@ export function Onboarding({
           return;
         }
       }
-      // The practice handles its own keys, Esc too (a step may want it; else it skips the rest of the tour).
-      if (screen === 'practice') return;
+      // The three cards: ↵ and → the next one (the last goes on), ← the one before (the first goes back).
+      if (screen === 'intro' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (e.key === 'Enter' || e.key === 'ArrowRight') {
+          e.preventDefault();
+          if (card < INTRO.length - 1) setCard(card + 1);
+          else next();
+          return;
+        }
+        if ((e.key === 'ArrowLeft' || e.key === 'Backspace') && card > 0) {
+          e.preventDefault();
+          setCard(card - 1);
+          return;
+        }
+      }
       const typing = isTyping(e);
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
@@ -388,7 +358,7 @@ export function Onboarding({
       if (e.key === 'ArrowLeft' || e.key === 'Backspace') {
         e.preventDefault();
         back();
-      } else if (((screen === 'install' && !installReady) || screen === 'access' || (screen === 'model' && !ready && !connecting)) && e.key.toLowerCase() === 's' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      } else if (((screen === 'install' && !installReady) || screen === 'access' || (screen === 'github' && !ghLogin) || (screen === 'model' && !ready && !connecting && !server)) && e.key.toLowerCase() === 's' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         skip();
       } else if (screen === 'ready' && e.key.toLowerCase() === 'c' && !e.metaKey && !e.ctrlKey) {
@@ -402,7 +372,7 @@ export function Onboarding({
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [screen, ready, connecting, installReady, next, back, finish, end, cu, pickComputer, skip, importPrimary, pickWhere]);
+  }, [screen, ready, connecting, installReady, next, back, finish, end, cu, pickComputer, skip, importPrimary, ghKeys, ghLogin, card, server]);
 
   const first = (setup?.name || '').split(/\s+/)[0];
   const mascotLine = sayFor(screen, { installReady, ready, first });
@@ -419,77 +389,14 @@ export function Onboarding({
             <span key={s} className={`tour-dot ${s === screen ? 'on' : SCREENS.indexOf(s) < SCREENS.indexOf(screen) ? 'done' : ''}`} />
           ))}
         </span>
-        <button type="button" className="tour-skip" onClick={end} title={tr('Skip the tour (esc)')}>
+        {/* On the 'where' screen skipping means this computer: the same warning as its small link. */}
+        <button type="button" className="tour-skip" onClick={screen === 'where' ? () => setWarn(true) : end} title={tr('Skip the tour (esc)')}>
           {tr('Skip tour')} <kbd>esc</kbd>
         </button>
       </div>
 
-      <div className={`tour-body ${screen === 'practice' ? 'wide' : ''}`} key={screen}>
-        {screen === 'where' && setup && (
-          <section className="tour-card">
-            <Mascot say={mascotLine} />
-            <p className="tour-eyebrow">{tr('Welcome')}</p>
-            <h1>{tr('Where should your agents run?')}</h1>
-            <p className="tour-lede">{tr('A Taskdesk server keeps agents working while this computer sleeps, and you reach them from your phone too. We recommend a server. Or start right here on this computer.')}</p>
-            <div className="tour-uses stack" role="radiogroup" aria-label={tr('Where should your agents run?')}>
-              {WHERE.filter((w) => w.id !== 'new' || serverApp()?.setupServer).map((w) => (
-                <button
-                  key={w.key}
-                  type="button"
-                  role="radio"
-                  aria-checked={where === w.id}
-                  className={`tour-use ${where === w.id ? 'on' : ''}`}
-                  onClick={() => pickWhere(w.id)}
-                  title={`${tr(w.title)} (${w.key})`}
-                >
-                  <kbd>{w.key}</kbd>
-                  <b>
-                    {tr(w.title)}
-                    {w.rec && <span className="tm-rec">{tr('Recommended')}</span>}
-                  </b>
-                  <span>{tr(w.about)}</span>
-                </button>
-              ))}
-            </div>
-            {where === 'join' && (
-              <form
-                className="tour-join"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  joinNow();
-                }}
-              >
-                <label className="tour-field">
-                  <span>{tr('Your server’s join code')}</span>
-                  <input
-                    autoFocus
-                    value={code}
-                    onChange={(e) => {
-                      setCode(e.target.value);
-                      setJoinErr('');
-                    }}
-                    placeholder="taskdesk://join?…"
-                    spellCheck={false}
-                    autoComplete="off"
-                    disabled={joiningNow}
-                  />
-                </label>
-                {joinErr && <p className="tm-note err">{joinErr}</p>}
-                <p className="tour-note">{tr('The server’s setup showed it at the end (also in the SSH login message). Lost it? Make a new one in the server’s Settings › Taskdesk network. On a tailnet its https address works too.')}</p>
-                <Footer onNext={joinNow} onBack={() => setWhere(null)} backKey="esc" label={joiningNow ? tr('Joining…') : tr('Join')} busy={!code.trim() || joiningNow} onSkip={() => pickWhere('here')} skipTip={tr('Skip: start on this computer; join the server later with File › Change Server')} />
-              </form>
-            )}
-            {where === 'new' && <p className="tour-note">{tr('The setup page opened. Cancel there brings you back to this choice.')}</p>}
-            {where !== 'join' && (
-              <div className="tour-foot">
-                <span />
-                <Button variant="ghost" kbd="S" onClick={() => pickWhere('here')} tip={tr('Skip: start on this computer; join a server later with File › Change Server (S)')}>
-                  {tr('Skip')}
-                </Button>
-              </div>
-            )}
-          </section>
-        )}
+      <div className="tour-body" key={screen}>
+        {screen === 'where' && setup && <WhereFlow onHere={here} warn={warn} setWarn={setWarn} />}
 
         {/* Only once the setup info is in: on a server the install step goes away (no flash, no /api/install call). */}
         {screen === 'install' && setup && setup.mode !== 'server' && (
@@ -530,22 +437,9 @@ export function Onboarding({
             <p className="tour-lede">{tr('With it, agents finish more on their own: they can work in desktop apps too, in the background, while you keep using this computer. We recommend it.')}</p>
             <div className="tour-uses stack" role="radiogroup" aria-label={tr('Let agents use apps on this computer?')}>
               {COMPUTER.map((c) => (
-                <button
-                  key={c.key}
-                  type="button"
-                  role="radio"
-                  aria-checked={(cu ?? true) === c.on}
-                  className={`tour-use ${(cu ?? true) === c.on ? 'on' : ''}`}
-                  onClick={() => pickComputer(c.on)}
-                  title={`${tr(c.title)} (${c.key})`}
-                >
-                  <kbd>{c.key}</kbd>
-                  <b>
-                    {tr(c.title)}
-                    {c.rec && <span className="tm-rec">{tr('Recommended')}</span>}
-                  </b>
-                  <span>{tr(c.about)}</span>
-                </button>
+                <TourChoice key={c.key} on={(cu ?? true) === c.on} k={c.key} title={tr(c.title)} badge={c.rec && <span className="tm-rec">{tr('Recommended')}</span>} onPick={() => pickComputer(c.on)}>
+                  {tr(c.about)}
+                </TourChoice>
               ))}
             </div>
             <Footer onNext={() => pickComputer(cu ?? true)} onBack={back} label={(cu ?? true) ? tr('Yes, continue') : tr('Continue')} />
@@ -572,7 +466,7 @@ export function Onboarding({
             <h1>{ready ? tr('Your agents can think.') : tr('Connect the model your agents use.')}</h1>
             <p className="tour-lede">
               {ready
-                ? tr('That is all Taskdesk needs from you now. Then an agent sets up the rest with you: GitHub, your apps, the phone and the shortcuts.')
+                ? tr('That is the one thing Taskdesk needs. Then an agent sets up the rest with you: your apps and the phone.')
                 : tr('Each task is an agent session. Pick the account it thinks with and connect it right here. The agent then sets up the rest with you.')}
             </p>
             {!setup ? (
@@ -592,9 +486,12 @@ export function Onboarding({
             ) : (
               <div className="tour-foot">
                 {connecting ? <Button variant="ghost" onClick={back}>{tr('Back')}</Button> : <span />}
-                <Button variant="ghost" kbd="S" onClick={skip} tip={tr('Connect later: it stays on the setup checklist (S)')}>
-                  {tr('Connect later')}
-                </Button>
+                {/* On a server the model is required: its agents run nowhere else. */}
+                {!server && (
+                  <Button variant="ghost" kbd="S" onClick={skip} tip={tr('Connect later: it stays on the setup checklist (S)')}>
+                    {tr('Connect later')}
+                  </Button>
+                )}
               </div>
             )}
           </section>
@@ -620,7 +517,30 @@ export function Onboarding({
           </section>
         )}
 
-        {screen === 'practice' && <Practice onDone={next} onSkip={skip} onEnd={end} />}
+        {screen === 'github' && (
+          <section className="tour-card">
+            <Mascot say={mascotLine} />
+            <p className="tour-eyebrow">{tr('GitHub · optional')}</p>
+            <h1>{ghLogin ? tr('GitHub is connected.') : tr('Sign in to GitHub.')}</h1>
+            <p className="tour-lede">{tr('Agents report bugs as issues for you, and code only in the repositories you pick. You can do it later too: it stays on the setup checklist.')}</p>
+            <ConnectGithub onKeys={setGhKeys} onLogin={setGhLogin} />
+            {ghLogin ? <Footer onNext={next} onBack={back} /> : <Footer onNext={next} onBack={back} label={tr('Skip for now')} skipKey="S" />}
+          </section>
+        )}
+
+        {screen === 'intro' && (
+          <section className="tour-card">
+            <Mascot say={mascotLine} />
+            <p className="tour-eyebrow">{tr('How it works · {n} of {total}', { n: card + 1, total: INTRO.length })}</p>
+            <div className="tw-intro" key={card}>
+              <span className="tw-intro-icon">{(() => { const Glyph = I[INTRO[card].icon]; return <Glyph />; })()}</span>
+              <h1>{tr(INTRO[card].title)}</h1>
+              <p className="tour-lede">{tr(INTRO[card].text)}</p>
+            </div>
+            {card === INTRO.length - 1 && firstRun && <p className="tour-note">{tr('Nightly care is on: every night an agent checks that Taskdesk runs well and fixes what it can. Settings › Care can pause it.')}</p>}
+            <Footer onNext={() => (card < INTRO.length - 1 ? setCard(card + 1) : next())} onBack={card > 0 ? () => setCard(card - 1) : SCREENS.indexOf(screen) > 0 ? back : undefined} label={card < INTRO.length - 1 ? tr('Next##step') : firstRun ? tr('Open Taskdesk') : tr('Continue')} />
+          </section>
+        )}
 
         {screen === 'ready' && (
           <section className="tour-card">
@@ -669,7 +589,11 @@ export function Onboarding({
 function sayFor(screen: Screen, s: { installReady: boolean; ready: boolean; first: string }): string {
   switch (screen) {
     case 'where':
-      return t('Hi! I’ll walk you through. First: where should your agents work?');
+      return t('Hi! I’ll walk you through. First: where should your agents live?');
+    case 'github':
+      return t('Optional: GitHub lets agents file issues and code for you.');
+    case 'intro':
+      return t('Three quick cards, then you’re in.');
     case 'install':
       return s.installReady ? t('All here. On we go!') : t('I fetch the tools for you. Sit back, it takes a minute.');
     case 'model':
@@ -683,7 +607,7 @@ function sayFor(screen: Screen, s: { installReady: boolean; ready: boolean; firs
     case 'ready':
       return s.first ? t('You’re set, {name}. Give your agents a real task!', { name: s.first }) : t('You’re set. Give your agents a real task!');
     default:
-      return t('Press the real keys. Stuck? → does the step for you.');
+      return '';
   }
 }
 
@@ -695,21 +619,21 @@ function Footer({ onNext, onBack, onSkip, skipKey = 'S', skipTip, label, backKey
   return (
     <div className="tour-foot">
       {onBack ? (
-        <button type="button" className="btn ghost" onClick={onBack}>
-          {tr('Back')} <kbd>{backKey}</kbd>
-        </button>
+        <Button variant="ghost" kbd={backKey} onClick={onBack}>
+          {tr('Back')}
+        </Button>
       ) : (
         <span />
       )}
       <span className="tour-foot-right">
         {onSkip && (
-          <button type="button" className="btn ghost" onClick={onSkip} title={skipTip ?? tr('Skip this step ({key})', { key: skipKey })}>
-            {tr('Skip')} <kbd>{skipKey}</kbd>
-          </button>
+          <Button variant="ghost" kbd={skipKey} onClick={onSkip} tip={skipTip ?? tr('Skip this step ({key})', { key: skipKey })}>
+            {tr('Skip')}
+          </Button>
         )}
-        <button type="button" className="btn primary" onClick={onNext} disabled={busy}>
-          {label ?? tr('Continue')} <kbd>↵</kbd>
-        </button>
+        <Button variant="primary" kbd="↵" onClick={onNext} disabled={busy}>
+          {label ?? tr('Continue')}
+        </Button>
       </span>
     </div>
   );
@@ -726,465 +650,5 @@ function Check({ ok, warn, label, detail, fix }: { ok: boolean; warn?: boolean; 
         {!ok && <span className="tour-fix">{fix}</span>}
       </span>
     </li>
-  );
-}
-
-// ---------------------------------------------------------------------------------------------------------
-// Practice: a small inbox with demo tasks. Each step names one shortcut and waits until it is pressed.
-
-type DemoTask = {
-  id: string;
-  title: string;
-  folder: string;
-  kind: 'ask' | 'done' | 'reply';
-  tab: 'input' | 'working' | 'archived';
-  text: string;
-  options?: string[];
-};
-
-const DEMO: DemoTask[] = [
-  {
-    id: 'a',
-    // i18n-ignore
-    title: 'Fix the signup button on phones',
-    folder: 'webshop',
-    kind: 'ask',
-    tab: 'input',
-    // i18n-ignore
-    text: 'The button is cut off below 380 px. Should it take the full width on phones?',
-    options: ['Yes, full width (Recommended)', 'No, keep it small and wrap the text'],
-  },
-  {
-    id: 'b',
-    // i18n-ignore
-    title: 'Weekly bug report from Linear',
-    folder: 'ops',
-    kind: 'done',
-    tab: 'input',
-    // i18n-ignore
-    text: 'Done. 14 new bugs this week, 3 urgent. The report is in docs/reports/week-46.md, and I posted the summary to the issue.',
-  },
-  {
-    id: 'c',
-    // i18n-ignore
-    title: 'Update the pricing page copy',
-    folder: 'website',
-    kind: 'reply',
-    tab: 'input',
-    // i18n-ignore
-    text: 'I rewrote the three plan cards. What price should the Pro plan show per month?',
-  },
-];
-
-type Step = {
-  id: string;
-  say: string;
-  keys: string[];
-  /** Check a key press; return true when it is the one the step wants. */
-  match: (e: KeyboardEvent) => boolean;
-};
-
-const plain = (e: KeyboardEvent) => !e.metaKey && !e.ctrlKey && !e.altKey;
-const STEP: Record<string, Step> = Object.fromEntries(
-  ([
-    { id: 'down', say: 'Move to the next task.', keys: ['J'], match: (e) => plain(e) && (e.key.toLowerCase() === 'j' || e.key === 'ArrowDown') },
-    { id: 'archive', say: 'This one is done. Archive it.', keys: ['E'], match: (e) => plain(e) && e.key.toLowerCase() === 'e' },
-    { id: 'option', say: 'The agent asks you something. Pick the first answer.', keys: ['1'], match: (e) => plain(e) && e.key === '1' },
-    { id: 'palette', say: 'Every command is one search away.', keys: ['⌘', 'K'], match: (e) => (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k' },
-    { id: 'close', say: 'Close it again.', keys: ['esc'], match: (e) => e.key === 'Escape' },
-    { id: 'undo', say: 'Archived too fast? Undo it.', keys: ['Z'], match: (e) => plain(e) && e.key.toLowerCase() === 'z' },
-    { id: 'archive2', say: 'All read. Archive it again.', keys: ['E'], match: (e) => plain(e) && e.key.toLowerCase() === 'e' },
-    { id: 'reply', say: 'This agent needs a few words. Open the reply box.', keys: ['↵'], match: (e) => plain(e) && e.key === 'Enter' },
-    { id: 'send', say: 'Write an answer and send it, or just send the example.', keys: ['↵'], match: () => false },
-    { id: 'goto', say: 'Nothing needs you anymore. Go to Working.', keys: ['G', 'W'], match: () => false },
-    { id: 'help', say: 'Last one: the list of all keys.', keys: ['?'], match: (e) => e.key === '?' || (e.shiftKey && e.code === 'Slash') },
-    { id: 'close2', say: 'That’s it. Close the list.', keys: ['esc'], match: (e) => e.key === 'Escape' },
-  ] as Step[]).map((s) => [s.id, s]),
-);
-// The basics everyone learns: move, archive, answer, find any command. The rest is optional (M after the basics).
-const BASICS: Step[] = ['down', 'archive', 'option', 'palette', 'close'].map((id) => STEP[id]);
-const MORE: Step[] = ['undo', 'archive2', 'reply', 'send', 'goto', 'help', 'close2'].map((id) => STEP[id]);
-/** The shortcuts the basics teach, for the done line. */
-const BASIC_KEYS = 'J, E, 1 and ⌘K';
-
-const WHY: Record<string, string> = {
-  down: 'J and K move through the list, like in Gmail or Superhuman. The arrow keys work too.',
-  archive: 'E archives. The agent stops; its session stays, so you can come back to it later.',
-  option: 'Number keys pick the options and run the commands an agent offers. The agent goes on right away.',
-  undo: 'Z puts back the last archive or reminder.',
-  archive2: 'Inbox zero is the goal: everything you read either gets an answer or goes to the archive.',
-  reply: '↵ opens the reply box. While it is open, letters are text, never shortcuts.',
-  send: '↵ sends and the task goes back to Working. ⌥↵ sends and keeps you in the chat for a quick back and forth.',
-  goto: 'G then a letter jumps to a tab: G I Needs you, G W Working, G A Archive. ⌘1 to ⌘5 work too.',
-  palette: '⌘K finds every action, also those without their own key.',
-  close: 'esc always closes the top dialog or leaves a text field.',
-  // i18n-ignore
-  help: '? shows every shortcut. You do not need to learn them all today.',
-  close2: '',
-};
-
-function Practice({ onDone, onSkip, onEnd }: { onDone: () => void; onSkip: () => void; onEnd: () => void }) {
-  const tr = useT();
-  const [step, setStep] = useState(0);
-  // After the basics: the person picks whether to learn the other keys too.
-  const [more, setMore] = useState(false);
-  const STEPS = more ? [...BASICS, ...MORE] : BASICS;
-  const [tasks, setTasks] = useState(DEMO);
-  const [tab, setTab] = useState<'input' | 'working'>('input');
-  const [sel, setSel] = useState(0);
-  const [composer, setComposer] = useState<string | null>(null);
-  const [overlay, setOverlay] = useState<'palette' | 'help' | null>(null);
-  const [miss, setMiss] = useState(0);
-  const [toast, setToast] = useState<string | null>(null);
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const gAt = useRef(0);
-  const lastArchived = useRef<string | null>(null);
-  const boxRef = useRef<HTMLTextAreaElement>(null);
-  const cur = STEPS[step];
-
-  const list = useMemo(() => tasks.filter((t) => t.tab === tab), [tasks, tab]);
-  const selected = list[Math.min(sel, Math.max(0, list.length - 1))];
-
-  const say = (t: string) => {
-    setToast(t);
-    window.setTimeout(() => setToast((x) => (x === t ? null : x)), 1800);
-  };
-  const advance = useCallback(() => {
-    setMiss(0);
-    setStep((s) => s + 1);
-  }, []);
-  const moveTo = (id: string, to: DemoTask['tab']) => setTasks((l) => l.map((t) => (t.id === id ? { ...t, tab: to } : t)));
-
-  useEffect(() => {
-    if (more && step >= STEPS.length) {
-      const t = window.setTimeout(onDone, 700);
-      return () => window.clearTimeout(t);
-    }
-  }, [more, step, STEPS.length, onDone]);
-
-  // Nothing typed: the example answer goes (no step of the tour needs typing).
-  const send = () => {
-    const text = (composer ?? '').trim() || tr('$29 per month'); // the reply when nothing was typed
-    if (!selected) return;
-    setAnswers((a) => ({ ...a, [selected.id]: text }));
-    moveTo(selected.id, 'working');
-    setComposer(null);
-    setSel(0);
-    say(tr('Sent. The agent goes on.'));
-    advance();
-  };
-
-  /** Does a step's effect and goes on: the step's own key, → or the Next step button. */
-  const apply = (id: string) => {
-    if (id === 'send') {
-      send();
-      return;
-    }
-    if (id === 'goto') {
-      setTab('working');
-      setSel(0);
-      advance();
-      return;
-    }
-    switch (id) {
-      case 'down':
-        setSel(1);
-        break;
-      case 'option':
-        setAnswers((a) => ({ ...a, a: DEMO[0].options![0] }));
-        moveTo('a', 'working');
-        setSel(0);
-        say(tr('Answered. The agent goes on.'));
-        break;
-      case 'archive':
-      case 'archive2':
-        lastArchived.current = 'b';
-        moveTo('b', 'archived');
-        setSel(0);
-        say(tr('Archived. Z to undo.'));
-        break;
-      case 'undo':
-        if (lastArchived.current) moveTo(lastArchived.current, 'input');
-        setSel(0);
-        say(tr('Back in Needs you.'));
-        break;
-      case 'reply':
-        setComposer('');
-        window.setTimeout(() => boxRef.current?.focus(), 0);
-        break;
-      case 'palette':
-        setOverlay('palette');
-        break;
-      case 'help':
-        setOverlay('help');
-        break;
-      case 'close':
-      case 'close2':
-        setOverlay(null);
-        break;
-    }
-    advance();
-  };
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      e.stopPropagation();
-      if (['Shift', 'Meta', 'Control', 'Alt', 'CapsLock'].includes(e.key)) return;
-      // Esc skips the rest of the tour, as on every screen, unless this step wants Esc.
-      if (e.key === 'Escape' && !cur?.match(e)) {
-        e.preventDefault();
-        onEnd();
-        return;
-      }
-      // S skips the practice on every step (not while typing an answer).
-      if (cur?.id !== 'send' && plain(e) && e.key.toLowerCase() === 's') {
-        e.preventDefault();
-        onSkip();
-        return;
-      }
-      // The basics are done: ↵ goes on, M learns the other keys.
-      if (!cur) {
-        if (more) return;
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          onDone();
-        } else if (plain(e) && e.key.toLowerCase() === 'm') {
-          e.preventDefault();
-          setMore(true);
-        }
-        return;
-      }
-      // Typing in the reply box.
-      if (cur.id === 'send') {
-        if (e.key === 'Enter' && !e.shiftKey) {
-          e.preventDefault();
-          send();
-        }
-        return;
-      }
-      // → does the step for the person: the practice never blocks on one key.
-      if (e.key === 'ArrowRight' && plain(e)) {
-        e.preventDefault();
-        apply(cur.id);
-        return;
-      }
-      if (cur.id === 'goto') {
-        e.preventDefault();
-        if (plain(e) && e.key.toLowerCase() === 'g') {
-          gAt.current = Date.now();
-          return;
-        }
-        if (plain(e) && e.key.toLowerCase() === 'w' && Date.now() - gAt.current < 1500) {
-          apply('goto');
-          return;
-        }
-        setMiss((m) => m + 1);
-        return;
-      }
-      if (!cur.match(e)) {
-        if (e.key !== 'Tab') e.preventDefault();
-        setMiss((m) => m + 1);
-        return;
-      }
-      e.preventDefault();
-      apply(cur.id);
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [cur, composer, advance, more, onDone, onSkip, onEnd, tr]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const counts = { input: tasks.filter((t) => t.tab === 'input').length, working: tasks.filter((t) => t.tab === 'working').length };
-  const doneSteps = Math.min(step, STEPS.length);
-
-  return (
-    <div className="practice">
-      <div className="coach">
-        <Mascot say={tr('Press the real keys. Stuck? → does the step for you.')} />
-        <p className="tour-eyebrow">
-          {tr('Practice · {n} of {total}', { n: doneSteps, total: STEPS.length })}
-        </p>
-        <h1 className="coach-title">{tr('Your hands stay on the keyboard.')}</h1>
-        <p className="tour-lede">{tr('This inbox is a demo with made-up tasks. Four keys get you through your day; every step waits for the real key, so your fingers learn it once.')}</p>
-        <Progress className="coach-bar" tone="ok" size="sm" value={(doneSteps / STEPS.length) * 100} label={tr('Practice progress')} />
-        {cur ? (
-          <div className={`coach-step ${miss ? 'miss' : ''}`} key={`${cur.id}-${miss}`}>
-            <div className="coach-say">{tr(cur.say)}</div>
-            <div className="coach-keys">
-              {cur.id === 'send' ? <span className="coach-or">{tr('type, then')}</span> : null}
-              {cur.keys.map((k, i) => (
-                <span key={k + i} className="coach-flow">
-                  {i > 0 && <span className="coach-then">{cur.id === 'goto' ? tr('then') : '+'}</span>}
-                  <kbd className="keycap">{k}</kbd>
-                </span>
-              ))}
-            </div>
-            {miss > 0 && <div className="coach-miss">{miss > 2 ? tr('Press {keys} on your keyboard.', { keys: cur.keys.join(cur.id === 'goto' ? tr(', then ') : ' + ') }) : tr('Not that one. Try again.')}</div>}
-            {WHY[cur.id] && <p className="coach-why">{keyText(tr(WHY[cur.id]))}</p>}
-          </div>
-        ) : more ? (
-          <div className="coach-step">
-            <div className="coach-say">
-              <I.check /> {tr('All keys done.')}
-            </div>
-          </div>
-        ) : (
-          <div className="coach-step">
-            <div className="coach-say">
-              <I.check /> {tr('That’s the basics: {keys}.', { keys: tr(BASIC_KEYS) })}
-            </div>
-            <p className="coach-why">{tr('Undo, reply, jumping between tabs and the list of all keys are optional. ? shows every key any time.')}</p>
-            <div className="coach-choice">
-              <button type="button" className="btn primary" onClick={onDone}>
-                {tr('Continue')} <kbd>↵</kbd>
-              </button>
-              <button type="button" className="btn ghost" onClick={() => setMore(true)} title={tr('Learn the other keys too (M)')}>
-                {tr('Learn more keys')} <kbd>M</kbd>
-              </button>
-            </div>
-          </div>
-        )}
-        {cur && (
-          <div className="coach-choice">
-            <Button variant="ghost" kbd="→" onClick={() => apply(cur.id)} tip={tr('Do this step for me and go on (→)')}>
-              {tr('Next step')}
-            </Button>
-            <button type="button" className="btn ghost coach-skip" onClick={onSkip} title={tr('Skip the practice (S)')}>
-              {tr('Skip practice')} <kbd>S</kbd>
-            </button>
-          </div>
-        )}
-        <ol className="coach-list">
-          {STEPS.map((s, i) => (
-            <li key={s.id} className={i < step ? 'done' : i === step ? 'on' : ''}>
-              <span className="coach-list-keys">{s.keys.join(s.id === 'goto' ? ' ' : '')}</span>
-            </li>
-          ))}
-        </ol>
-      </div>
-
-      <div className="demo" aria-label={tr('Demo inbox')}>
-        <div className="demo-side">
-          <div className="demo-tabs">
-            <span className={tab === 'input' ? 'on' : ''}>
-              {tr('Needs you')} {counts.input > 0 && <b>{counts.input}</b>}
-            </span>
-            <span className={tab === 'working' ? 'on' : ''}>
-              {tr('Working')} {counts.working > 0 && <i>{counts.working}</i>}
-            </span>
-            <span>{tr('Archive')}</span>
-          </div>
-          <div className="demo-list">
-            {list.length === 0 && <Empty size="sm">{tr('Nothing needs you.')}</Empty>}
-            {list.map((t, i) => (
-              <div key={t.id} className={`demo-row ${t === selected ? 'sel' : ''}`}>
-                {t.tab === 'working' ? <span className="spin" /> : <span className={`mark ${t.kind === 'done' ? 'ring' : 'needs'}`} />}
-                <span className="demo-row-text">
-                  <span className="demo-row-title">{tr(t.title)}</span>
-                  <span className="demo-row-meta">
-                    {t.folder} · {t.tab === 'working' ? tr('working') : t.kind === 'ask' ? tr('question') : t.kind === 'done' ? tr('done') : tr('question')}
-                  </span>
-                </span>
-                <span className="demo-row-time">{i + 2}m</span>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="demo-main">
-          {selected ? (
-            <>
-              <div className="demo-head">
-                <b>{tr(selected.title)}</b>
-                <span className="muted">~/{selected.folder}</span>
-              </div>
-              <div className="demo-chat">
-                <div className="demo-bubble">
-                  {selected.kind === 'done' ? tr('Make the weekly report from our Linear bugs.') : selected.kind === 'ask' ? tr('The signup button breaks on small phones, fix it.') : tr('Make the pricing page copy shorter and clearer.')}
-                </div>
-                {selected.tab === 'working' ? (
-                  <>
-                    {answers[selected.id] && <div className="demo-bubble">{tr(answers[selected.id])}</div>}
-                    <div className="demo-working">
-                      <span className="spin" /> {tr('Working on it…')}
-                    </div>
-                  </>
-                ) : (
-                  <div className={`demo-card ${selected.kind}`}>
-                    <div className="demo-card-k">{selected.kind === 'done' ? tr('Done') : tr('Question')}</div>
-                    <div>{tr(selected.text)}</div>
-                    {selected.options && (
-                      <div className="demo-opts">
-                        {selected.options.map((o, i) => (
-                          <span key={o} className={`demo-opt ${cur?.id === 'option' && i === 0 ? 'hot' : ''}`}>
-                            <kbd>{i + 1}</kbd> {tr(o)}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-              {composer !== null && (
-                <div className="demo-composer">
-                  <textarea
-                    ref={boxRef}
-                    value={composer}
-                    onChange={(e) => setComposer(e.target.value)}
-                    placeholder={tr('For example: $29 per month')}
-                    rows={2}
-                  />
-                  <span className="hint">
-                    <kbd>↵</kbd> {tr('send')}
-                  </span>
-                </div>
-              )}
-            </>
-          ) : (
-            <Empty page>{tr('Nothing needs you. Your agents have it.')}</Empty>
-          )}
-          {overlay === 'palette' && (
-            <div className="demo-overlay">
-              <div className="demo-pal">
-                <div className="demo-pal-q">{tr('Type a command…')}</div>
-                {[
-                  ['New task', 'C'],
-                  ['Remind me later…', 'H'],
-                  ['Terminal in the task folder', 'T'],
-                  ['AI models and providers…', '⇧A'],
-                  ['Welcome tour', ''],
-                ].map(([l, k]) => (
-                  <div key={l} className="demo-pal-row">
-                    <span>{tr(l)}</span>
-                    {k && <kbd>{k}</kbd>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          {overlay === 'help' && (
-            <div className="demo-overlay">
-              <div className="demo-pal">
-                <div className="demo-pal-q">{tr('Keyboard')}</div>
-                {[
-                  ['C', 'New task'],
-                  ['J / K', 'Next / previous task'],
-                  ['↵', 'Reply'],
-                  ['1 – 9', 'Pick an option'],
-                  ['E · Z', 'Archive · undo'],
-                  ['H', 'Remind me later'],
-                  ['T', 'Terminal'],
-                  ['⌘\\', 'Details panel'],
-                ].map(([k, l]) => (
-                  <div key={k} className="demo-pal-row">
-                    <span>{tr(l)}</span>
-                    <kbd>{k}</kbd>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-          {toast && <div className="demo-toast">{toast}</div>}
-        </div>
-      </div>
-    </div>
   );
 }
