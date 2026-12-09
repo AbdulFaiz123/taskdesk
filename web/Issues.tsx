@@ -830,7 +830,7 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
         )}
         <span className="sp" />
         {onBeside && (
-          <button type="button" className="btn sm is-beside" onClick={onBeside} data-tip="Show the to-dos beside the task instead · ⇧J">
+          <button type="button" className="btn sm is-beside" onClick={onBeside} aria-label="Beside the task" data-tip="Show the to-dos beside the task instead · ⇧J">
             <I.panel /> <span className="is-beside-lbl">Beside the task</span>
           </button>
         )}
@@ -884,12 +884,14 @@ export function IssuesPage({ tasks, multi, onOpenTask, flash, onBack, side = fal
           )}
         </div>
       </header>
-      <div className="is-filters" role="tablist" aria-label="Groups">
+      <div className="is-filters">
+        <div className="is-tabs" role="tablist" aria-label="Groups">
         <GroupChip on={group === "all"} onClick={() => setGroup("all")} label="All" />
         {groups.map((g) => (
           <GroupChip key={g.id} on={group === g.id} onClick={() => setGroup(g.id)} label={g.name} color={g.color} tip={g.shared ? (multi ? "Shared with the team" : g.name) : "Only you"} />
         ))}
         {(data?.issues ?? []).some((i) => !i.group) && <GroupChip on={group === "none"} onClick={() => setGroup("none")} label="No group" />}
+        </div>
         <NewGroup onDone={(g) => g && setGroup(g.id)} onError={flash} multi={multi} />
       </div>
       <QuickAdd inputRef={addRef} onAdd={add} groupName={groupOf(group)?.name} />

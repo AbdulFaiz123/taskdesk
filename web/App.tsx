@@ -5242,6 +5242,7 @@ export function App() {
             className={`side-item ${creating ? "sel" : ""}`}
             onClick={() => setCreating(true)}
             data-tip={`${tr("New task")} · C`}
+            aria-label={tr("New task")}
             data-hint="new"
           >
             <I.plus />

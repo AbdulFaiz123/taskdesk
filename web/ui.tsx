@@ -1,5 +1,5 @@
 // Shared UI parts in the app's shadcn-style look (docs/ui.md). Plain React and CSS, no component library.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { I } from "./icons.tsx";
 
 // The shared parts: one import for every page (docs/design-system.md).
@@ -34,6 +34,7 @@ export function Select({ value, options, onChange, ariaLabel, className = "", di
   const [hi, setHi] = useState(0);
   const box = useRef<HTMLSpanElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const uid = useId();
   const cur = options.find((o) => o.value === value);
   const signs = options.some((o) => o.icon);
   const enabled = options.map((o, i) => (o.disabled ? -1 : i)).filter((i) => i >= 0);
@@ -88,8 +89,12 @@ export function Select({ value, options, onChange, ariaLabel, className = "", di
   };
   return (
     <span ref={box} className={`select ${open ? "open" : ""} ${className}`}>
-      <button type="button" className="select-btn" aria-haspopup="listbox" aria-expanded={open} aria-label={ariaLabel} aria-invalid={invalid || undefined} disabled={disabled} data-tip={open ? undefined : tip} onClick={() => (open ? setOpen(false) : show())} onKeyDown={onKey}>
-        <span className={`select-val ${cur ? "" : "ph"}`}>{cur ? (cur.short ?? cur.label) : (placeholder ?? "Choose…")}</span>
+      <button type="button" className="select-btn" aria-haspopup="listbox" aria-expanded={open} aria-labelledby={`${uid}n ${uid}v`} aria-invalid={invalid || undefined} disabled={disabled} data-tip={open ? undefined : tip} onClick={() => (open ? setOpen(false) : show())} onKeyDown={onKey}>
+        {/* The name is "<label> <value>", so the visible value is part of it (WCAG 2.5.3, label in name). */}
+        <span id={`${uid}n`} hidden>
+          {ariaLabel}
+        </span>
+        <span id={`${uid}v`} className={`select-val ${cur ? "" : "ph"}`}>{cur ? (cur.short ?? cur.label) : (placeholder ?? "Choose…")}</span>
         <I.chevronDown />
       </button>
       {open && (

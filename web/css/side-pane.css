@@ -7,12 +7,12 @@
 .sp-tab-name { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 4px 0 9px; border: 0; background: none; color: inherit; font: inherit; font-size: var(--fs-sm); max-width: 180px; }
 .sp-tab-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-tab-name svg { width: 14px; height: 14px; flex: none; }
-.sp-tab-x { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 3px; border: 0; border-radius: 4px; background: none; color: inherit; opacity: 0; }
+.sp-tab-x { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 3px; border: 0; border-radius: var(--radius-2xs); background: none; color: inherit; opacity: 0; }
 .sp-tab:hover .sp-tab-x, .sp-tab.on .sp-tab-x, .sp-tab-x:focus-visible { opacity: 1; }
 .sp-tab-x:hover { background: var(--line); }
 .sp-tab-x svg { width: 12px; height: 12px; }
 .sp-add { position: relative; flex: none; -webkit-app-region: no-drag; }
-.sp-menu { position: absolute; top: 34px; left: 0; z-index: 30; min-width: 190px; padding: 4px; border-radius: var(--radius); background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(0,0,0,.12); display: flex; flex-direction: column; }
+.sp-menu { position: absolute; top: 34px; left: 0; z-index: 30; min-width: 190px; padding: 4px; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line), 0 8px 24px rgba(0,0,0,.12); display: flex; flex-direction: column; }
 .sp-menu button { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--ink); font: inherit; font-size: var(--fs-sm); text-align: left; }
 .sp-menu button:hover, .sp-menu button:focus-visible { background: var(--surface-hover); }
 .sp-menu button svg { width: 15px; height: 15px; color: var(--ink-muted); }
@@ -23,7 +23,7 @@
 .sp-note { margin: 14px; font-size: var(--fs-sm); color: var(--danger); }
 .sp-note.muted { color: var(--ink-muted); }
 .sp-crumbs { display: flex; align-items: center; flex-wrap: wrap; min-width: 0; font-size: var(--fs-sm); }
-.sp-crumbs button { border: 0; background: none; padding: 2px 4px; border-radius: 4px; color: var(--ink-muted); font: inherit; }
+.sp-crumbs button { border: 0; background: none; padding: 2px 4px; border-radius: var(--radius-2xs); color: var(--ink-muted); font: inherit; }
 .sp-crumbs button:hover { background: var(--surface-hover); color: var(--ink); }
 .sp-crumbs > span:last-child button { color: var(--ink); font-weight: 600; }
 .sp-sep { color: var(--ink-disabled); }
@@ -31,7 +31,7 @@
 .diff-del { color: var(--del); font-family: var(--font-mono); font-size: var(--fs-xs); }
 .sp-diff { border-bottom: 1px solid var(--line); }
 .sp-diff header { display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; font-size: var(--fs-sm); }
-.sp-fold { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 0; background: none; color: var(--ink-muted); border-radius: 4px; }
+.sp-fold { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 0; background: none; color: var(--ink-muted); border-radius: var(--radius-2xs); }
 .sp-fold svg { width: 12px; height: 12px; transition: transform .12s; }
 .sp-fold[aria-expanded="true"] svg { transform: rotate(90deg); }
 .sp-path { flex: 1; min-width: 0; border: 0; background: none; padding: 0; text-align: left; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -53,7 +53,7 @@
 .sp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sp-size { font-size: var(--fs-xs); color: var(--ink-faint); }
 .sp-modes { display: inline-flex; padding: 2px; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); }
-.sp-modes button { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 0; border-radius: 4px; background: none; color: var(--ink-muted); font: inherit; font-size: var(--fs-xs); }
+.sp-modes button { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border: 0; border-radius: var(--radius-2xs); background: none; color: var(--ink-muted); font: inherit; font-size: var(--fs-xs); }
 .sp-modes button svg { width: 12px; height: 12px; }
 .sp-modes button.on { background: var(--sidebar-sel); color: var(--ink); }
 .sp-save { font-size: var(--fs-xs); color: var(--ink-muted); }

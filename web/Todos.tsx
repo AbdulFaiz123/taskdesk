@@ -238,7 +238,7 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
             )}
             {allOpen.length > 0 && <span className="count">{allOpen.length}</span>}
           </button>
-          <button type="button" className="todos-add" data-tip="New to-do · ⇧T" onClick={() => setEditing("new")}>
+          <button type="button" className="todos-add" data-tip="New to-do · ⇧T" aria-label="New to-do" onClick={() => setEditing("new")}>
             <I.plus />
           </button>
         </div>

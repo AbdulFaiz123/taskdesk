@@ -22,4 +22,4 @@
 .ns-bottom .composer.big textarea { max-height: 30vh; }
 
 .ns-chip.ns-chip-input { width: 160px; cursor: text; outline: none; }
-.ns-chip.ns-chip-input:focus { border-color: var(--accent); }
+.ns-chip.ns-chip-input:focus { border-color: var(--action); }

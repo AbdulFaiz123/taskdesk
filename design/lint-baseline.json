@@ -224,13 +224,10 @@
   },
   "web/css/page-card.css": {
     "color-raw": 1,
-    "token-unknown": 2,
     "z-index-raw": 1
   },
   "web/css/panel-sections.css": {
-    "color-raw": 1,
-    "radius-raw": 5,
-    "token-unknown": 1
+    "radius-raw": 4
   },
   "web/css/queued.css": {
     "radius-raw": 1
@@ -245,8 +242,6 @@
   "web/css/side-pane.css": {
     "color-raw": 1,
     "font-size-raw": 3,
-    "radius-raw": 4,
-    "token-unknown": 1,
     "z-index-raw": 1
   },
   "web/css/sidebar-toggle.css": {
@@ -262,7 +257,6 @@
     "color-raw": 4,
     "font-size-raw": 1,
     "radius-raw": 2,
-    "token-unknown": 3,
     "z-index-raw": 3
   },
   "web/dialogs.tsx": {
@@ -275,10 +269,9 @@
     "svg-inline": 2
   },
   "web/styles.css": {
-    "color-raw": 186,
+    "color-raw": 168,
     "font-size-raw": 29,
-    "radius-raw": 194,
-    "token-unknown": 25,
+    "radius-raw": 168,
     "z-index-raw": 40
   }
 }

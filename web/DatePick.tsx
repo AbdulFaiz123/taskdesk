@@ -1,6 +1,6 @@
 // The app's own date and time pickers (instead of the browser's native date and time inputs, which look different in
 // every browser): DatePick is a button that opens a month calendar with quick days; TimePick is a Select with times.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { I } from "./icons.tsx";
 import { Select } from "./ui.tsx";
 import { dayKey, dayLabel, monthGrid, parseDay as parse, plusDays as plus, timeOptions } from "./calendar.ts";
@@ -13,6 +13,7 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
   const [month, setMonth] = useState<Date>(sel ?? today);
   const [at, setAt] = useState<{ left: number; top: number }>({ left: 0, top: 0 });
   const box = useRef<HTMLSpanElement>(null);
+  const uid = useId();
   const grid = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -93,9 +94,12 @@ export function DatePick({ value, onChange, ariaLabel = "Date", placeholder = "S
   ];
   return (
     <span ref={box} className={`select date-pick ${open ? "open" : ""} ${className}`}>
-      <button type="button" className="select-btn" aria-haspopup="dialog" aria-expanded={open} aria-label={ariaLabel} onClick={() => (open ? setOpen(false) : show())} onKeyDown={(e) => !open && e.key === "ArrowDown" && (e.preventDefault(), show())}>
+      <button type="button" className="select-btn" aria-haspopup="dialog" aria-expanded={open} aria-labelledby={`${uid}n ${uid}v`} onClick={() => (open ? setOpen(false) : show())} onKeyDown={(e) => !open && e.key === "ArrowDown" && (e.preventDefault(), show())}>
         <I.calendar />
-        <span className={`select-val ${value ? "" : "ph"}`}>{value ? dayLabel(value) : placeholder}</span>
+        <span id={`${uid}n`} hidden>
+          {ariaLabel}
+        </span>
+        <span id={`${uid}v`} className={`select-val ${value ? "" : "ph"}`}>{value ? dayLabel(value) : placeholder}</span>
       </button>
       {open && (
         <div className="date-pop" role="dialog" aria-label={ariaLabel} style={{ left: at.left, top: at.top }}>
