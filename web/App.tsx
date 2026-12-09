@@ -550,6 +550,7 @@ export function App() {
   };
   // Side products as modules (features.ts, Settings › Features): off until in use, or as the person set them.
   const [featureSet, setFeatureSet] = useState<FeatureSettings>({});
+  const [featuresLoaded, setFeaturesLoaded] = useState(false);
   // A task of the person ran in a git folder (settings `gitSeen`): Developer shows by itself.
   const [gitSeen, setGitSeen] = useState(false);
   const [pwCount, setPwCount] = useState(0);
@@ -577,6 +578,12 @@ export function App() {
     setFeatureSet((cur) => ({ ...cur, [f]: on }));
     void api.saveSettings({ features: { [f]: on } }).catch(() => {});
   };
+  // Passwords is off until a vault exists, so its page is not in Settings yet: whoever goes there (the setup
+  // checklist's "Open passwords", a link, an agent's "Settings › Passwords") turns it on instead of landing on General.
+  const routeSection = route.page === "settings" ? route.section : null;
+  useEffect(() => {
+    if (server && featuresLoaded && routeSection === "passwords" && !passwordsOn) setFeature("passwords", true);
+  }, [server, featuresLoaded, routeSection, passwordsOn]); // eslint-disable-line react-hooks/exhaustive-deps
   // Multiplayer (people.json on a shared server): who I am and the other people. Single-user: nothing changes.
   const [me, setMeState] = useState<Me | null>(null);
   useEffect(() => {
@@ -686,6 +693,7 @@ export function App() {
         setSmartOrder(!!s.smartOrder);
         setNamesInAppLang(!!s.namesInAppLanguage);
         setFeatureSet(s.features ?? {});
+        setFeaturesLoaded(true);
         setGitSeen(s.gitSeen === true);
         setFullContext(s.fullContext === true);
         setBringToFront(s.bringToFront !== false);
@@ -5724,6 +5732,11 @@ export function App() {
             if (what === "github") void startTerm("GitHub: sign in", () => api.githubLogin(star), true);
           }}
           onOpenSection={(id) => {
+            if (id === "passwords" && server && !passwordsOn) {
+              setFeature("passwords", true);
+              setSettings("passwords");
+              return true;
+            }
             if (!settingsSections.some((x) => x.id === id) && !(id === "connectors" && mp)) return false;
             setSettings(id as SettingsId);
             return true;

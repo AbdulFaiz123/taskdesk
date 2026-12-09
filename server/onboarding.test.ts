@@ -116,3 +116,12 @@ test('done runs the effect, and is refused while it is not true', async () => {
   assert.equal(reg.current, null);
   assert.equal((await post({ step: 'model', action: 'skip' })).status, 404);
 });
+
+test('the Passwords setup step: an agent turns the Passwords feature on before sending the person there', async () => {
+  const logins = (await import('./setupitems.ts')).SETUP_ITEMS.find((i) => i.id === 'logins')!;
+  assert.match(logins.agent.how, /POST \/api\/settings` with `\{features: \{passwords: true\}\}/);
+  assert.ok(logins.manual?.steps.some((s) => s.includes('Settings › Features › Passwords')));
+  const r = await callApi(agent, 'POST', '/api/settings', { features: { passwords: true } });
+  assert.equal(r.status, 200);
+  assert.equal(getSettings(null).features.passwords, true);
+});
