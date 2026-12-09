@@ -32,7 +32,18 @@ Let an AI agent install the desktop app from one prompt: [AGENTS-SETUP.md](AGENT
 - [android.md](android.md): the Android app (Google Play coming soon, APK for now): build it, pair it, push
 - [logins.md](logins.md): website logins, payment cards and SMS codes for agents
 - [bots.md](bots.md), [whatsapp.md](whatsapp.md), [todos.md](todos.md)
+- [channels.md](channels.md): the assistant's own bot or mailbox in Telegram, Slack, Discord or email, next to WhatsApp: how to connect each one, who may write to it, privacy
+- [inbox.md](inbox.md): the Inbox: Gmail and Slack messages from other people in one list, each conversation with its own agent that sorts it and drafts a reply
+- [memory.md](memory.md): one memory that every model shares: what a note holds, the modes, Claude Code's own memory, the nightly run, sync with your computer
+- [voice-transcription.md](voice-transcription.md): which models turn voice messages and dictation into text, on a server and on a Mac, and the settings for them
+- [bug-reports.md](bug-reports.md): report a bug or an idea from any app, as a GitHub issue or privately to the team: what a report holds, what is masked, where it goes
 - [care.md](care.md): how Taskdesk keeps itself healthy: updates, failures repaired at once, the nightly care run, reports to the Taskdesk project
+
+## For contributors
+
+- [ui.md](ui.md): the UI rules for the web, desktop and phone apps: buttons, form controls, colors, type sizes, screenshots in PRs
+- [session-reattach.md](session-reattach.md): the design that keeps agent sessions on a shared server running through a deploy, and its trade-offs
+- [onboarding-research.md](onboarding-research.md): what the setup checklist takes from other tools' onboarding
 - [RELEASING.md](RELEASING.md): versions, update channels, releases
 - [maintainers/](maintainers/): for the people who build and release Taskdesk: the Android app's plan and Play release ([android.md](maintainers/android.md)), TestFlight and the App Store ([iphone.md](maintainers/iphone.md)), the voice model tests ([voice-transcription.md](maintainers/voice-transcription.md)), why agents use Chrome DevTools ([chrome.md](maintainers/chrome.md))
 - [CLAUDE.md](../CLAUDE.md): the map of the code (written for coding agents, useful for people too)
