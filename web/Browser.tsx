@@ -6,6 +6,7 @@ import { api, wsUrl, type MacBrowserStatus, type SiteInfo } from './api.ts';
 import { CloseButton, Surface } from './surface.tsx';
 import { tabForUrl } from './tabpick.ts';
 import { isTyping } from './typing.ts';
+import { recordCant } from './undo.ts';
 
 /** task: the task this tab belongs to (its agent used it, or the person opened it there); at: when, last. */
 type Tab = { id: string; url: string; title: string; task?: string; at?: number; signin?: 'empty' | 'filled' };
@@ -651,6 +652,7 @@ export function ServerBrowser({
         files.push(up.path);
       }
       await api.reply(taskId, notesMessage(list, files), 'continue');
+      recordCant('Sent picked elements to the agent', 'The agent already has them.');
     } catch (e) {
       setError((e as Error).message);
       setNotes((cur) => [...list, ...cur]);
@@ -720,7 +722,10 @@ export function ServerBrowser({
   const sendDownload = async (d: Download) => {
     if (!taskId || !d.path) return;
     setDlSent((cur) => new Set(cur).add(d.id));
-    await api.reply(taskId, `The server browser downloaded a file: ${d.path} (${d.name}, ${bytes(d.received)}).`, 'continue').catch((e: Error) => setError(e.message));
+    await api.reply(taskId, `The server browser downloaded a file: ${d.path} (${d.name}, ${bytes(d.received)}).`, 'continue').then(
+      () => void recordCant(`Sent ${d.name} to the agent`, 'The agent already has it.'),
+      (e: Error) => setError(e.message),
+    );
   };
   const pagePins = pins.filter((p) => p.task === taskId && state?.url && p.url.split('#')[0] === state.url.split('#')[0]).sort((a, b) => a.n - b.n);
   const toggleSteps = () => {

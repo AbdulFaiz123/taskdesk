@@ -14,6 +14,7 @@ import { rowMark } from "./rowstatus.ts";
 import { whenText } from "./when.ts";
 import { needsYou, viewOf } from "./view.ts";
 import { isTyping } from "./typing.ts";
+import { undoable } from "./undo.ts";
 
 /** A short name for a job: its title, else its prompt up to the first "run." or sentence end (like the panel's). */
 export function jobName(j: WorkflowJob) {
@@ -228,7 +229,7 @@ export function ScheduledPage({ tasks, flash, onNew, ...c }: Common & { tasks: T
                         onDone={(rp) => {
                           setEditing(null);
                           const cron = toCron(rp);
-                          if (cron && cron !== j.cron) void api.cronJob(t.id, j.id, cron).then(() => flash(tr("{name}: {when}", { name, when: cronWords(cron, tr) })), fail);
+                          if (cron && cron !== j.cron) void undoable(`Changed the schedule of ${name}`, () => api.cronJob(t.id, j.id, cron), () => api.cronJob(t.id, j.id, j.cron)).then(() => flash(tr("{name}: {when}", { name, when: cronWords(cron, tr) })), fail);
                         }}
                       />
                     )}

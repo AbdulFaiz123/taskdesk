@@ -163,10 +163,56 @@ export const UNDO_TABLE: Record<string, Entry> = {
   macBrowserSettings: { what: "Changed the Taskdesk Chrome settings", why: "Change them again." },
   macBrowserSend: { what: "Sent a login to the server", why: SECRET },
   macBrowserShare: { what: "Changed sharing of your Chrome", why: SECURITY },
+  // The Inbox. Done, snooze, drafts, channels added, levels, styles, rules and drafts' settings record a real inverse at
+  // the click (InboxPage.tsx).
+  inboxSend: { what: "Sent a message", why: "It went out already." },
+  inboxResearch: { what: "Asked the agent for research and a draft", why: MESSAGE },
+  inboxStudyStyle: { what: "Started a study of your writing style", why: "The agent already works on it." },
+  inboxRemoveSource: { what: "Removed a channel", why: "Its conversations went with it; add the channel again to read them." },
+  inboxRemoveThread: { what: "Removed a conversation", why: "It comes back with the channel's next sync." },
+  // Chat
+  react: { what: (a) => (a[3] ? "Reacted to a message" : "Took back a reaction"), inverse: (api, a) => () => api.react(...([a[0], a[1], a[2], !a[3]] as never[])) },
+  sendNow: { what: "Sent a waiting message now", why: MESSAGE },
+  slashOut: { what: "Ran a slash command", why: "It already ran." },
+  // Messengers (Telegram, Slack, Discord, Email)
+  channelSetup: { what: "Set up a messenger", why: SECRET },
+  channelLink: { what: "Made a link code", why: "The code is out; it runs out by itself." },
+  channelAllow: { what: "Changed who may write", why: "Change the list again on the messenger's page." },
+  channelUnlink: { what: "Unlinked a messenger", why: "Link it again with a new code." },
+  // Sign-ins, approvals and the browser connection
+  authorizeOpenRouter: { what: "Signed in to OpenRouter", why: SECRET },
+  addAccountCancel: { what: "Cancelled adding an account", why: "Add it again with ⇧A." },
+  siteLoginsAskMac: { what: "Asked your computer for an approval", why: "The request is out; deny it there." },
+  siteLoginsAskPhone: { what: "Asked your phone for an approval", why: "The request is out; deny it there." },
+  siteLoginsDeny: { what: "Denied a login request", why: SECURITY },
+  macForgetRefused: { what: "Forgot a refused computer", why: SECURITY },
+  chromeBridgeInstall: { what: "Installed the browser connection", why: SECURITY },
+  chromeBridgeReload: { what: "Reloaded the browser connection", why: "It already reloaded." },
+  chromeBridgeCode: { what: "Made a browser connection code", why: SECURITY },
+  chromeBridgeRotate: { what: "Made a new browser connection key", why: SECURITY },
+  webPushSubscribe: { what: "Turned on notifications in this browser", why: "Turn them off again in Settings › Notifications." },
+  webPushRemove: { what: "Turned off notifications in this browser", why: "Turn them on again in Settings › Notifications." },
+  onboardingFinish: { what: "Finished the welcome tour", why: "Open it again with ⌘K › Welcome tour." },
   // To-do labels (the To-dos page)
   importLinear: { what: "Imported from Linear", why: "Delete the to-dos you do not want." },
   deleteIssueLabel: { what: "Deleted a label", why: "Make it again; to-dos lost it." },
 };
+
+/** Change calls whose place of the click records the step itself (with a real inverse where there is one): the
+ *  table must not record them a second time. */
+export const AT_CLICK = [
+  "setModel", "use", "switchAccount", "defaultPlace", "openSideChat", "setSeen", "create", "todoTask", "reply", "setBugOffers",
+  "remind", "fork", "setBot", "nameJob", "cronJob", "setWork", "rename", "saveSettings", "accountOrder",
+  "addTodo", "editTodo", "deleteTodo", "addTodoGroup", "editTodoGroup", "deleteTodoGroup",
+  "addIssue", "editIssue", "deleteIssue", "restoreIssue", "addIssueGroup", "editIssueGroup", "deleteIssueGroup",
+  "inboxSetRules", "inboxSetAuto", "inboxAddSource", "inboxEditSource", "inboxEditThread",
+];
+/** Calls that change nothing a person would take back: they read, check, open or preview something, or keep an edit
+ *  that has its own undo (the file editor's ⌘Z). */
+export const NO_STEP = [
+  "saveFile", "rewindPreview", "inboxSession", "inboxSync", "passwordPreview", "passwordGenerate", "terminal", "openTerminal",
+  "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus",
+];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */
 export function withUndo<T extends Record<string, unknown>>(raw: T, table: Record<string, Entry> = UNDO_TABLE): T {

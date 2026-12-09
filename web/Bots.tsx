@@ -247,7 +247,11 @@ function BotLine({ b, sub, pill, when, money: spend, gear, onOpen, onSettings }:
   return (
     <div role="button" tabIndex={0} className={`bot-line${b.needsYou ? " needs" : ""}`} onClick={onOpen} onKeyDown={(e) => e.key === "Enter" && onOpen()}>
       <span className="bot-face" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-        <BotFaceEdit face={b.bot.face} onPick={(f) => void api.setBot(b.id, { face: f }).catch(() => {})} />
+        <BotFaceEdit face={b.bot.face} onPick={(f) => {
+            const was = b.bot.face;
+            record(`Changed the face of ${b.bot.name}`, () => api.setBot(b.id, { face: was }));
+            void api.setBot(b.id, { face: f }).catch(() => {});
+          }} />
       </span>
       <span className="bot-line-name">
         <b>{b.bot.name}</b>

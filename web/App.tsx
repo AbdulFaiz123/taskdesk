@@ -71,7 +71,7 @@ import { RESYNC_MS, loadRetryMs, mergeLoaded, mergeSome } from "./tasksync.ts";
 import { amAdmin, canDo, filterTasks, isMine, nextWho, isMultiplayer, myBot, myId, onlyText, personName, setMe, teammateNote, type Me, type OwnerAction, type Who } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
-import { langOf, setLang, t as tr, useLang, type Lang } from "./i18n.ts";
+import { getLang, langOf, setLang, t as tr, useLang, type Lang } from "./i18n.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
@@ -467,9 +467,13 @@ export function App() {
   // The UI language (web/i18n.ts): English or German, each person's own.
   const [lang] = useLang();
   const changeLanguage = useCallback((next: Lang) => {
+    const was = getLang();
+    if (was !== next) record(`Language ${next === "de" ? "German" : "English"}`, () => changeLanguageRef.current(was));
     setLang(next);
     api.saveSettings({ language: next }).catch(() => {});
   }, []);
+  const changeLanguageRef = useRef(changeLanguage);
+  changeLanguageRef.current = changeLanguage;
   useEffect(() => {
     api.settings().then(
       (s) => {
@@ -575,6 +579,7 @@ export function App() {
     document.documentElement.dataset.dev = devOn ? "1" : "0";
   }, [devOn]);
   const setFeature = (f: Feature, on: boolean) => {
+    record(`${on ? "Turned on" : "Turned off"} ${f}`, () => setFeature(f, !on));
     setFeatureSet((cur) => ({ ...cur, [f]: on }));
     void api.saveSettings({ features: { [f]: on } }).catch(() => {});
   };
@@ -2138,6 +2143,11 @@ export function App() {
     const voice = extra.rec ? (await api.voice(extra.rec.wav)).id : undefined;
     const prompt = await extra.compose(builderPrompt(id, want, companiesOf(myBots), start, unitsOf(myBots), !!voice, extra.chosen));
     const t = await api.create({ id, prompt, cwd: extra.cwd || "~", model: "auto", provider: "auto", ...(voice ? { voice } : {}) });
+    // Z: the new Bot's task stops and goes (like a new task's, startTask).
+    record("Hired a Bot", async () => {
+      await api.action(t.id, "stop").catch(() => {});
+      await api.action(t.id, "delete");
+    });
     go({ page: "home" }, true);
     flash("Your Bot is setting itself up: it picks its name and face and asks only what it can't find out.");
     openBot(t.id);
@@ -2263,13 +2273,19 @@ export function App() {
   }, [byTab, tab, workingTab, mainTask, tasks, query, leftId]);
   // How the sidebar sorts (the filter next to the views, web/SideSort.tsx): one list by default; the person's own setting.
   const [sidebarSort, setSidebarSort] = useState<Sidebar>(DEFAULT_SIDEBAR);
+  const sidebarRef = useRef(sidebarSort);
+  sidebarRef.current = sidebarSort;
+  const saveSidebarRef = useRef<(s: Sidebar) => void>(() => {});
   const saveSidebar = useCallback(
     (s: Sidebar) => {
+      const was = sidebarRef.current;
+      record("Changed how the sidebar sorts", () => saveSidebarRef.current(was));
       setSidebarSort(s);
       api.saveSettings({ sidebar: s }).catch(() => flash("Could not save how the sidebar sorts."));
     },
     [flash],
   );
+  saveSidebarRef.current = saveSidebar;
   const [folderPick, setFolderPick] = useState<{ x: number; y: number; taskId: string } | null>(null);
   // Right-click menu of a session row (web/RowMenu.tsx).
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; taskId: string } | null>(null);
@@ -2668,6 +2684,7 @@ export function App() {
     if (!mainTask || mainTask.channel || mainTask.incognito || mainTask.status === "archived") return;
     try {
       const r = await api.openSideChat(mainTask.id);
+      record("Opened a side chat", () => api.action(r.task.id, "archive"));
       setTasks((l) => (l.some((x) => x.id === r.task.id) ? l : [r.task, ...l]));
       setEvents((all) => (all[r.task.id] ? all : { ...all, [r.task.id]: [] }));
       setSelected(r.task.id);
@@ -3616,6 +3633,7 @@ export function App() {
         hint: "Quietly puts the most important tasks at the top",
         run: () => {
           const on = !smartOrder;
+          record(`Smart order ${on ? "on" : "off"}`, () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on })));
           setSmartOrder(on);
           api.saveSettings({ smartOrder: on }).then(() => flash(`Smart order ${on ? "on" : "off"}.`)).catch((e) => { setSmartOrder(!on); flash((e as Error).message); });
         },
@@ -3707,6 +3725,8 @@ export function App() {
         when: !setupShown && (showSetup(setupList) || appRows.length > 0),
         hint: "Shows the Set up item in the sidebar again: open setup steps, the desktop app and the phone app",
         run: () => {
+          const was = appsClosed;
+          record("Showed Set up in the sidebar", () => (setAppsClosed(was), setSetupForced(false), api.saveSettings({ appsBoxClosed: was })));
           setAppsClosed(false);
           setSetupForced(true);
           void api.saveSettings({ appsBoxClosed: false }).catch(() => {});
@@ -4522,6 +4542,7 @@ export function App() {
                     tip="Sessions and commands the server runs on this computer keep it awake"
                     on={awakeFor.awakeServer}
                     onChange={(on) => {
+                      record(`Keep awake for the server ${on ? "on" : "off"}`, () => (setAwakeFor((a) => ({ ...a, awakeServer: !on })), api.saveSettings({ awakeServer: !on })));
                       setAwakeFor((a) => ({ ...a, awakeServer: on }));
                       api.saveSettings({ awakeServer: on }).catch((e) => flash((e as Error).message));
                     }}
@@ -4531,6 +4552,7 @@ export function App() {
                     tip="Computer use (Cua Driver, this computer's Chrome) keeps it awake while it works, and lets go a minute after the last step"
                     on={awakeFor.awakeComputerUse}
                     onChange={(on) => {
+                      record(`Keep awake for computer use ${on ? "on" : "off"}`, () => (setAwakeFor((a) => ({ ...a, awakeComputerUse: !on })), api.saveSettings({ awakeComputerUse: !on })));
                       setAwakeFor((a) => ({ ...a, awakeComputerUse: on }));
                       api.saveSettings({ awakeComputerUse: on }).catch((e) => flash((e as Error).message));
                     }}
@@ -4641,7 +4663,7 @@ export function App() {
                 </span>
               </SetRow>}
               <SetSwitch label="Working as its own tab" tip="Off (default): one Active tab with Needs you on top and Working below it; your own setting, on all your devices" on={workingTab} onChange={toggleWorkingTab} />
-              <SetSwitch label="Smart order" tip="Quietly puts the most important tasks in Needs you at the top" on={smartOrder} onChange={(on: boolean) => { setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
+              <SetSwitch label="Smart order" tip="Quietly puts the most important tasks in Needs you at the top" on={smartOrder} onChange={(on: boolean) => { record(`Smart order ${on ? "on" : "off"}`, () => (setSmartOrder(!on), api.saveSettings({ smartOrder: !on }))); setSmartOrder(on); void api.saveSettings({ smartOrder: on }); }} />
               <SetSwitch label="Follow-ups in the same task" tip="Agents start no new task for a follow-up and propose no splits" on={sameTask} onChange={toggleSameTask} />
               <SetSwitch label="Scheduled runs decide what needs you" tip="On (default): a workflow run or a Bot's wake-up with only a low-impact report (an FYI, routine work) goes back to Scheduled or Bots; the report stays in its chat" on={quietFyi} onChange={toggleQuietFyi} />
               {mp && <SetSwitch label="Only my tasks" keys="⇧O" tip="Hides the Mine / Everyone switch; your own setting" on={onlyMine} onChange={toggleOnlyMine} />}
@@ -5304,7 +5326,8 @@ export function App() {
                 const un = !isUnread(t, pinWho());
                 keepUnreadRef.current = un ? t.id : null;
                 markSeen(t.id, un);
-                flash(un ? "Marked as unread" : "Marked as read");
+                record(`${un ? "Marked as unread" : "Marked as read"} ${quote(t.title)}`, () => markSeen(t.id, !un));
+                flash(un ? "Marked as unread" : "Marked as read", { undo: true });
               }}
               onPin={t.status !== "archived" && !t.channel ? () => void setPinned(t, !isPinned(t, pinWho())) : null}
               onRename={(title) => void renameTask(t, title)}

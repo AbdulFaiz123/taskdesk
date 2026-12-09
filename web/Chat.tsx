@@ -25,6 +25,7 @@ import { remindAtOf, whenText } from "./when.ts";
 import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICKED_EVENT, type PickedDetail } from "./Artifact.tsx";
 import { I } from "./icons.tsx";
+import { record } from "./undo.ts";
 import { isServerMode } from "./mode.ts";
 import { WidgetCard } from "./Widget.tsx";
 import { linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
@@ -2601,6 +2602,8 @@ export function Chat(props: {
                       disabled={switchingTo !== null}
                       onClick={() => {
                         setSwitchingTo(p.id);
+                        const was = { provider: task.provider ?? "claude", model: task.model ?? "" };
+                        record(`Switched to ${p.name ?? p.id}`, () => api.setModel(task.id, was.provider, was.model));
                         void api.setModel(task.id, p.id, "").catch((e) => {
                           setSwitchingTo(null);
                           flashNote((e as Error).message);

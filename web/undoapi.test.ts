@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { history, undoLast } from "./undo.ts";
-import { UNDO_TABLE, withUndo } from "./undoapi.ts";
+import { readdirSync, readFileSync } from "node:fs";
+import { AT_CLICK, NO_STEP, UNDO_TABLE, withUndo } from "./undoapi.ts";
 
 const calls: string[] = [];
 const raw = {
@@ -48,4 +49,21 @@ test("withUndo: every entry names a call that exists", async () => {
   const { api: real } = await import("./api.ts").catch(() => ({ api: null }));
   if (!real) return; // api.ts needs a browser-ish global in some runs
   for (const name of Object.keys(UNDO_TABLE)) assert.equal(typeof (real as Record<string, unknown>)[name], "function", name);
+});
+
+// Every action adds an undo step (Tim, 09.12.2026): each change call the web makes is in the table, records its step at
+// the click (AT_CLICK) or changes nothing to take back (NO_STEP). A new call fails here until it is in one of them.
+test("every change call the web makes has an undo step", () => {
+  const dir = new URL(".", import.meta.url).pathname;
+  const apiSrc = readFileSync(`${dir}api.ts`, "utf8");
+  const changes = new Set([...apiSrc.matchAll(/^\s{2}(\w+):\s*\([^\n]*?call(?:<[^\n]*?>)?\(\s*["'](?:POST|DELETE|PUT|PATCH)/gm)].map((m) => m[1]));
+  const used = new Set<string>();
+  for (const f of readdirSync(dir)) {
+    if (!/\.tsx?$/.test(f) || f.includes(".test.") || f === "api.ts") continue;
+    for (const m of readFileSync(`${dir}${f}`, "utf8").matchAll(/\bapi\.(\w+)\(/g)) used.add(m[1]);
+  }
+  const known = new Set([...Object.keys(UNDO_TABLE), ...AT_CLICK, ...NO_STEP]);
+  const missing = [...used].filter((n) => changes.has(n) && !known.has(n));
+  assert.deepEqual(missing, [], `no undo step for: ${missing.join(", ")} (add it to UNDO_TABLE, AT_CLICK or NO_STEP in undoapi.ts)`);
+  for (const n of AT_CLICK) assert.ok(!(n in UNDO_TABLE), `${n} is in AT_CLICK and in UNDO_TABLE: it would record twice`);
 });
