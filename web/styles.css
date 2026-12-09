@@ -2143,7 +2143,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
   .phone-todos .side-actions { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 16px; }
   .phone-todos .todo-row { min-height: 52px; font-size: var(--fs-lg); background: var(--surface); border-radius: 12px; margin-bottom: 6px; padding: 6px 8px; box-shadow: 0 0 0 0.5px var(--line); }
   .phone-todos .todo-box-btn { width: 44px; height: 44px; }
-  .phone .seg, .phone .list-head > span, .phone .side-foot, .phone .sys-line, .phone .side > .logins-warn { display: none; }
+  .phone .list-head > span, .phone .side-foot, .phone .sys-line, .phone .side > .logins-warn { display: none; }
   .phone .list-head { margin: 4px 16px 0; height: 32px; justify-content: flex-end; }
   .phone .list-head:not(:has(.who)) { display: none; }
   .phone .who button { font-size: var(--fs-md); }
@@ -2772,8 +2772,8 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .bots-side.folded { overflow: visible; }
 
 /* "Star Taskdesk on GitHub" next to Sign in to GitHub (StarTick in StarPrompt.tsx). */
-.star-tick { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--ink-muted); cursor: pointer; user-select: none; margin-right: 6px; }
-.star-tick input { margin: 0; }
+.star-tick { display: inline-flex; align-items: center; gap: 5px; font-size: var(--fs-xs); color: var(--ink-muted); cursor: pointer; user-select: none; margin-right: 6px; }
+.star-tick input { margin: 4px; }
 
 /* Priority tasks (web/priority.ts): an amber edge and ⚡ in the list, the pop-up over other tasks (Peek.tsx). */
 .srow.prio { position: relative; background: var(--prio-soft); }
@@ -3070,15 +3070,15 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .hire-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
 .hire-card, .hire-blank { display: flex; gap: 10px; align-items: flex-start; text-align: left; border: 0; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--line); padding: 12px; color: var(--ink); font: inherit; cursor: pointer; transition: box-shadow 0.1s, transform 0.1s; }
 .hire-card:hover, .hire-blank:hover { box-shadow: 0 0 0 1.5px var(--ink-muted); transform: translateY(-1px); }
-.hire-card-face { font-size: 22px; line-height: 1; padding-top: 2px; }
+.hire-card-face { font-size: var(--fs-2xl); line-height: 1; padding-top: 2px; }
 .hire-card-main { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .hire-card-main b { font-size: var(--fs-sm); }
 .hire-card-tag { font-size: var(--fs-xs); color: var(--ink-muted); line-height: 1.4; }
 .hire-blank { align-items: center; padding: 16px; box-shadow: 0 0 0 1.5px dashed var(--line); background: var(--surface-strong); }
-.hire-blank .hire-card-face { font-size: 28px; }
+.hire-blank .hire-card-face { font-size: var(--fs-3xl); }
 .hire-blank-go { margin-left: auto; white-space: nowrap; font-size: var(--fs-sm); font-weight: 600; }
 .hire-area { display: flex; flex-direction: column; }
-.hire-bigface { font-size: 28px; line-height: 1; }
+.hire-bigface { font-size: var(--fs-3xl); line-height: 1; }
 .hire-split { display: grid; grid-template-columns: 280px 1fr; gap: 18px; align-items: start; }
 .hire-list { display: flex; flex-direction: column; gap: 1px; border-right: 1px solid var(--line); padding-right: 12px; max-height: 70vh; overflow-y: auto; }
 .hire-search { border: 0; border-radius: var(--radius-sm); box-shadow: 0 0 0 1px var(--line); background: var(--surface); padding: 7px 10px; font: inherit; font-size: var(--fs-sm); color: var(--ink); outline: none; margin-bottom: 8px; }
@@ -3108,7 +3108,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 .hire-needs b.ok { color: var(--live); }
 .hire-where { display: flex; flex-direction: column; gap: 6px; }
 .hire-where-head { font-size: var(--fs-xs); color: var(--ink-muted); }
-.hire-where-head small { color: var(--ink-faint); margin-left: 4px; }
+.hire-where-head small { color: var(--ink-faint); margin-left: 4px; font-size: inherit; }
 .hire-where-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .hire-where-slot { position: relative; }
 .hire-where-slot .pill { gap: 5px; height: 30px; padding: 0 11px; box-shadow: 0 0 0 1px var(--line); background: var(--surface); }
@@ -3233,7 +3233,7 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 .infotip { position: relative; display: inline-flex; vertical-align: middle; }
 /* The ⓘ after a settings row's label (SetSwitch, SetRow in web/Settings.tsx), close to the label. */
 .set-info { display: inline-flex; margin-left: -4px; }
-.infotip-btn { display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-faint); cursor: help; }
+.infotip-btn { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--ink-faint); cursor: help; }
 .infotip-btn:hover, .infotip:focus-within .infotip-btn { color: var(--ink); background: var(--surface-hover); }
 .infotip-card {
   display: none; position: absolute; top: 100%; left: -8px; z-index: 90; width: max-content; max-width: 340px; margin-top: 6px;

@@ -1,0 +1,5 @@
+/* A row whose control does not fit beside its label (narrow window, phone width) moves the control to a line of its
+   own instead of squeezing the label to nothing and drawing over it. The label keeps at least 8em. */
+.set-row { flex-wrap: wrap; row-gap: var(--space-2); }
+.set-row > .set-label { min-width: min(8em, 100%); }
+.set-row > .set-value { margin-left: auto; max-width: 100%; }
