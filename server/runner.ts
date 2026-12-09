@@ -40,6 +40,7 @@ import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
 import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
+import { cardTexts, echoesCard } from './cardecho.ts';
 import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES } from './computercua.ts';
 import { computerUseOn } from '../web/features.ts';
@@ -2121,8 +2122,10 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
   };
   switch (item.type) {
     case 'agent_message':
-      // Codex sometimes sends the same message twice in one turn (two items, same text): show it once.
-      if (done && item.text.trim() && item.text.trim() !== outcome.lastText.trim()) {
+      // Codex sometimes sends the same message twice in one turn (two items, same text): show it once. After ask_user
+      // or report_done it often says the card again (its question, the done summary in other words): the card shows
+      // that already (cardecho.ts). A message with new content after a card still shows.
+      if (done && item.text.trim() && item.text.trim() !== outcome.lastText.trim() && !echoesCard(item.text, cardTexts(outcome.ask, outcome.done))) {
         addEvent(taskId, { kind: 'assistant', text: item.text });
         outcome.lastText = item.text;
       }
