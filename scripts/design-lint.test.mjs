@@ -38,8 +38,12 @@ test('TSX: inline svg, dialog, fixed inline styles and hex colors', () => {
     'const d = <span style={{ left: x, background: color(name) }} />',
     'const e = "#ff0000"',
     'const f = <a href="#/settings">x</a>',
+    'const g = <button className="btn primary" />',
+    'const h = <button className={`icon-btn ${on ? "on" : ""}`} />',
+    'const k = <button className="btn-row" />',
   ].join('\n')
-  assert.deepEqual(rules('web/X.tsx', tsx), ['svg-inline', 'dialog-raw', 'inline-style', 'color-raw'])
+  assert.deepEqual(rules('web/X.tsx', tsx), ['svg-inline', 'dialog-raw', 'inline-style', 'color-raw', 'btn-class', 'btn-class'])
+  assert.deepEqual(rules('web/ui/parts.tsx', 'const g = <button className="btn primary" />'), [])
 })
 
 test('Exempt files: icons and the shared parts', () => {

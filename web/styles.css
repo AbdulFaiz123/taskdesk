@@ -3297,6 +3297,9 @@ summary:not(:has(svg))::before {
 }
 details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 
+/* Icon (web/ui/parts.tsx): an icon of web/icons.tsx in a box that sits in the text's middle. */
+.icon { display: inline-flex; align-items: center; justify-content: center; flex: none; vertical-align: middle; }
+
 /* ⓘ with a hover card (InfoTip in web/ui.tsx). */
 .infotip { position: relative; display: inline-flex; vertical-align: middle; }
 /* The ⓘ after a settings row's label (SetSwitch, SetRow in web/Settings.tsx), close to the label. */

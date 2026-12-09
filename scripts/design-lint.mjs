@@ -10,6 +10,7 @@
 //   inline-style    a React style={{…}} with a fixed color, size, radius or layer (dynamic values are fine)
 //   svg-inline      an <svg> outside web/icons.tsx and the brand logo files
 //   dialog-raw      role="dialog" outside the shared parts (web/ui.tsx, web/ui/)
+//   btn-class       a hand-written className="btn …" or "icon-btn" instead of <Button>/<IconButton> (web/ui.tsx)
 //   token-unknown   var(--name) of a custom property no file defines (a typo or a token that never existed)
 //
 // Today's findings are counted per file and rule in design/lint-baseline.json. The check fails when a count goes
@@ -31,7 +32,8 @@ const ALLOW = /design-lint:\s*allow\s+\S/i
 export const EXEMPT = {
   'color-raw': [/^web\/icons\.tsx$/, /^web\/Logo\.tsx$/, /^web\/pwapps\.tsx$/, /^web\/tokens\.css$/, /\/Theme\.swift$/, /\/Tokens\.swift$/, /\/Theme\.kt$/, /\/Tokens\.kt$/],
   'svg-inline': [/^web\/icons\.tsx$/, /^web\/Logo\.tsx$/, /^web\/pwapps\.tsx$/],
-  'dialog-raw': [/^web\/ui\.tsx$/, /^web\/ui\//],
+  'dialog-raw': [/^web\/ui\.tsx$/, /^web\/ui\//, /^web\/surface\.tsx$/],
+  'btn-class': [/^web\/ui\.tsx$/, /^web\/ui\//],
 }
 
 const HEX = /#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b/
@@ -103,6 +105,7 @@ export function lintText(file, text, defined = null) {
       if (/style=\{\{/.test(l) && INLINE_STYLE.test(l.slice(l.indexOf('style={{')))) hit('inline-style', i)
       if (/<svg[\s>]/.test(l)) hit('svg-inline', i)
       if (/role=["']dialog["']/.test(l)) hit('dialog-raw', i)
+      if (/className=(?:["']|\{\s*`|\{\s*["'])(?:[^"'`]*\s)?(?:btn|icon-btn)(?=[\s"'`$])/.test(l)) hit('btn-class', i)
     } else if (kind === 'swift') {
       if (SWIFT_COLOR.test(l)) hit('color-raw', i)
     } else if (kind === 'kt') {
