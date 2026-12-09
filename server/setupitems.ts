@@ -33,6 +33,11 @@ export type SetupItem = {
   server?: Partial<Pick<SetupItem, 'title' | 'about' | 'recommended' | 'manual' | 'agent'>>;
 };
 
+/** Where the desktop app comes from, per computer (the README's download table; the release `desktop` keeps the newest
+ *  stable files under these fixed names). The one way in for people: git clone + install.sh is SETUP.md's developer path. */
+const REL = 'github.com/taskdeskdev/taskdesk/releases/download/desktop';
+export const DESKTOP_DOWNLOADS = `Mac: ${REL}/Taskdesk-arm64.dmg (Apple silicon) or ${REL}/Taskdesk-x64.dmg (Intel), open it and drag Taskdesk to Applications; Windows: ${REL}/TaskdeskSetup.exe; Linux: ${REL}/Taskdesk-x86_64.AppImage (arm64: ${REL}/Taskdesk-aarch64.AppImage), or the .deb / .rpm (github.com/taskdeskdev/taskdesk/releases/tag/desktop)`;
+
 /** The checklist, in its order: on a local install (the desktop app's own service) the model, GitHub, then the offer
  *  of a server of the person's own early, then the rest. A server has its own order (SERVER_FIRST). */
 export const SETUP_ITEMS: SetupItem[] = [
@@ -136,14 +141,14 @@ export const SETUP_ITEMS: SetupItem[] = [
     manual: {
       label: 'Show steps',
       steps: [
-        'Windows: download and run TaskdeskSetup.exe (github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe). Linux: the AppImage, .deb or .rpm (github.com/taskdeskdev/taskdesk/releases/tag/desktop). On the first start paste your server\'s join link (taskdesk://join?…; a new one: Settings › Places › Taskdesk network, C). It updates itself.',
-        'Mac: download github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-arm64.dmg (Apple silicon) or Taskdesk-x64.dmg (Intel), open it and drag Taskdesk to Applications. On its first start the welcome tour asks where agents run: to use a server, pick "On my Taskdesk server" and paste its join link (later: File › Change Server…).',
+        `Download the desktop app for your computer: ${DESKTOP_DOWNLOADS}. It updates itself.`,
+        'With a server: on the first start paste your server\'s join link (taskdesk://join?…; a new one: Settings › Places › Taskdesk network, C; on a Mac the welcome tour\'s first screen, Self-hosted › "I already have a Taskdesk server", or File › Change Server…).',
         'The item ticks itself the first time the app opens Taskdesk.',
       ],
     },
     agent: {
-      how: 'Windows or Linux (only with a server): give the person the installer link (Windows: github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe; Linux: the AppImage, .deb or .rpm of the release `desktop`); on the first start it takes a join link (taskdesk://join?…) the person makes in Settings › Places › Taskdesk network (C; only they can, never an agent). Only on a server in a tailnet (no Taskdesk network): this server\'s https address with Tailscale on. Mac: the app is /Applications/Taskdesk.app (or ~/Applications); if it is missing, give the person the download (github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-arm64.dmg (Apple silicon) or Taskdesk-x64.dmg (Intel); open it, drag Taskdesk to Applications), or install it yourself with `run_on_mac` while the Mac is paired (the DMG steps of docs/AGENTS-SETUP.md, 2a). Then the person joins with a join link (C), pasted in the welcome tour\'s first screen ("On my Taskdesk server") or with File › Change Server…. Never ask for root@, SSH logins or a hostname. Taskdesk records the first request from the app.',
-      you: 'Install the app (Mac: the DMG; Windows, Linux: the installer) and paste the join link',
+      how: `Give the person the download for their computer (${DESKTOP_DOWNLOADS}); ask which computer only when you cannot tell. The desktop app carries Taskdesk itself: never offer git clone, ./scripts/install.sh or another terminal command as the way to get it (a developer checkout is only SETUP.md's developer path). With a server, on the first start it takes a join link (taskdesk://join?…) the person makes in Settings › Places › Taskdesk network (C; only they can, never an agent); only on a server in a tailnet (no Taskdesk network): this server's https address with Tailscale on. Joining from the app also connects that computer to this server by itself (its own Taskdesk is the computer's end). Never ask for root@, SSH logins or a hostname. Taskdesk records the first request from the app.`,
+      you: 'Download and open the app, and paste the join link',
       check: '`GET /api/setup-items`: desktop is done (Taskdesk saw a request from the desktop app)',
     },
   },
@@ -281,22 +286,20 @@ export const SETUP_ITEMS: SetupItem[] = [
     id: 'mac',
     title: 'Connect your computer',
     optional: true,
-    about: 'Agents on the server can run things on your computer (Mac, Windows or Linux), after your OK.',
+    about: 'Agents on the server can run things on your computer (Mac, Windows or Linux). The desktop app connects it by itself once it joined this server.',
     only: 'server',
     manual: {
       open: 'mac',
       label: 'Open Your computer',
       steps: [
-        'Make a join link for the computer: Settings › Places › Taskdesk network › C (here).',
-        'Windows: install the desktop app (TaskdeskSetup.exe from github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe) and paste the join link on its first page. The app connects by itself while it is open. (Only when this server uses your tailnet instead: Tailscale on and this server\'s address.)',
-        'Linux: install the desktop app (AppImage, .deb or .rpm from github.com/taskdeskdev/taskdesk/releases/tag/desktop) and join as on Windows.',
-        'Mac: download github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-arm64.dmg (Apple silicon) or Taskdesk-x64.dmg (Intel), drag Taskdesk to Applications, open it and paste the join link on the welcome tour\'s first screen ("On my Taskdesk server"), or later with File › Change Server….',
-        'Settings › Your computer (⇧D) here: trust it. On Windows and Linux the desktop app also asks once per task before an agent runs something there.',
+        `Install the desktop app on the computer: ${DESKTOP_DOWNLOADS}.`,
+        'Make a join link here (Settings › Places › Taskdesk network › C) and paste it on the app\'s first page (on a Mac the welcome tour\'s first screen, Self-hosted › "I already have a Taskdesk server", or File › Change Server…). Only when this server uses your tailnet instead: Tailscale on and this server\'s address.',
+        'That join is your OK: the app connects the computer as yours while it is open, Settings › Your computer (⇧D) shows it. On Windows and Linux the app also asks once per task before an agent runs something there.',
       ],
     },
     agent: {
-      how: 'Windows or Linux: the desktop app is the computer\'s end (it connects by itself while it is open): give the installer link (Windows: github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe; Linux: the AppImage, .deb or .rpm of the release `desktop`). It joins with a computer join link the person makes in Settings › Places › Taskdesk network (C; only they can, never an agent), or, only on a server in a tailnet, with this server\'s https address and Tailscale signed in. Mac: the desktop app too (github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-arm64.dmg (Apple silicon) or Taskdesk-x64.dmg (Intel)), with the same join link pasted on the welcome tour\'s first screen ("On my Taskdesk server") or with File › Change Server…. Never ask for root@, an SSH login or a hostname. Then wait for the computer in `GET /api/mac` and ask the person to trust it (⇧D); only they can (an agent cannot).',
-      you: 'Install the desktop app and paste a join link; one click to trust it',
+      how: 'First read `GET /api/mac`, before any card about the computer. A computer paired there (`macs` not empty) means this item is done: tick it and say nothing more about it. One waiting there (`pending`) is the person\'s computer that joined another way: tell them in one line to press Allow on the notice in the sidebar (or in Your computer, ⇧D; only they can, never an agent) and offer no install. Only when neither: the person installs the desktop app on the computer (' + DESKTOP_DOWNLOADS + ') and joins this server with a join link they make in Settings › Places › Taskdesk network (C; only they can, never an agent), or, only on a server in a tailnet, with this server\'s https address and Tailscale signed in. The desktop app carries Taskdesk itself and connects the computer by itself once it joined, as the person\'s own (no extra OK): never offer git clone, ./scripts/install.sh or another terminal command to connect a computer (that is only SETUP.md\'s developer path). Never ask for root@, an SSH login or a hostname. Then wait for the computer in `GET /api/mac`.',
+      you: 'Install the desktop app and paste a join link; nothing else',
       check: '`GET /api/mac`: online; one harmless `run_on_mac` works (Mac: kit.doctor; Windows, Linux: a file.read of a file in the home folder)',
     },
   },

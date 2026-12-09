@@ -2,7 +2,7 @@
 // or "Approve for later" while the Mac is away), the person's Mac state, and ⇧D: pair the Mac, the log of what ran.
 // An agent's run_on_mac asks on a card (Run on my computer / Always run on my computer / Don't run) unless the person switched on
 // "Run on my computer without asking" here (or with "Always run on my computer" on a card).
-import { Button } from "./ui/parts.tsx";
+import { Button, IconButton } from "./ui/parts.tsx";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { record } from "./undo.ts";
 import { api, type ChromeBridgeStatus, type Command, type ChatEvent, type MacGuardState, type MacPage, type SiteLoginsPage, type UseMac } from "./api.ts";
@@ -342,6 +342,75 @@ function MacLogins() {
         {busy && <span className="spin sm" />}
       </div>
       {msg && <div className={`mrow-note ${msg.ok ? "" : "bad"}`}>{msg.text}</div>}
+    </div>
+  );
+}
+
+/** Which waiting computer's notice the person hid in the sidebar (this device): it stays hidden until another one asks. */
+const HIDDEN_PENDING = "macPendingHidden";
+
+/**
+ * The sidebar's "<computer> waits for your OK": Allow and Not mine right there, × hides it (⇧D still lists it). A
+ * computer that joined with the person's own code never shows it (macchannel.ts pairs it at once); this is for one
+ * that joined some other way.
+ */
+export function PendingComputerNotice({ onOpen }: { onOpen: () => void }) {
+  const tr = useT();
+  const mac = useMac();
+  const [hidden, setHidden] = useState(() => {
+    try {
+      return localStorage.getItem(HIDDEN_PENDING) ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const p = mac?.side === "server" ? mac.pending : null;
+  if (!p || p.id === hidden) return null;
+  const name = p.hostName ?? p.name;
+  const answer = async (allow: boolean) => {
+    setBusy(true);
+    setError("");
+    try {
+      await api.macPairing(allow, p.id);
+      await refreshMac();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const hide = () => {
+    setHidden(p.id);
+    try {
+      localStorage.setItem(HIDDEN_PENDING, p.id);
+    } catch {
+      // private window: hidden for this session only
+    }
+  };
+  return (
+    <div className="login-requests" aria-label={tr("Computer waiting for your OK")}>
+      <div className="login-request">
+        <span className="login-request-head">
+          <b>{tr("{name} waits for your OK to run your tasks", { name })}</b>
+          <IconButton size="sm" className="login-request-x" label={tr("Hide")} tip={tr("Hide this notice (Your computer, ⇧D, still lists it)")} onClick={hide}>
+            <I.close />
+          </IconButton>
+        </span>
+        <span className="login-request-actions">
+          <Button size="sm" variant="primary" disabled={busy} tip={tr("It is yours: agents can run commands on it")} onClick={() => void answer(true)}>
+            {tr("Allow")}
+          </Button>
+          <Button size="sm" disabled={busy} tip={tr("Not yours: it stops asking (you can still allow it in Your computer)")} onClick={() => void answer(false)}>
+            {tr("Not mine")}
+          </Button>
+          <Button size="sm" tip={tr("Your computer · ⇧D")} kbd="⇧D" onClick={onOpen}>
+            {tr("Details")}
+          </Button>
+        </span>
+        {error && <Notice tone="danger" inline>{error}</Notice>}
+      </div>
     </div>
   );
 }

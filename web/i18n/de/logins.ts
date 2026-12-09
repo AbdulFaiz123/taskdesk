@@ -546,4 +546,11 @@ export const DE_LOGINS: Record<string, string> = {
   'Use my {cw} for tasks': 'Meinen {cw} für Aufgaben nutzen',
   // Final sweep: web/pwapps.tsx app names
   "Apple Passwords": "Apple Passwörter",
+  // web/Mac.tsx: a computer that waits for the OK in the sidebar
+  "Computer waiting for your OK": "Computer wartet auf dein OK",
+  "Hide this notice (Your computer, ⇧D, still lists it)": "Hinweis ausblenden (Dein Computer, ⇧D, zeigt ihn weiter)",
+  "It is yours: agents can run commands on it": "Gehört dir: Agents dürfen darauf Befehle ausführen",
+  "Not yours: it stops asking (you can still allow it in Your computer)": "Gehört dir nicht: er fragt nicht mehr (unter Dein Computer kannst du ihn trotzdem erlauben)",
+  "Not mine": "Nicht meiner",
+  "Details": "Details",
 };
