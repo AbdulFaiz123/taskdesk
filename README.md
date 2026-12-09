@@ -37,8 +37,8 @@ choice), on your own computer or your own server.
 After every stop an orchestrator decides: go on, answer the agent itself, or ask you. What reaches you is a card with
 buttons, in one inbox on the web, the desktop app, your phone and WhatsApp.
 
-> **Beta.** Taskdesk is in testing, changes fast and not everything works perfectly yet. Agents act with your real logins,
-> files and money, so mistakes can cost you. Try it on a machine and accounts you can afford to lose, and read the [security model](docs/security-model.md) first.
+> **Before you start.** Agents act with your real logins, files and money, so mistakes can cost you. Start on a machine
+> and accounts you can afford to lose, and read the [security model](docs/security-model.md) first.
 
 ## Get started
 
@@ -53,6 +53,12 @@ of your own when you want agents that keep working while your computer sleeps.
 | macOS | [Taskdesk.dmg](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk.dmg): open it and drag Taskdesk to Applications |
 | Linux | `sudo apt install taskdesk` or `sudo dnf install taskdesk` from our signed repositories ([taskdesk.dev/linux/](https://taskdesk.dev/linux/), set up as in [SETUP.md](SETUP.md)), or the [AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-x86_64.AppImage) ([arm64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/Taskdesk-aarch64.AppImage)) |
 | Windows | [TaskdeskSetup.exe](https://github.com/taskdeskdev/taskdesk/releases/download/desktop/TaskdeskSetup.exe): connects to a Taskdesk server for now ([3](#3-on-a-server)) |
+
+These are the **stable** builds. The **beta** gets each release a few days earlier: [Taskdesk.dmg](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/Taskdesk.dmg),
+[TaskdeskSetup.exe](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/TaskdeskSetup.exe),
+[AppImage](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/Taskdesk-x86_64.AppImage)
+([arm64](https://github.com/taskdeskdev/taskdesk/releases/download/desktop-beta/Taskdesk-aarch64.AppImage)); an app
+installed from them stays on beta. Switch any time in Settings › Care › Channel: Stable, Beta, or Edge (every merge).
 
 ### 2. Or let your AI agent install it
 
@@ -78,6 +84,9 @@ On a fresh server, as root:
 ```bash
 curl -fsSL https://taskdesk.dev/install.sh | sudo bash
 ```
+
+That installs the newest stable release. To start on the beta instead:
+`curl -fsSL https://taskdesk.dev/install.sh | sudo env TASKDESK_UPDATE_CHANNEL=beta bash`.
 
 Or paste [deploy/cloud-init.yaml](deploy/cloud-init.yaml) into the "user data" field when you create the server, and
 it sets itself up on first boot. Then join with that code; the same welcome tour and setup session follow. Step by step, per hosting provider: [docs/deploy.md](docs/deploy.md).

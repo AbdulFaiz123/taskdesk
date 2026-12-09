@@ -48,7 +48,12 @@ test('channel: environment, file, existing install, the repository default, else
   assert.equal(ch(0, { TASKDESK_UPDATE_CHANNEL: 'edge' }).out, 'edge', 'the environment wins over the file')
   assert.equal(ch(0, { TASKDESK_UPDATE_CHANNEL: 'trunk' }).out, 'edge', 'trunk is the old name of edge')
   assert.equal(ch(0, { TASKDESK_UPDATE_CHANNEL: 'beta' }).out, 'beta')
-  assert.equal(fs.readFileSync(file, 'utf8'), 'stable\n', 'the environment is not written')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'stable\n', 'the environment does not overwrite the file')
+
+  fs.rmSync(file)
+  assert.equal(ch(0, { TASKDESK_UPDATE_CHANNEL: 'beta' }).out, 'beta', 'a new install started on beta')
+  assert.equal(fs.readFileSync(file, 'utf8'), 'beta\n', 'keeps beta for the later runs without the variable')
+  assert.equal(ch(1).out, 'beta')
 
   fs.rmSync(file)
   assert.equal(ch(1).out, 'edge', 'an install from before channels stays on the trunk: edge')

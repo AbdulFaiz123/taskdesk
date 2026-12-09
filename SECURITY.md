@@ -23,4 +23,5 @@ The code in this repository. Problems in Claude Code, the Claude Agent SDK, Code
 
 ## Supported versions
 
-Taskdesk is in beta. Fixes land on `master`; there are no maintained release branches.
+Fixes land on `master` and reach the `stable` channel with the next release (a security fix the same day, see
+[docs/RELEASING.md](docs/RELEASING.md), "Hotfix"); there are no maintained release branches.

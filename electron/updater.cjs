@@ -61,6 +61,46 @@ function updateChannel({ env = process.env, file = channelFile(env), fsx = fs, w
   return 'stable';
 }
 
+/**
+ * The channel a fresh install starts on: the channel of the build it was installed from (`current`), given the builds
+ * the pointer releases name (versions, or null). The website's Stable download is stable's build, its Beta download
+ * beta's (desktop-channel.yml), so the person starts where they chose: not newer than stable → stable; newer, but not
+ * newer than beta → beta; newer than both (a build taken from the releases list) → edge.
+ */
+function startChannel(current, stable, beta) {
+  if (!stable || !newer(current, stable)) return 'stable';
+  if (beta && !newer(current, beta)) return 'beta';
+  return 'edge';
+}
+
+/**
+ * The channel to update on, like updateChannel, but an install without a channel file (its first check) starts on the
+ * channel of its own build (startChannel) and writes it, so Settings › Care shows it. `pointer(name)` gives the build
+ * a pointer release names (releaseSource's .pointer). When GitHub does not answer: stable, nothing written (the next
+ * check asks again).
+ */
+async function firstChannel({ env = process.env, file = channelFile(env), fsx = fs, pointer, current }) {
+  const fromEnv = channelOf(env.TASKDESK_UPDATE_CHANNEL);
+  if (fromEnv) return fromEnv;
+  let text = null;
+  try {
+    text = fsx.readFileSync(file, 'utf8');
+  } catch {}
+  if (text !== null) return channelOf(text) || 'stable';
+  let c;
+  try {
+    const [stable, beta] = await Promise.all([pointer('stable'), pointer('beta')]);
+    c = startChannel(current, versionOfTag(stable), versionOfTag(beta));
+  } catch {
+    return 'stable';
+  }
+  try {
+    fsx.mkdirSync(path.dirname(file), { recursive: true });
+    fsx.writeFileSync(file, `${c}\n`);
+  } catch {}
+  return c;
+}
+
 /** The build a pointer release (desktop-beta, desktop-stable) names: the tag in its body, else null. */
 function pointerTag(release) {
   const m = /<!--\s*desktop:\s*(desktop-v\d+\.\d+\.\d+)\s*-->/.exec(String(release?.body || ''));
@@ -86,7 +126,7 @@ function releaseSource({ fetch, repo = REPO, list = `https://api.github.com/repo
     cache.set(url, { etag: res.headers.get('etag'), data });
     return data;
   };
-  return async (channel) => {
+  const source = async (channel) => {
     if (channel === 'edge') return (await get(list)) || [];
     const tags = [];
     for (const name of channel === 'beta' ? ['beta', 'stable'] : ['stable']) {
@@ -98,6 +138,9 @@ function releaseSource({ fetch, repo = REPO, list = `https://api.github.com/repo
     const r = await get(`https://api.github.com/repos/${repo}/releases/tags/${best}`);
     return r ? [r] : [];
   };
+  // The build a pointer release names (firstChannel): desktop-stable or desktop-beta.
+  source.pointer = async (name) => pointerTag(await get(`https://api.github.com/repos/${repo}/releases/tags/desktop-${name}`));
+  return source;
 }
 
 /** The Squirrel event this start is for (Setup.exe and Update.exe start the app with one), else null. */
@@ -251,7 +294,7 @@ function handleSquirrelEvent(app, argv = process.argv) {
  * The updater of the installed Windows app. `state()`: idle | checking | downloading | ready | latest | error | off.
  * `now()` checks at once and, once the new version is downloaded, restarts into it.
  */
-function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onProgress = () => {}, repo = REPO, mac = false, channel = () => updateChannel({ write: true }) }) {
+function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onProgress = () => {}, repo = REPO, mac = false, channel = null }) {
   // mac: the Mac app that carries its service (Squirrel.Mac, see pickMacRelease); else Windows (Squirrel.Windows).
   const installed = mac ? process.platform === 'darwin' && app.isPackaged : process.platform === 'win32' && app.isPackaged && fs.existsSync(updateExe());
   let state = installed ? 'idle' : 'off';
@@ -259,6 +302,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
   let installWhenReady = false;
   let busy = false;
   const releases = releaseSource({ fetch: (u, o) => net.fetch(u, o), repo });
+  channel = channel || (() => firstChannel({ pointer: releases.pointer, current: app.getVersion() }));
   let size = 0; // the full package's size, from the release
   let watch = null;
   // While Squirrel downloads: the bytes so far, read from the packages folder twice a second (Electron's autoUpdater
@@ -309,7 +353,7 @@ function setup({ app, autoUpdater, net, log = () => {}, onChange = () => {}, onP
     busy = true;
     set('checking');
     try {
-      const pick = (mac ? pickMacRelease : pickRelease)(await releases(channel()), app.getVersion(), repo);
+      const pick = (mac ? pickMacRelease : pickRelease)(await releases(await channel()), app.getVersion(), repo);
       if (!pick) {
         busy = false;
         set('latest');
@@ -460,7 +504,7 @@ async function swapAppImage({ fetch, url, want, digest, appImage, fsx = fs, onPr
  * 'restarting', 'downloading', 'notice' (a .deb/.rpm: the download page opened), 'latest', 'error' or 'off'.
  * `api`: the releases list (GitHub's by default; the install check of CI points it at a local one).
  */
-function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, log = () => {}, onChange = () => {}, onProgress = () => {}, notify = () => {}, repo = REPO, api = `https://api.github.com/repos/${repo}/releases?per_page=30`, every = EVERY, firstAfter = 60_000, channel = () => updateChannel({ write: true }) }) {
+function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, log = () => {}, onChange = () => {}, onProgress = () => {}, notify = () => {}, repo = REPO, api = `https://api.github.com/repos/${repo}/releases?per_page=30`, every = EVERY, firstAfter = 60_000, channel = null }) {
   const asset = linuxAsset(kind);
   const on = !!asset && (kind !== 'appimage' || (!!appImage && fs.existsSync(appImage)));
   let state = on ? 'idle' : 'off';
@@ -468,6 +512,7 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   let page = null;
   let busy = null;
   const releases = releaseSource({ fetch: (u, o) => net.fetch(u, o), repo, list: api });
+  channel = channel || (() => firstChannel({ pointer: releases.pointer, current: app.getVersion() }));
   let told = null;
   const set = (s) => {
     state = s;
@@ -486,7 +531,7 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
     busy = (async () => {
       set('checking');
       try {
-        const pick = pickLinuxRelease(await releases(channel()), app.getVersion(), asset, repo);
+        const pick = pickLinuxRelease(await releases(await channel()), app.getVersion(), asset, repo);
         if (!pick) {
           set('latest');
           return false;
@@ -552,4 +597,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   };
 }
 
-module.exports = { channelOf, channelFile, updateChannel, pointerTag, releaseSource, squirrelEvent, pickRelease, pickMacRelease, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { channelOf, channelFile, updateChannel, startChannel, firstChannel, pointerTag, releaseSource, squirrelEvent, pickRelease, pickMacRelease, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

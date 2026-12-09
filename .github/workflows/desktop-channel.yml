@@ -3,9 +3,12 @@ name: Desktop channel
 # Puts a desktop build (a release desktop-v<version> of desktop-release.yml) on the beta or stable channel, the same
 # channels as the service (docs/RELEASING.md, "Channels and promotion"). promote.yml calls it with the newest desktop
 # build on or before the promoted commit; by hand (Actions › Desktop channel) it can set a channel to any build.
-#   - Both channels: the pointer release desktop-<channel> (a pre-release without files) names the build in its body
+#   - Both channels: the pointer release desktop-<channel> (a pre-release) names the build in its body
 #     (<!-- desktop: desktop-v<version> -->); the installed apps on that channel update to it (electron/updater.cjs).
 #     The build's own release notes get a line with the channel and the service release.
+#   - beta also: the pointer release desktop-beta carries the build's files under fixed names, the website's "Beta"
+#     download links. An app installed from them starts on beta by itself (electron/updater.cjs, firstChannel: its own
+#     build is newer than stable's).
 #   - stable also: the fixed download links (the release `desktop`, under the same file names) and the apt and dnf
 #     repositories (the apt index on `desktop`, the dnf repodata through the website) get that build; then clean
 #     Ubuntu and Fedora containers install it from them. So downloads and package managers are on stable.
@@ -75,8 +78,10 @@ jobs:
           echo "previous=$prev" >> "$GITHUB_OUTPUT"
           echo "version=$v" >> "$GITHUB_OUTPUT"
           label="$CHANNEL"; [ -n "$SERVICE" ] && label="$CHANNEL, $SERVICE"
-          notes="$(printf 'The desktop build on the %s channel: [%s](https://github.com/%s/releases/tag/%s)%s. Installed apps on %s update to it (Settings › Care › Channel). Not a download: the files are on %s.\n\n<!-- desktop: %s -->\n' \
-            "$CHANNEL" "$TAG" "$R" "$TAG" "${SERVICE:+ (Taskdesk $SERVICE)}" "$CHANNEL" "$TAG" "$TAG")"
+          files="Not a download: the files are on $TAG."
+          [ "$CHANNEL" = beta ] && files="The beta downloads (Taskdesk.dmg, TaskdeskSetup.exe, Taskdesk-x86_64.AppImage, …) are attached here; an app installed from them starts on the beta channel."
+          notes="$(printf 'The desktop build on the %s channel: [%s](https://github.com/%s/releases/tag/%s)%s. Installed apps on %s update to it (Settings › Care › Channel). %s\n\n<!-- desktop: %s -->\n' \
+            "$CHANNEL" "$TAG" "$R" "$TAG" "${SERVICE:+ (Taskdesk $SERVICE)}" "$CHANNEL" "$files" "$TAG")"
           if gh release view "$pointer" -R "$R" >/dev/null 2>&1; then
             gh release edit "$pointer" -R "$R" --title "Taskdesk desktop ($CHANNEL)" --notes "$notes" --prerelease --latest=false
           else
@@ -86,6 +91,37 @@ jobs:
           clean="$(printf '%s\n' "$body" | grep -v "^Channel $CHANNEL:" || true)"
           gh release edit "$TAG" -R "$R" --notes "$(printf '%s\nChannel %s: %s\n' "$clean" "$CHANNEL" "${SERVICE:-yes}")"
           echo "$pointer → $TAG ($label), before: ${prev:-none}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # beta: the build's files on the pointer release desktop-beta under fixed names (the website's Beta downloads).
+  beta-downloads:
+    needs: point
+    if: inputs.channel == 'beta'
+    name: Beta download links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      R: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: The build's files on desktop-beta
+        run: |
+          mkdir out && cd out
+          gh release download "$TAG" -R "$R" --pattern 'Taskdesk*' --pattern 'taskdesk*' --pattern 'SHA256SUMS*'
+          sha256sum -c SHA256SUMS --ignore-missing --strict
+          files=(TaskdeskSetup.exe Taskdesk-win32-x64.zip Taskdesk-x86_64.AppImage Taskdesk-aarch64.AppImage taskdesk_amd64.deb taskdesk_arm64.deb taskdesk-x86_64.rpm taskdesk-aarch64.rpm SHA256SUMS)
+          [ -f Taskdesk.dmg ] && files+=(Taskdesk.dmg)
+          [ -f SHA256SUMS.asc ] && files+=(SHA256SUMS.asc)
+          for f in "${files[@]}"; do [ -f "$f" ] || { echo "missing $f in $TAG"; exit 1; }; done
+          gh release upload desktop-beta -R "$R" "${files[@]}" --clobber
+          echo "Beta downloads on desktop-beta: $TAG" >> "$GITHUB_STEP_SUMMARY"
+      - name: Download links answer
+        run: |
+          for f in TaskdeskSetup.exe Taskdesk-x86_64.AppImage Taskdesk.dmg; do
+            echo "$f: $(curl -fsSIL "https://github.com/$R/releases/download/desktop-beta/$f" | grep -i '^content-length' | tail -1)"
+          done
 
   # stable: the fixed download links and the package repositories get the build.
   downloads:

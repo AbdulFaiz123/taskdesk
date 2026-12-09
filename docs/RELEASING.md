@@ -21,7 +21,7 @@ Every install updates itself (Mac: the launchd job `dev.taskdesk.update` every 5
 
 `trunk` is the old name of `edge` and stays accepted everywhere (channel files, `TASKDESK_UPDATE_CHANNEL`, `update-channel.default`, the server's status and the app's requests; keep it until at least 2027-06-30). A file Taskdesk writes says `edge`. Versions compare as versions: `v0.10.0` is newer than `v0.9.0`, `v0.4.0-beta.10` newer than `v0.4.0-beta.2`, and a release `vX.Y.Z` newer than all of its `vX.Y.Z-beta.N`. Other pre-release tags (`-rc1`) are left out. The beta and release tags are made by the promotion workflow.
 
-The channel is read from `TASKDESK_UPDATE_CHANNEL`, else the channel file (`~/.taskdesk/update-channel` on a Mac, `/etc/taskdesk/update-channel` on a server). The first update writes that file, so a later change of the repository does not switch an install. Switch it in Settings › Care: Channel (a server: Server updates, admins only; it leaves a request the update timer applies; a Mac: the service writes its channel file, `POST /api/update-channel`), or write the word into the file. No channel goes back to an older commit: an install that moves from `edge` to `beta` or `stable`, or from `beta` to `stable`, stays on its commit until a tag of its new channel is newer. How far an install is behind (`server/serverversion.ts`) compares with the same target: the trunk on edge, the newest beta or release on beta, the newest release on stable. The logic is in `scripts/update-channel.sh`, tested in `scripts/update-channel.test.mjs`.
+The channel is read from `TASKDESK_UPDATE_CHANNEL`, else the channel file (`~/.taskdesk/update-channel` on a Mac, `/etc/taskdesk/update-channel` on a server). The first update writes that file (also when the channel came from `TASKDESK_UPDATE_CHANNEL`, so `sudo env TASKDESK_UPDATE_CHANNEL=beta bash` with the installer starts a server on beta), so a later change of the repository does not switch an install. Switch it in Settings › Care: Channel (a server: Server updates, admins only; it leaves a request the update timer applies; a Mac: the service writes its channel file, `POST /api/update-channel`), or write the word into the file. No channel goes back to an older commit: an install that moves from `edge` to `beta` or `stable`, or from `beta` to `stable`, stays on its commit until a tag of its new channel is newer. How far an install is behind (`server/serverversion.ts`) compares with the same target: the trunk on edge, the newest beta or release on beta, the newest release on stable. The logic is in `scripts/update-channel.sh`, tested in `scripts/update-channel.test.mjs`.
 
 ## Channels and promotion
 
@@ -98,6 +98,9 @@ or before the promoted commit, like the phone builds, and runs `.github/workflow
 
 - the pointer release `desktop-beta` or `desktop-stable` (a pre-release without files) names the build in its body
   (`<!-- desktop: desktop-v<version> -->`), and the build's own notes get a line `Channel beta: v0.3.2-beta.1`;
+- on `beta` also: the pointer release `desktop-beta` gets the build's files under the same fixed names (Taskdesk.dmg,
+  TaskdeskSetup.exe, the AppImages, .deb, .rpm, SHA256SUMS): the "Beta" download links of the website and README. No
+  package repository follows beta: apt and dnf stay on stable;
 - on `stable` also: the release `desktop` gets the build's files under fixed names (the download links of the website,
   README and SETUP.md 6b2/6b3), its apt index, and `rpm-repodata.tar.gz`, which the website's deploy puts on
   https://taskdesk.dev/rpm/ (asked for right away with `WEBSITE_DISPATCH_TOKEN`); then "Package repositories (apt,
@@ -108,8 +111,10 @@ By hand: Actions › Desktop channel › Run workflow (`channel`, `tag`, optiona
 an older build. Installed apps never go back: an app takes only a build newer than its own.
 
 **The installed app follows the person's channel** (`electron/updater.cjs`): the same channel the service uses,
-`TASKDESK_UPDATE_CHANNEL`, else `~/.taskdesk/update-channel` (switched in Settings › Care › Channel), else `stable`; an app
-without the file writes `stable` into it, so Care shows and switches it. `edge` takes the newest build (the releases
+`TASKDESK_UPDATE_CHANNEL`, else `~/.taskdesk/update-channel` (switched in Settings › Care › Channel), else the channel of the
+build it was installed from, written into the file on its first check (`firstChannel`), so Care shows and switches it:
+a build not newer than stable's is `stable` (the Stable download), one not newer than beta's is `beta` (the Beta
+download), a newer one `edge` (taken from the releases list). No answer from GitHub: `stable`, nothing written. `edge` takes the newest build (the releases
 list), `beta` the build of `desktop-beta` or `desktop-stable`, whichever is newer, `stable` that of `desktop-stable`. On
 the Mac and Linux the app carries the service, so app and service always move together. The desktop build numbers stay
 their own (`0.3.62` next to the service's `0.3.1`): Squirrel and the package managers need a number that only rises;

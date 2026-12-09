@@ -299,3 +299,42 @@ test('releaseSource sends the ETag again and reuses the answer of a 304', async 
   assert.equal((await src('edge')).length, 1, 'the 304 gives the cached list');
   assert.equal(gh.calls.length, 2);
 });
+
+test('startChannel: a fresh install starts on the channel of its own build', () => {
+  const { startChannel } = require('./updater.cjs');
+  assert.equal(startChannel('0.3.60', '0.3.60', '0.3.64'), 'stable', 'the Stable download');
+  assert.equal(startChannel('0.3.59', '0.3.60', '0.3.64'), 'stable', 'an older build');
+  assert.equal(startChannel('0.3.64', '0.3.60', '0.3.64'), 'beta', 'the Beta download');
+  assert.equal(startChannel('0.3.66', '0.3.60', '0.3.64'), 'edge', 'a build from the releases list');
+  assert.equal(startChannel('0.3.66', null, null), 'stable', 'no stable yet');
+  assert.equal(startChannel('0.3.66', '0.3.60', null), 'edge');
+});
+
+test('firstChannel: env and an existing file win; a missing file gets the build channel, offline nothing', async () => {
+  const { firstChannel } = require('./updater.cjs');
+  const files = new Map();
+  const fsx = {
+    readFileSync: (f) => { if (!files.has(f)) throw new Error('ENOENT'); return files.get(f); },
+    writeFileSync: (f, t) => files.set(f, t),
+    mkdirSync: () => {},
+  };
+  const pointer = async (n) => (n === 'stable' ? 'desktop-v0.3.60' : 'desktop-v0.3.64');
+  assert.equal(await firstChannel({ env: { TASKDESK_UPDATE_CHANNEL: 'edge' }, file: '/c', fsx, pointer, current: '0.3.64' }), 'edge');
+  assert.equal(files.has('/c'), false);
+  const offline = async () => { throw new Error('offline'); };
+  assert.equal(await firstChannel({ env: {}, file: '/c', fsx, pointer: offline, current: '0.3.64' }), 'stable');
+  assert.equal(files.has('/c'), false, 'offline: asks again next time');
+  assert.equal(await firstChannel({ env: {}, file: '/c', fsx, pointer, current: '0.3.64' }), 'beta');
+  assert.equal(files.get('/c'), 'beta\n');
+  assert.equal(await firstChannel({ env: {}, file: '/c', fsx, pointer, current: '0.3.70' }), 'beta', 'the file stays');
+  files.set('/c', 'garbage\n');
+  assert.equal(await firstChannel({ env: {}, file: '/c', fsx, pointer, current: '0.3.64' }), 'stable');
+  assert.equal(files.get('/c'), 'garbage\n');
+});
+
+test('releaseSource.pointer names the build of a pointer release', async () => {
+  const api = 'https://api.github.com/repos/o/r';
+  const src = releaseSource({ fetch: fakeGitHub({ [`${api}/releases/tags/desktop-beta`]: { body: '<!-- desktop: desktop-v0.3.64 -->' } }).fetch, repo: 'o/r' });
+  assert.equal(await src.pointer('beta'), 'desktop-v0.3.64');
+  assert.equal(await src.pointer('stable'), null);
+});

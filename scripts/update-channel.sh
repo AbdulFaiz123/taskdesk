@@ -12,7 +12,7 @@
 #   3. an install that existed before channels did: edge (it kept following the trunk, as before)
 #   4. scripts/update-channel.default in the checkout (a local, untracked file of a maintainer: edge)
 #   5. stable
-# Cases 3 to 5 write the result into the channel file, so a later change of the repository does not switch an install.
+# Every case writes the result into a missing channel file (case 1 too), so a later change of the repository does not switch an install.
 # Switching: write the other word into the file. No channel ever goes back to an older commit: moving from edge to
 # beta or stable stays on the running commit until a tag is newer than it.
 
@@ -43,6 +43,9 @@ td_update_channel() {
     echo "Unknown update channel \"$c\" (in TASKDESK_UPDATE_CHANNEL or $file): use stable, beta or edge." >&2
     return 2
   fi
+  # A new install started with TASKDESK_UPDATE_CHANNEL (curl … | sudo TASKDESK_UPDATE_CHANNEL=beta bash) keeps that
+  # channel: the timer's later runs have no such variable and read the file.
+  if [ ! -f "$file" ]; then { mkdir -p "$(dirname "$file")" && printf '%s\n' "$w" > "$file"; } 2>/dev/null || true; fi
   printf '%s\n' "$w"
 }
 
