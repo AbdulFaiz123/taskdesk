@@ -385,6 +385,22 @@ function germanShare(s: string) {
   return (s.match(GERMAN)?.length ?? 0) / words;
 }
 
+const ENGLISH = /\b(i|the|and|not|is|we|you|with|on|for|please|can|that|a|it|this|to|of)\b/gi;
+/** The language of a dictation's first words ('de' or 'en'), or null when unsure. Whisper's language detection is an
+ *  extra pass that costs about 0.8 s per request on an M3 Pro (1.6 s vs 0.8 s for a short clip), and a dictation
+ *  asks whisper every 650 ms: the Mac app detects once (the first live text) and sends this language from then on.
+ *  German with English words stays German: whisper with language=de still writes "Pull Request" and whole English
+ *  sentences in English. */
+export function guessLanguage(text: string): 'de' | 'en' | null {
+  const words = text.split(/\s+/).filter(Boolean).length;
+  if (words < 4) return null;
+  const de = germanShare(text);
+  const en = (text.match(ENGLISH)?.length ?? 0) / words;
+  if (de >= 0.12 && de > en) return 'de';
+  if (en >= 0.15 && de === 0) return 'en';
+  return null;
+}
+
 async function llmUp(): Promise<boolean> {
   try {
     const r = await fetch(`http://127.0.0.1:${LLM_PORT}/health`, { signal: AbortSignal.timeout(500) });

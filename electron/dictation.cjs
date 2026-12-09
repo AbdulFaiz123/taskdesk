@@ -197,14 +197,17 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     if (popup && e.sender === popup.webContents) popup.close();
   });
 
-  async function post(samples) {
-    const res = await fetch(`${serviceUrl}/api/dictate?lang=auto`, {
+  // `r.lang`: the language the first live text was in (the service guesses it). Sent from then on, so whisper skips its
+  // language detection, about 0.8 s of every request.
+  async function post(samples, r) {
+    const res = await fetch(`${serviceUrl}/api/dictate?lang=${r?.lang || 'auto'}`, {
       method: 'POST',
       headers: { 'x-taskdesk': '1', ...serviceHeaders(), 'content-type': 'audio/wav' },
       body: wav(samples),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+    if (r && !r.lang && (body.language === 'de' || body.language === 'en')) r.lang = body.language;
     return body.text || '';
   }
 
@@ -232,7 +235,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     const from = Math.max(0, r.samples - PARTIAL_WINDOW_S * RATE);
     const upTo = r.samples;
     try {
-      const text = await post(all(r, from));
+      const text = await post(all(r, from), r);
       // A partial of the whole recording can stand in for the final pass (see deliverText).
       r.done = { upTo, text, cut: from > 0 };
       if (!r.ended && text) {
@@ -380,7 +383,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
         reused = true;
       } else {
         try {
-          text = await post(all(r));
+          text = await post(all(r), r);
         } catch (err) {
           log('dictation error', String(err.message || err));
           if (inTaskdesk) pageLive('cancel');

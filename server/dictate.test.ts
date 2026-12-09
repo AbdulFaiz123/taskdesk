@@ -11,7 +11,7 @@ process.env.HOME = dir;
 process.env.TASKDESK_DATA = path.join(dir, 'data');
 delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
 process.env.TASKDESK_SECRET_OPENAI_KEY = 'test-key';
-const { speechSeconds, hasSpeech, looksCut, transcribe } = await import('./dictate.ts');
+const { speechSeconds, hasSpeech, looksCut, transcribe, guessLanguage } = await import('./dictate.ts');
 
 /** A 16 kHz mono 16-bit WAV: `loud` seconds of a 220 Hz tone at about -10 dBFS, then `quiet` seconds of silence. */
 function wav(loud: number, quiet = 0): Buffer {
@@ -178,4 +178,12 @@ test('a server with only an OpenRouter key dictates through it too', async () =>
     process.env.TASKDESK_SECRET_OPENAI_KEY = oa;
     delete process.env.TASKDESK_SECRET_OPENROUTER_KEY;
   }
+});
+
+test('guessLanguage: German, English, or unsure', () => {
+  assert.equal(guessLanguage('Kannst du das bitte morgen erledigen und mir Bescheid geben?'), 'de');
+  assert.equal(guessLanguage('Ich will den Pull Request heute mergen, also deploy auf Staging.'), 'de');
+  assert.equal(guessLanguage('Can you please ship the fix today and tell the team?'), 'en');
+  assert.equal(guessLanguage('Okay, Taskdesk.'), null);
+  assert.equal(guessLanguage('Merge Staging Deploy Sentry Slack Linear'), null);
 });
