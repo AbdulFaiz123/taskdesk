@@ -621,7 +621,7 @@ button.pill:hover, button.pill.on { background: var(--surface-hover); color: var
 .limit-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 9px 12px; border-radius: var(--radius-sm); background: var(--danger-soft); color: var(--danger); font-size: var(--fs-sm); }
 .limit-banner-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .srow.moved:not(.sel) { opacity: .55; }
-/* Pin a task (web/pins.ts): on hover at the row's right, kept visible (accent) on a pinned row. */
+/* Row actions on hover at the row's right: Archive, Remind, ⋯ (the row menu, with Pin). */
 .srow { position: relative; }
 .srow-acts { position: absolute; top: 6px; right: 8px; display: none; gap: 2px; }
 .srow:hover .srow-acts { display: inline-flex; }

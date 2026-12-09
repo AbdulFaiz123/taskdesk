@@ -5444,20 +5444,35 @@ export function App() {
                     return n > 0 ? <span className="srow-sides" title={`${n + 1} chats: open one with ⇧← / ⇧→`}>{n + 1} chats</span> : null;
                   })()}
                   {t.status !== "archived" && !t.channel && (
-                    // On hover: the run time makes room for Pin (web/pins.ts, I) and the ⋯ button that opens the row menu. A pinned row keeps its pin.
+                    // On hover: the run time makes room for Archive (E), Remind (H) and the ⋯ button that opens the row menu (Pin is there, I).
                     <span className="srow-acts">
                       <span
                         role="button"
                         tabIndex={-1}
-                        className={`srow-pin ${isPinned(t, pinWho()) ? "on" : ""}`}
-                        aria-label={isPinned(t, pinWho()) ? tr("Unpin") : tr("Pin")}
-                        data-tip={`${isPinned(t, pinWho()) ? tr("Unpin") : tr("Pin")} · I`}
+                        className="srow-pin"
+                        aria-label={tr("Archive")}
+                        data-tip={`${tr("Archive")} · E`}
                         onClick={(e) => {
                           e.stopPropagation();
-                          void setPinned(t, !isPinned(t, pinWho()));
+                          archiveRow(t);
                         }}
                       >
-                        <I.pin />
+                        <I.archive />
+                      </span>
+                      <span
+                        role="button"
+                        tabIndex={-1}
+                        className="srow-pin"
+                        aria-label={tr("Remind me")}
+                        data-tip={`${tr("Remind me")} · H`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (denied(t, "remind")) return;
+                          setSelected(t.id);
+                          setRemind(true);
+                        }}
+                      >
+                        <I.bell />
                       </span>
                       <span
                         role="button"
