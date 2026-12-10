@@ -1843,7 +1843,7 @@ struct AskCard: View {
                             .padding(.leading, 10).overlay(alignment: .leading) { Rectangle().fill(Palette.line).frame(width: 2) }
                     }
                 } else {
-                    Text(tr("Answered in your message below")).font(.footnote).foregroundStyle(Palette.inkMuted)
+                    Text(tr("You replied below")).font(.footnote).foregroundStyle(Palette.inkMuted)
                 }
             }
             // Video, links and commands stay after the answer, as on the Mac; only the answer buttons go.

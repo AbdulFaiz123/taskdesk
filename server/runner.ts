@@ -28,7 +28,7 @@ import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, 
 import { jobLast } from './worklist.ts';
 import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
-import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksSomething, leftNote, stateBefore } from './asks.ts';
+import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
 import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
 import { viewOf } from '../web/view.ts';
@@ -1316,7 +1316,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     live: new Set(),
     tools: new Set(),
     idle: false,
-    ...(by === 'person' && !redelivered ? { before: { status: task0.status, pending: task0.pending }, asked: explain || asksSomething(text), askedIds: evIds } : {}),
+    ...(by === 'person' && !redelivered ? { before: { status: task0.status, pending: task0.pending }, asked: explain || asksQuestion(text), askedIds: evIds } : {}),
     ...(by === 'system' && scheduledRuns.has(task0.id) ? { prior: { status: task0.status, pending: task0.pending } } : {}),
   };
   running.set(task.id, run);
