@@ -114,6 +114,8 @@ import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from 
 import { IssuesPage, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO } from "./Issues.tsx";
 import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
+import { INBOX_ACT, inboxCommands, inboxSel, keptInboxSource } from "./inboxcommands.ts";
+import { MailCompose } from "./MailCompose.tsx";
 import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
 import { SidePane } from "./Side.tsx";
 import { clampShare, openTodoCount, readSide } from "./side.ts";
@@ -5548,7 +5550,11 @@ export function App() {
       .map((t) => ({ id: `pr-task:${t.id}`, label: t.title, group: "Tasks", hint: (t.prs ?? []).filter((p) => hasPr([p], pr)).join(", ") }));
   };
   const paletteExtra = (q: string): PaletteCommand[] => [...prTaskCommands(q), ...settingCommands(q)];
+  // ⌘K in the Inbox (inboxcommands.ts): the commands for the selected conversation come first, each with its key.
+  const paletteCommands = (): PaletteCommand[] =>
+    inboxPage ? [...inboxCommands(inboxSel()).map((c) => ({ id: `inbox:${c.act}`, label: c.label, group: tr("Inbox"), keys: c.keys, hint: c.hint })), ...commands] : commands;
   const runPalette = (id: string) => {
+    if (id.startsWith("inbox:")) return void window.dispatchEvent(new CustomEvent(INBOX_ACT, { detail: id.slice("inbox:".length) }));
     if (id.startsWith("pr-task:")) {
       const t = tasksRef.current.find((x) => x.id === id.slice("pr-task:".length));
       if (!t) return;
@@ -6342,9 +6348,10 @@ export function App() {
           }}
         />
       )}
+      {inboxPage && inbox && <MailCompose sources={inbox.sources} filtered={keptInboxSource()} flash={flash} onSent={() => window.dispatchEvent(new Event(INBOX_EVENT))} />}
       {palette && (
         <CommandPalette
-          commands={commands}
+          commands={paletteCommands()}
           extra={paletteExtra}
           onRun={runPalette}
           onClose={() => setPalette(false)}
