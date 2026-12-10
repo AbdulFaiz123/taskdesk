@@ -28,7 +28,7 @@ import { LiveVideo, NotCapturable, liveVideoArgs } from './livevideo.ts';
 import { ChallengeWatcher, isCloudflareCookie } from './cfsolve.ts';
 import { blankTab, tabForUrl } from '../web/tabpick.ts';
 import { keepTabs, openerTask, TabActivity, TAB_SWEEP_MS, watchTabs } from './browsertabs.ts';
-import { getTask, onChange } from './store.ts';
+import { getTask, onChange, openSignInCards } from './store.ts';
 import { startDisplay, xvfbBin } from './xdisplay.ts';
 import { hostSocket } from './browserhost.ts';
 import { RealInput } from './realinput.ts';
@@ -41,7 +41,7 @@ import { UaPersona } from './uapersona.ts';
 import { macConnected, macPasskeys, passkeyOnMac } from './macchannel.ts';
 import { type FillRequest, type FillResult, fillTab } from './loginfill.ts';
 import { type CardRequest, type CardResult, fillCardTab } from './cardfill.ts';
-import { droppedSites, loadSensitive, planWipe, saveSensitive, sensitiveSiteOfUrl, storageHostsOnDisk, STORAGE_TYPES, wipeLog, wipeOffline, type WipeReason } from './sensitive.ts';
+import { cardHolds, droppedSites, loadSensitive, planWipe, SiteTrail, saveSensitive, sensitiveSiteOfUrl, storageHostsOnDisk, STORAGE_TYPES, wipeLog, wipeOffline, type WipeReason } from './sensitive.ts';
 
 const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
@@ -2611,6 +2611,8 @@ export async function startBrowsers() {
         .catch((e) => console.error(`[browser ${name}] keeping tabs: ${(e as Error).message}`));
       // Tabs nobody needs any more close by themselves (browsertabs.ts): a done task's at once, any unused one after a day.
       sweepers.delete(name);
+      // A new Chrome: the tabs of the one before are gone without a close event, so their trail goes too.
+      trails.set(name, new SiteTrail());
       void m
         .caller()
         .then(({ cdp }) =>
@@ -2625,6 +2627,8 @@ export async function startBrowsers() {
               const task = opener ? openerTask(id, (x) => (x === id ? opener : undefined), (x) => tabTask(name, x).task) : (callingTask.get(name) ?? undefined);
               if (task) claimTab(name, id, task);
             },
+            onUrl: (id, url) => siteTrail(name).visit(id, url, sensitiveSites()),
+            onClosed: (id) => siteTrail(name).close(id),
             taskDone,
             keep: () => p.view.inUse(),
             onLog: (l) => console.log(`[browser ${name}] ${l}`),
@@ -3046,6 +3050,25 @@ const SENSITIVE_TICK_MS = 5 * 60_000;
 const noTabSince = new Map<string, Map<string, number>>();
 /** One wipe at a time per profile. */
 const wipes = new Map<string, Promise<void>>();
+/** The list for the tab events (every navigation), read from disk at most every 10 s. */
+let sitesCache: { at: number; sites: string[] } | null = null;
+function sensitiveSites(): string[] {
+  if (!sitesCache || Date.now() - sitesCache.at > 10_000) sitesCache = { at: Date.now(), sites: loadSensitive().sites };
+  return sitesCache.sites;
+}
+/** Per profile: the sensitive site each tab was on last, so a sign-in that visits its identity provider keeps it. */
+const trails = new Map<string, SiteTrail>();
+function siteTrail(name: string): SiteTrail {
+  let t = trails.get(name);
+  if (!t) trails.set(name, (t = new SiteTrail()));
+  return t;
+}
+/** The sites a sign-in in progress holds in one profile: a tab that just left the site (SiteTrail) or the person's open
+ *  sign-in card (ask_user `browser`). They are left alone like a site with an open tab. */
+function heldSites(name: string, sites: string[]): string[] {
+  const person = isMultiplayer() ? name : null;
+  return [...new Set([...siteTrail(name).held(), ...cardHolds(openSignInCards(person), sites)])];
+}
 
 /** Wipes the sensitive sites of one profile that have no open tab (serialized per profile; never throws). */
 export function wipeSensitive(name: string, reason: WipeReason): Promise<void> {
@@ -3087,7 +3110,7 @@ async function wipeNow(name: string, reason: WipeReason) {
     if (!since) noTabSince.set(name, (since = new Map()));
     // Storage found on disk counts at startup; turns and the timer go by cookies (a sign-in).
     const hosts = reason === 'start' ? storageHostsOnDisk(dir) : [];
-    const plan = planWipe({ cookies, tabs: pages.map((t) => t.url), hosts, sites: conf.sites, reason, now: Date.now(), noTabSince: since });
+    const plan = planWipe({ cookies, tabs: pages.map((t) => t.url), held: heldSites(name, conf.sites), hosts, sites: conf.sites, reason, now: Date.now(), noTabSince: since });
     if (reason === 'start') {
       if (plan.open.length) console.log(`[browser ${name}] sensitive sites left alone, a tab is open: ${plan.open.join(', ')} (${reason})`);
       if (!plan.wipe.length) console.log(`[browser ${name}] sensitive sites: nothing to wipe (${reason})`);
@@ -3101,8 +3124,8 @@ async function wipeNow(name: string, reason: WipeReason) {
     const { sessionId } = await cdp.call<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true });
     try {
       for (const w of plan.wipe) {
-        // A tab on the site may have opened since: then leave it (the person may be signing in right now).
-        const open = (await pageUrls(cdp)).some((t) => sensitiveSiteOfUrl(t.url, conf.sites) === w.site);
+        // A tab on the site may have opened since, or a sign-in started: then leave it (the person may be signing in right now).
+        const open = (await pageUrls(cdp)).some((t) => sensitiveSiteOfUrl(t.url, conf.sites) === w.site) || heldSites(name, conf.sites).includes(w.site);
         if (open) {
           console.log(`[browser ${name}] sensitive site ${w.site} left alone, a tab just opened (${reason})`);
           continue;

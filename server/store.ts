@@ -944,6 +944,17 @@ function syncNow(taskId: string, ev: Extract<ChatEvent, { kind: 'tool' }>) {
 /** Whether a card of the task waits for the person: not answered, not closed, not still with the orchestrator. */
 export const hasOpenCard = (taskId: string) => askEvents(taskId).some((e) => e.kind === 'ask' && !e.answered && !e.closed && !e.deciding);
 
+/** The open cards that ask the person to sign in to a site in the server browser (ask_user `browser`), of one person's
+ *  tasks (null: every task, single-user). The sensitive-site wipe keeps those sites (sensitive.ts `cardHolds`). */
+export function openSignInCards(person: string | null): { url: string; at: number }[] {
+  const out: { url: string; at: number }[] = [];
+  for (const t of tasks) {
+    if (!t.asking || (person !== null && t.owner !== person)) continue;
+    for (const e of askEvents(t.id)) if (e.kind === 'ask' && e.browser && !e.answered && !e.closed && !e.deciding) out.push({ url: e.browser, at: e.at });
+  }
+  return out;
+}
+
 /** Keeps Task.asking in step with the task's cards (the lists show a task with an open card under Needs input). A card
  *  that opens while the task waits in Later ends the reminder: the task needs the person now and comes back to Needs
  *  you (a task put away with a card already open stays in Later). */
