@@ -171,7 +171,9 @@ vaults, so there is one set of vaults however many devices hold them (`server/co
   to it as well (`keepMac` for the computer's own reading, `sealedMac` for an approval's `release`), also without a
   phone. Setting up again with another key needs `replace` and drops the old key's copies.
 - **The phone alone:** as before (On-request vaults, docs/passwords.md "On the phone").
-- **Linked:** the pairing's one code covers the phone's key and the computer's logins key (below). The phone's half:
+- **Linked:** the pairing's one code covers the phone's key and the computer's logins key (below). Linking (the
+  phone's "Link with your computer") does not turn the Computer guard on: the guard is a switch of its own on the
+  computer (⇧D, Touch ID there), and it stays as it was. The phone's half:
   right after it, the phone seals its copies of each vault to the computer key itself (`setMacKey` with `sealed` for
   release and `keep` for reading, `macKeep` in the phone's logins page lists what the computer lacks). The computer's
   half (`shareToPhone`): the vaults only the computer holds go to the phone. The computer seals them to the phone key
