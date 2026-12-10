@@ -872,12 +872,16 @@ function vaultServers(task: Task): Record<string, McpServerConfig> {
   return out;
 }
 
+/** The taskdesk tools a Claude Code session always has in its prompt: the ones that end a turn, and a fresh run's
+ *  input. The rest load through tool search when the agent needs them (their names stay listed), like any connector's,
+ *  so a session starts about as small as plain Claude Code. Without tool search (some custom endpoints) all load. */
+export const ALWAYS_LOADED = new Set(['ask_user', 'report_done', 'run_input']);
+
 /** The taskdesk tools as an in-process MCP server for a Claude Code session. */
 function taskdeskServer(taskId: string, outcome: TurnOutcome) {
   return createSdkMcpServer({
     name: 'taskdesk',
-    alwaysLoad: true,
-    tools: taskdeskTools(taskId, () => outcome).map((d) => tool(d.name, d.description, d.shape, d.handler)),
+    tools: taskdeskTools(taskId, () => outcome).map((d) => tool(d.name, d.description, d.shape, d.handler, { alwaysLoad: ALWAYS_LOADED.has(d.name) })),
   });
 }
 
