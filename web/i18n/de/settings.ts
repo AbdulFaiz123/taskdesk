@@ -466,6 +466,11 @@ export const DE_SETTINGS: Record<string, string> = {
   "Local speech to text already works on this server.": "Lokale Spracherkennung funktioniert auf diesem Server schon.",
   "Only an admin of this server can install speech to text.": "Nur ein Admin dieses Servers kann die Spracherkennung installieren.",
   "Installing from the app is not set up on this server yet: run the command shown here once as root.": "Die Installation aus der App ist auf diesem Server noch nicht eingerichtet: Führe den hier gezeigten Befehl einmal als root aus.",
+  "{version} (build {build})": "{version} (Build {build})",
+  "The Taskdesk version: the same on the server, the desktop app and the phone apps; the build counts up per platform": "Die Taskdesk-Version: dieselbe auf dem Server, in der Desktop-App und in den Handy-Apps; der Build zählt je Plattform hoch",
+  "Server {version}": "Server {version}",
+  "Taskdesk {version}": "Taskdesk {version}",
+  "Desktop app {version}": "Desktop-App {version}",
   // Settings › AI models: the vendor list with the subscription order (web/ModelsPage.tsx, web/SubscriptionOrder.tsx)
   "1 account": "1 Konto",
   "{n} accounts": "{n} Konten",

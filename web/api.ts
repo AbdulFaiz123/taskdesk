@@ -946,6 +946,8 @@ export type ServerUpdate = {
 };
 /** The running code and how far it is behind (server/serverversion.ts `VersionInfo`). */
 export type VersionInfo = {
+  /** The Taskdesk version (package.json), the same name on every platform (docs/RELEASING.md, "Version names"). */
+  version?: string;
   commit?: string;
   at?: number;
   behind?: { commits: number; days: number; latest: string; stale: boolean; checkedAt: number };

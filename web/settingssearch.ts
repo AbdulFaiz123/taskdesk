@@ -110,6 +110,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "care", label: "Offer a report when Taskdesk hits an error", words: "error crash automatic report" }, // i18n-ignore
   // Care (docs/care.md)
   { section: "care", label: "Keeps itself healthy", words: "care health self heal repair maintenance" }, // i18n-ignore
+  { section: "care", label: "Version", words: "version build number about release desktop app server which version" }, // i18n-ignore
   { section: "care", label: "Repair failures at once", words: "repair fix failed run gate paused stuck bot" }, // i18n-ignore
   { section: "care", label: "Nightly care", words: "nightly retro night maintenance update check" }, // i18n-ignore
   { section: "care", label: "Report problems in Taskdesk", words: "report upstream github issue pull request pr bug automatic" }, // i18n-ignore

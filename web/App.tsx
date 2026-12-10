@@ -157,6 +157,8 @@ type DesktopUpdater = {
   setUpdateChannel?: (c: UpdateChannel) => Promise<UpdateChannel | null>;
   updateProgress?: () => Promise<UpdateFeed | null>;
   onUpdateProgress?: (cb: (p: UpdateFeed | null) => void) => () => void;
+  /** This app's version as a person reads it, "0.3.3 (build 195)" (electron/appversion.cjs). */
+  appVersion?: () => Promise<{ version: string; build: number | null; label: string } | null>;
 };
 const desktopUpdater = () => (window as Window & { taskdeskApp?: DesktopUpdater }).taskdeskApp;
 const macUpdater = () => desktopUpdater()?.updateNow;
@@ -175,7 +177,7 @@ const srvBeforeOf = (): ServerBefore | undefined => {
 };
 import { dockOf, withNote } from "./dock.ts";
 import { DOCK_KEY } from "./Dock.tsx";
-import { behindLabel, updateLabel } from "./serverinfo.ts";
+import { appVersionLabel, behindLabel, serverVersionLabel, updateLabel } from "./serverinfo.ts";
 import { isTyping } from "./typing.ts";
 import { badgeClass } from "./ui/classes.ts";
 
@@ -1147,6 +1149,11 @@ export function App() {
   // How far the code this service runs is behind the newest Taskdesk (server/serverversion.ts). On a server it comes
   // with srvUpdate; on a Mac from /api/version every 30 minutes.
   const [localVersion, setLocalVersion] = useState<(VersionInfo & { channel?: UpdateChannel }) | null>(null);
+  // The desktop app's own version (Settings › Care › Version), the same name as the server's: "0.3.3 (build 195)".
+  const [desktopVersion, setDesktopVersion] = useState<{ version: string; build: number | null } | null>(null);
+  useEffect(() => {
+    desktopUpdater()?.appVersion?.().then((v) => setDesktopVersion(v ?? null)).catch(() => {});
+  }, []);
   useEffect(() => {
     if (server) return;
     const load = () => api.version().then(setLocalVersion).catch(() => {});
@@ -5159,6 +5166,20 @@ export function App() {
                       )}
                     </SetRow>
                   )}
+                  {(() => {
+                    // One version name on every platform (docs/RELEASING.md, "Version names"): the server's (or this
+                    // computer's) Taskdesk with the commit it runs, and this desktop app's with its build.
+                    const v = server ? srvUpdate?.version : localVersion;
+                    const running = serverVersionLabel(v?.version, v?.commit);
+                    const app = desktopVersion ? appVersionLabel(desktopVersion.version, desktopVersion.build) : null;
+                    if (!running && !app) return null;
+                    return (
+                      <SetRow label={tr("Version")} tip={tr("The Taskdesk version: the same on the server, the desktop app and the phone apps; the build counts up per platform")}>
+                        {running && <code>{server ? tr("Server {version}", { version: running }) : tr("Taskdesk {version}", { version: running })}</code>}
+                        {app && <code>{tr("Desktop app {version}", { version: app })}</code>}
+                      </SetRow>
+                    );
+                  })()}
                   {!server && localVersion?.channel && (
                     <ChannelPicker
                       value={localVersion.channel}
