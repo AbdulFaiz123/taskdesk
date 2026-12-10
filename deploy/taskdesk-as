@@ -41,8 +41,12 @@ umask 077
 
 ALLOW=/etc/taskdesk/people.allow
 RELAY=/usr/local/libexec/taskdesk-relay.mjs
+# The same relay in Go (native/go/cmd/taskdesk-relay, a few MB instead of ~110 MB of Node per session); preferred when
+# install-server.sh could build it. Both speak the same frames, so sessions of either kind attach across a deploy.
+RELAY_BIN=/usr/local/libexec/taskdesk-relay
 RELAY_DIR=/run/taskdesk-relay
 NODE=/usr/bin/node
+if [ -x "$RELAY_BIN" ]; then RELAY_CMD=("$RELAY_BIN"); else RELAY_CMD=("$NODE" "$RELAY"); fi
 SUDO_LIST=/etc/taskdesk/people.sudo
 
 die() { echo "taskdesk-as: $*" >&2; exit 2; }
@@ -102,7 +106,7 @@ case "$cmd" in
     IFS=: read -r _ _ uid gid _ _ _ <<<"$pw"
     [ "$uid" -ge 1000 ] && [ "$uid" -lt 60000 ] || die "refusing uid $uid for $person"
     exec setpriv --reuid="$uid" --regid="$gid" --clear-groups --no-new-privs -- \
-      "$NODE" "$RELAY" attach "$RELAY_DIR/$unit/sock" "$from"
+      "${RELAY_CMD[@]}" attach "$RELAY_DIR/$unit/sock" "$from"
     ;;
 
   purge)
@@ -197,7 +201,7 @@ while [ $# -gt 0 ]; do
     --relay)
       shift
       case "$mode" in claude|codex|agy) ;; *) die "--relay is for the modes claude, codex and agy (relay-modes)" ;; esac
-      [ -f "$RELAY" ] && [ -x "$NODE" ] || die "--relay: $RELAY or $NODE is missing"
+      [ -x "$RELAY_BIN" ] || { [ -f "$RELAY" ] && [ -x "$NODE" ]; } || die "--relay: $RELAY_BIN, or $RELAY with $NODE, is missing"
       relay=1
       ;;
     --secrets)
@@ -375,9 +379,9 @@ if [ "$relay" = 1 ]; then
     [ "$state" = deactivating ] || break
     sleep 0.1
   done
-  "${run[@]}" -- "$NODE" "$RELAY" serve "$RELAY_DIR/$unit/sock" -- "${child[@]}" </dev/null
+  "${run[@]}" -- "${RELAY_CMD[@]}" serve "$RELAY_DIR/$unit/sock" -- "${child[@]}" </dev/null
   exec setpriv --reuid="$uid" --regid="$(id -g "$person")" --clear-groups --no-new-privs -- \
-    "$NODE" "$RELAY" attach "$RELAY_DIR/$unit/sock" 0
+    "${RELAY_CMD[@]}" attach "$RELAY_DIR/$unit/sock" 0
 fi
 
 # exec: the wrapper is replaced by systemd-run (stdin untouched, no pipeline), so the child runs exactly once and its
