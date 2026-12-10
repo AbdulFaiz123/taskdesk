@@ -45,3 +45,15 @@ test('falls back to npx: no version, other version, not installed, --package', (
   assert.equal(npxBin(['-y', 'x@1.0.0', '--package', 'q'], root), null)
   assert.equal(npxBin(['-y', 'x@1.0.0'], path.join(root, 'missing')), null)
 })
+
+test('npm 10 cache: the package in dependencies with a caret, no _npx field', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'npx-'))
+  const dir = path.join(root, 'f6')
+  fs.mkdirSync(path.join(dir, 'node_modules', 'chrome-devtools-mcp'), { recursive: true })
+  fs.mkdirSync(path.join(dir, 'node_modules', '.bin'), { recursive: true })
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ dependencies: { 'chrome-devtools-mcp': '^1.13.0' } }))
+  fs.writeFileSync(path.join(dir, 'node_modules', 'chrome-devtools-mcp', 'package.json'), JSON.stringify({ name: 'chrome-devtools-mcp', version: '1.13.0', bin: { 'chrome-devtools-mcp': 'build/index.js' } }))
+  fs.writeFileSync(path.join(dir, 'node_modules', '.bin', 'chrome-devtools-mcp'), '')
+  assert.deepEqual(npxBin(['-y', 'chrome-devtools-mcp@1.13.0', '--x'], root), { command: path.join(dir, 'node_modules', '.bin', 'chrome-devtools-mcp'), args: ['--x'] })
+  assert.equal(npxBin(['-y', 'chrome-devtools-mcp@1.12.0'], root), null, 'another pinned version is not this install')
+})

@@ -503,7 +503,11 @@ export function npxBin(args, root = path.join(HOME, '.npm', '_npx')) {
   }
   for (const d of dirs) {
     const dir = path.join(root, d)
-    if (!readJson(path.join(dir, 'package.json'), {})._npx?.packages?.includes(spec)) continue
+    // npm 9 names the spec in `_npx.packages`; npm 10 only writes `dependencies: { name: "^1.2.3" }`. The installed
+    // version below must still be exactly the pinned one.
+    const meta = readJson(path.join(dir, 'package.json'), {})
+    const dep = meta.dependencies?.[name]
+    if (!meta._npx?.packages?.includes(spec) && !['', '^', '~', '='].some(p => dep === `${p}${version}`)) continue
     const pkg = readJson(path.join(dir, 'node_modules', name, 'package.json'), null)
     if (pkg?.version !== version) continue
     const bins = typeof pkg.bin === 'string' ? { [name.split('/').pop()]: pkg.bin } : pkg.bin ?? {}
