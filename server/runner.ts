@@ -121,6 +121,8 @@ type TurnOutcome = {
   ask: Extract<ChatEvent, { kind: 'ask' }> | null;
   done: Extract<ChatEvent, { kind: 'done' }> | null;
   lastText: string;
+  /** Texts this turn already said that a later message must not repeat (a done card held back by questionOnlyDone). */
+  said?: string[];
   error: string | null;
   aborted: boolean;
   /** Codex reported a 401 (signed out) in its event stream: its stderr then holds only transport errors. */
@@ -2474,7 +2476,7 @@ function handleCodexEvent(taskId: string, provider: Provider, e: ThreadEvent, ou
       // Codex sometimes sends the same message twice in one turn (two items, same text): show it once. After ask_user
       // or report_done it often says the card again (its question, the done summary in other words): the card shows
       // that already (cardecho.ts). A message with new content after a card still shows.
-      if (done && item.text.trim() && item.text.trim() !== outcome.lastText.trim() && !echoesCard(item.text, cardTexts(outcome.ask, outcome.done))) {
+      if (done && item.text.trim() && item.text.trim() !== outcome.lastText.trim() && !echoesCard(item.text, [...cardTexts(outcome.ask, outcome.done), ...(outcome.said ?? [])])) {
         addEvent(taskId, { kind: 'assistant', text: item.text });
         outcome.lastText = item.text;
       }
@@ -3080,6 +3082,11 @@ function handleMessage(taskId: string, m: SDKMessage, run: Run, toolEvents: Map<
     for (const block of m.message.content) {
       if (block.type === 'text' && block.text.trim()) {
         broadcast({ type: 'delta-clear', taskId });
+        // After a card of this turn (ask_user, report_done, or a done card held back by questionOnlyDone) the agent
+        // often says it again: the same text as its last message, or the card's text (cardecho.ts). The chat shows
+        // that already (#1181). A message with new content after a card still shows.
+        const said = [...cardTexts(outcome.ask, outcome.done), ...(outcome.said ?? [])];
+        if (said.length && (block.text.trim() === outcome.lastText.trim() || echoesCard(block.text, said))) continue;
         addEvent(taskId, { kind: 'assistant', text: block.text });
         outcome.lastText = block.text;
       } else if (block.type === 'tool_use') {
@@ -4472,6 +4479,18 @@ export function askBeforeAnswer(taskId: string): boolean {
   if (!cardBeforeAnswer(getEvents(taskId), run.askedIds)) return false;
   run.answerFirst = true;
   return true;
+}
+
+/** report_done in a question-only turn ("question only", mode wait) on a task whose done card stands (#1181): the
+ *  answer is the chat text and the done card from before shows again under it (settleTurn, `asks`), so a new done card
+ *  would only say the answer a second time. 'no-answer': nothing in the chat yet (the agent writes the answer first);
+ *  'keep': no new card. Its summary and the answer count as said: a message after it that repeats them stays out. */
+export function questionOnlyDone(taskId: string, summary: string): 'no-answer' | 'keep' | null {
+  const run = running.get(taskId);
+  if (!run || run.mode !== 'wait' || run.before?.pending !== 'done') return null;
+  if (!run.outcome.lastText.trim()) return 'no-answer';
+  run.outcome.said = [...(run.outcome.said ?? []), summary, run.outcome.lastText];
+  return 'keep';
 }
 
 // ---- Service stop (server mode): end sessions at a safe point, go on after the restart ----

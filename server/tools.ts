@@ -28,7 +28,7 @@ import { type AskEv, answerFirst, commandNotShown, replacedUnseen, sudoCardError
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
-import { askBeforeAnswer, closableAsks, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
+import { askBeforeAnswer, closableAsks, questionOnlyDone, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { jobConnectors } from './schedgate.ts';
 import { addJob, checkCron } from './addjob.ts';
 import { workText } from './worklist.ts';
@@ -509,6 +509,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         }
         const bad = (args.next_steps ?? []).length - steps.length;
         if (bad) return text(`A next step of kind "new" needs a prompt that stands on its own, one of kind "remind" an \`at\` in the future (${AT_HELP}). Call report_done again.`, true);
+        // A question only on a done task (#1181): the chat answer is the reply and the done card from before shows
+        // again under it; a new done card would say the answer a second time.
+        const held = questionOnlyDone(taskId, args.summary);
+        if (held === 'no-answer') return text(`${n} only asked a question (question only): answer it in plain chat text first, in full. The done card from before stays; no new card. Then end your turn.`, true);
+        if (held === 'keep') return text(`Not shown: ${n} only asked a question (question only), and the done card from before shows again under your answer. Your chat answer is the whole reply; do not repeat it. End your turn now.`);
         // Done means shipped: no done card (it has Archive) while a PR it names is still open.
         const prs = prRefs([args.summary, ...(args.links ?? []).map((l) => l.url)]);
         if (prs.length) {
