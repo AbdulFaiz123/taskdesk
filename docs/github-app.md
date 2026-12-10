@@ -26,9 +26,10 @@ On GitHub: **Settings › Developer settings › GitHub Apps › New GitHub App*
 - **Webhook:** turn off **Active**; Taskdesk needs no webhook.
 - **Permissions:** the same as Taskdesk Agents.
   - Repository permissions: **Contents**, **Pull requests**, **Issues**, **Workflows**, **Actions** and **Commit statuses**: Read and write. **Checks**: Read-only. **Metadata**: Read-only (GitHub sets it).
+  - **Repository creation**: Read and write (agents can create a new repository for you; leave it off if you do not want that).
   - Account permissions: **Starring**: Read and write (only for "Star Taskdesk on GitHub"; leave it off if you do not want it).
   - No **Administration**: agents cannot change a repository's settings, delete it or add collaborators.
-  - Taskdesk Agents' install page (github.com/apps/taskdesk-agents › Install) shows the list it asks for today, repository creation included; match it. The list in the header of `kit/lib/github.mjs` is the same.
+  - No webhook events. This list matches what Taskdesk Agents has (checked against `gh api /apps/taskdesk-agents` on 2026-12-10: actions, checks read, contents, issues, metadata read, pull requests, repository creation, starring, statuses, workflows) and the header of `kit/lib/github.mjs`.
 - **Where can this GitHub App be installed:** "Only on this account" for one person or one organization; "Any account" when people sign in with accounts of several organizations.
 - **Client secret and private key:** none needed. Do not generate them for Taskdesk; the device flow and its token renewal work with the client ID alone.
 
