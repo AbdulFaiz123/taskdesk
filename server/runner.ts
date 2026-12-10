@@ -5122,6 +5122,12 @@ export const approvalDeps: ApprovalDeps = {
     patchEvent(taskId, ask.id, { approval: { ...ask.approval, done: Date.now() } });
     void send(taskId, approvedNote(ask, ownerName(getTask(taskId))), 'continue', 'system', ask.id);
   },
+  // No message to the agent: a fresh request now would end too while nobody looks. The card says it expired and its
+  // "New request" option asks the agent for one when the person is there.
+  expired: (taskId, ask) => {
+    patchEvent(taskId, ask.id, { approval: { ...ask.approval, expired: Date.now() } });
+    activity(taskId, 'access', `Approval request expired: ${ask.approval.label ?? ask.question}`);
+  },
 };
 
 const JOB_TITLE_SYSTEM = 'You name scheduled jobs. Answer with only a short name for the job: 2 to 5 words, title case not needed, no quotes, no emoji, no period. Say what the job does, e.g. "Slack watch", "Weekly outbound report", "Morning summary", "Travel watch". Leave out the bot or assistant name.';

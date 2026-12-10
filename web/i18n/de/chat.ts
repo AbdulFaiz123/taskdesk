@@ -277,6 +277,8 @@ export const DE_CHAT: Record<string, string> = {
   'Approve with passkey': 'Mit Passkey freigeben',
   'this card closes by itself once you approved': 'diese Karte schließt sich von selbst, sobald du freigegeben hast',
   'tap Approved below when you are done': 'tippe unten auf „Freigegeben“, wenn du fertig bist',
+  'The request on {host} expired at {time}. Pick New request below for a fresh one.': 'Die Anfrage auf {host} ist um {time} abgelaufen. Wähle unten „New request“ für eine neue.',
+  'valid until {time}': 'gültig bis {time}',
   'Sign in in the server browser · ⇧B': 'Im Server-Browser anmelden · ⇧B',
   'Open the server browser': 'Server-Browser öffnen',
   'Sends this option with your text from the reply box as a note': 'Sendet diese Option mit deinem Text aus dem Antwortfeld als Notiz',

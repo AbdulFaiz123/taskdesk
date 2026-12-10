@@ -26,7 +26,7 @@ import { Router } from './routes/router.ts';
 import { type AskEv, answerFirst, sudoCardError } from './asks.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
-import { approvedOption, parseApproval } from './approval.ts';
+import { approvedOption, parseApproval, renewOption } from './approval.ts';
 import { askBeforeAnswer, closableAsks, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { jobConnectors } from './schedgate.ts';
 import { addJob, checkCron } from './addjob.ts';
@@ -325,7 +325,12 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
             check: z
               .string()
               .optional()
-              .describe(`An https address that answers 2xx once ${n} approved and 404 (or any non-2xx) before, e.g. the guard's proof of this request (https://<guard>/api/proof/<id>). Taskdesk asks it every 5 s while the card is open; on 2xx the card closes by itself and you get a message to continue. Leave it out when there is none: then watch the state yourself and close the card with close_question.`),
+              .describe(`An https address that answers 2xx once ${n} approved, 410 Gone once the request expired or was refused, and 404 (or any other non-2xx) while it waits, e.g. the guard's proof of this request (https://<guard>/api/proof/<id>). Taskdesk asks it while the card is open; on 2xx the card closes by itself and you get a message to continue. Leave it out when there is none: then watch the state yourself and close the card with close_question.`),
+            expires: z
+              .string()
+              .optional()
+              .describe(`When the site's request ends, ISO 8601 with a zone (e.g. "2026-12-10T09:00:00Z"); or give minutes. Always set one of them when the site says how long a request lasts: from then on the card tells ${n} it expired instead of opening a page with nothing to approve.`),
+            minutes: z.number().optional().describe("How many minutes from now the site's request stays valid (instead of expires)."),
           })
           .optional()
           .describe(`A passkey (WebAuthn) approval on a page of another site that only ${n} can give: a production guard, a release OK, a shell window. The card shows "<label> waits for your passkey" with one button that opens the page inside the Taskdesk app on the device ${n} uses (phone: an in-app browser sheet; desktop app: a small window; web: a popup), and the task shows "Passkey" in the lists. Use it for every such approval instead of putting the link into \`links\`; never open it in the server browser yourself.`),
@@ -355,7 +360,7 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const loginOption = login ? [{ label: 'Signed in', reply: `I signed in to ${host} in the server browser. Continue.` }] : [];
         const approval = args.approval === undefined ? null : parseApproval(args.approval);
         if (typeof approval === 'string') return text(`${approval} Call ask_user again.`, true);
-        const approvalOption = approval ? [approvedOption(n)] : [];
+        const approvalOption = approval ? [approvedOption(n), renewOption(n)] : [];
         const ev = addEvent(taskId, {
           kind: 'ask',
           question: args.question,
@@ -397,8 +402,13 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         const replaced = older.length
           ? `\nOnly one card is open at a time, so this card replaced your earlier open ${older.length === 1 ? 'card' : 'cards'}:\n${older.map((a) => `- ${a.question}`).join('\n')}\nIf ${n} must still answer one of them and this card does not ask it, call ask_user once more with everything on one card. Else end your turn.`
           : '';
-        const watch = approval?.check ? ` Taskdesk asks ${approval.check} every few seconds and sends you a message as soon as it answers 2xx (the card then closes by itself).` : approval ? ` There is no \`check\` address, so nothing closes the card by itself: when you see the approval went through, close the card with close_question.` : '';
-        return text(`Shown to ${n}. End your turn now. Their answer comes as the next message.${watch}${replaced}`);
+        const watch = approval?.check ? ` Taskdesk asks ${approval.check} while the card is open and sends you a message as soon as it answers 2xx (the card then closes by itself).` : approval ? ` There is no \`check\` address, so nothing closes the card by itself: when you see the approval went through, close the card with close_question.` : '';
+        const life = approval
+          ? approval.expires
+            ? ` The card says the request expired after ${new Date(approval.expires).toISOString()}; when ${n} then picks "New request", make a new one and put the card up again.`
+            : ` The card does not know when the site's request ends: if the site says (e.g. "valid for 1 hour"), call ask_user again with approval.expires or approval.minutes. If ${n} picks "New request", make a new request and put the card up again.`
+          : '';
+        return text(`Shown to ${n}. End your turn now. Their answer comes as the next message.${watch}${life}${replaced}`);
       },
     ),
     closeQuestionTool(taskId, n, outcome),
