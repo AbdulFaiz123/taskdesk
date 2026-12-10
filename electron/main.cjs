@@ -1659,10 +1659,15 @@ function menu() {
     },
     {
       label: L('Window'),
+      // role 'window' makes it the Mac's Window menu: macOS adds its own entries (Move & Resize, Fill, Center) and the
+      // window list. Zoom and Bring All to Front exist only on the Mac.
+      ...(MAC ? { role: 'window' } : {}),
       submenu: [
         ...(PRIVATE_URL ? [{ label: L('Private Sessions (Only This Computer)'), accelerator: 'Alt+Cmd+P', click: () => openPrivate() }, { type: 'separator' }] : []),
         role('minimize', 'Minimize'),
+        ...(MAC ? [role('zoom', 'Zoom')] : []),
         role('close', 'Close Window'),
+        ...(MAC ? [{ type: 'separator' }, role('front', 'Bring All to Front')] : []),
       ],
     },
     // Report a Bug (⇧Q, ⌘K): the page's report dialog (web/BugReport.tsx), with a picture of the window (window:capture).

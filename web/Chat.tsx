@@ -20,6 +20,7 @@ import {
   type RemindFrom,
   type RewindPreview,
   type Task,
+  isViewOnly,
 } from "./api.ts";
 import { remindAtOf } from "./when.ts";
 import { pickName, splitPicks, type PickedShown } from "./picker.ts";
@@ -2083,6 +2084,9 @@ export function Chat(props: {
   }, [composing]);
 
   const send = () => {
+    // Offline (view only): the reply box still takes text, kept as this task's draft; it goes out only when the
+    // service is back, by the person's own send (#1185).
+    if (isViewOnly()) return flashNote(tr("Offline: your reply stays in the box. Send it once Taskdesk is reachable again."));
     if (voice.recording) return void voice.stop().then(sendVoice);
     if (!canSend) return;
     const own = asking ? null : slashAction(draft.trim(), slashes);

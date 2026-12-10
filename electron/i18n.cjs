@@ -88,6 +88,8 @@ const DE = {
   'Zoom In': 'Vergrößern',
   'Zoom Out': 'Verkleinern',
   Minimize: 'Minimieren',
+  Zoom: 'Zoomen',
+  'Bring All to Front': 'Alle nach vorne bringen',
   'Close Window': 'Fenster schließen',
 
   // View › Dictation (dictation.cjs)

@@ -128,7 +128,7 @@ import { Badge, Button, CloseX, Dot, Empty, IconButton, Segmented } from "./ui.t
 import { builderPrompt } from "./botdir.ts";
 import { emptyNav, visit as navVisit, step as navStep, canBack as navCanBack, canForward as navCanForward, type NavStack } from "./navstack.ts";
 import { parseRoute, routeHash, sameRoute, type Route } from "./route.ts";
-import { catalogEntries, searchSettings, settingsRows } from "./settingssearch.ts";
+import { catalogEntries, hitWhere, searchSettings, settingsRows } from "./settingssearch.ts";
 import { BrowserNotify, WebPushRow, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { MemoryPage } from "./Memory.tsx";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
@@ -2421,11 +2421,11 @@ export function App() {
     setCreating(false);
     if (routeRef.current.page !== "todos") go({ page: "todos" });
   };
-  const openBot = (id: string) => {
+  const openBot = (id: string, made?: Task) => {
     setCreating(false);
     setBotsBoard(false);
     leaveListPage();
-    const t = tasks.find((x) => x.id === id);
+    const t = tasks.find((x) => x.id === id) ?? made;
     if (t) setTab(viewOf(t, Date.now()));
     setSelected(id);
     setPhoneChat(true);
@@ -2444,7 +2444,10 @@ export function App() {
     });
     go({ page: "home" }, true);
     flash(tr("Your Bot is setting itself up: it picks its name and face and asks only what it can't find out."));
-    openBot(t.id);
+    // The new task is not in the list yet: put it in now, so its tab opens and the selection does not move on to
+    // another task before the next list comes (#1185).
+    setTasks((l) => (l.some((x) => x.id === t.id) ? l : [t, ...l]));
+    openBot(t.id, t);
   };
   // The setup task shows the setup checklist in the details panel's column (SetupRail), whether or not details are on.
   const setupTaskOpen = !!task && !!setupList?.setupTask && task.id === setupList.setupTask;
@@ -5681,7 +5684,7 @@ export function App() {
   // ⌘K finds settings rows too (web/settingssearch.ts): typed only, below the commands.
   const settingRows = settingsRows(settingsSections, searchCtx, catalogEntries(mp));
   const settingCommands = (q: string): PaletteCommand[] =>
-    searchSettings(q, settingRows, 8).map((h) => ({ id: `setting:${h.key}`, label: h.isSection ? `${h.label} settings` : h.label, group: "Settings", hint: [h.sectionLabel, h.group].filter((x) => x && x !== h.label).join(" › ") }));
+    searchSettings(q, settingRows, 8).map((h) => ({ id: `setting:${h.key}`, label: h.isSection ? `${h.label} settings` : h.label, group: "Settings", hint: h.isSection ? "" : hitWhere(h) }));
   // ⌘K finds a task by its pull request: a PR number, "repo#123" or the PR's link (web/prs.ts, Task.prs).
   const prTaskCommands = (q: string): PaletteCommand[] => {
     const pr = prQuery(q);

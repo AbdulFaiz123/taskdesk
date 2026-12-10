@@ -117,7 +117,7 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
   const local = s.models
     .filter((m) => m.role || m.state === "installed" || m.active)
     .sort((a, b) => (a.role ? Object.keys(ROLE).indexOf(a.role) : 9) - (b.role ? Object.keys(ROLE).indexOf(b.role) : 9));
-  const serverValue = p.engine === "cloud" && p.cloud ? `cloud:${p.cloud.provider}` : p.engine === "local" && p.model ? `local:${p.model}` : p.engine === "apple" || p.engine === "off" ? p.engine : "";
+  const serverValue = p.engine === "cloud" && p.cloud ? `cloud:${p.cloud.provider}` : p.engine === "local" && p.model ? `local:${p.model}` : p.engine === "apple" || p.engine === "off" || p.engine === "auto" ? p.engine : "";
   const value = mac?.on ? "mac:apple" : serverValue;
   const MAC_WHY = { "needs-macos-26": tr("Needs macOS 26"), "not-in-build": tr("Not in this version of the desktop app yet"), "mac-only": "" } as const;
   const appleOptions: SelectOption[] = mac
@@ -141,7 +141,28 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
     : s.apple.available
       ? [{ value: "h:apple", label: tr("On this Mac"), heading: true, disabled: true }, { value: "apple", label: APPLE, icon: <I.laptop /> }]
       : [];
+  // Automatic (the default) names what it uses now: a downloaded model, the server's whisper.cpp or a cloud key.
+  const autoName = s.route.engine === "none" || s.route.engine === "off" ? "" : s.route.label;
+  const autoOption: SelectOption[] =
+    p.engine === "auto"
+      ? [
+          {
+            value: "auto",
+            label: autoName ? (
+              <span className="speech-opt">
+                {tr("Automatic")}
+                <span className="speech-opt-sub">{autoName}</span>
+              </span>
+            ) : (
+              tr("Automatic")
+            ),
+            short: autoName ? `${tr("Automatic")} · ${autoName}` : tr("Automatic"),
+            icon: <I.mic />,
+          },
+        ]
+      : [];
   const options: SelectOption[] = [
+    ...autoOption,
     { value: "off", label: tr("Off"), icon: <I.micOff /> },
     ...appleOptions,
     ...(s.supported && local.length

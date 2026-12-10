@@ -1670,9 +1670,10 @@ body.has-netbar .app { height: calc(100% - var(--netbar-h)); }
 .dock-archive-row .dock-archive { flex: none; }
 .dock-archive-row .dock-hint { margin: 0; }
 
-/* No connection to the service (App.tsx, api.ts setViewOnly): the last copy shows, but the reply box, the
-   open cards and New task (also a .composer) cannot be used until it is back. */
-body.view-only .composer, body.view-only .dock { opacity: 0.55; pointer-events: none; }
+/* No connection to the service (App.tsx, api.ts setViewOnly): the last copy shows, but the open cards and New task
+   (.composer.big) cannot be used until it is back. A task's reply box still takes text (its draft, kept per task);
+   only sending waits (Chat.tsx send; its dimmed Send is in css/offline-reply.css). */
+body.view-only .composer.big, body.view-only .dock { opacity: 0.55; pointer-events: none; }
 
 /* Settings (⌘,, web/Settings.tsx): one screen over the whole window. Left the sections, right the open one,
    like the Mac's own settings windows. The heavy sections are the old dialogs, drawn flat (.dialog.embedded). */
