@@ -817,7 +817,7 @@ export function InboxThreadPane(props: {
   const box = useRef<HTMLTextAreaElement>(null);
   const toBox = useRef<HTMLInputElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
-  // J/K and the next conversation after Done or Send stay in the view and channel picked in the list.
+  // J/K and the next conversation after Done stay in the view and channel picked in the list.
   const list = useMemo(() => {
     const k = readKept<InboxView | "channels">("inbox:view", "inbox");
     const s = readKept<string | null>("inbox:source", null);
@@ -942,11 +942,13 @@ export function InboxThreadPane(props: {
         // Gmail and Slack answer with the result at once; other channels hand it to the agent ("sending").
         if (r?.draft?.state === "failed") return flash(tr("Not sent: {error}", { error: r.draft.error ?? tr("failed") }));
         flash(r?.draft?.state === "sending" ? tr("Sending via {via}…", { via }) : tr("Sent via {via}", { via }));
-        goNext();
+        // The conversation stays open: the sent message shows in it (J or Esc moves on).
+        if (r) setFull(r);
+        setCompose({ mode: "all" });
       },
       (e: Error) => (setPosting(false), flash(e.message)),
     );
-  }, [t, draft, source, flash, goNext, tr, compose, fwdText, isMail, full, mail]);
+  }, [t, draft, source, flash, tr, compose, fwdText, isMail, full, mail]);
   const saveDraft = useCallback(() => {
     if (!t || !dirty) return;
     const old = t.draft?.text ?? null;
