@@ -1877,8 +1877,8 @@ export function Chat(props: {
     }
   };
   // Instant: the message goes from the chat at once (App's onCancelQueued); a failed call brings it back.
-  // Send now answers at once: the message shows "Sent now" (no spinner, no wait for the call) until the agent reads it
-  // (the server marks it too). Only a real failure brings Send now back; "the agent has it already" is no failure.
+  // Send now answers at once: the button goes and the message shows as a normal one (no label, no wait for the call;
+  // the server marks it too). Only a real failure brings Send now back; "the agent has it already" is no failure.
   const [sendingNow, setSendingNow] = useState<Set<string>>(() => new Set());
   const sendNow = (eventId: string) => {
     setSendingNow((s) => new Set(s).add(eventId));
@@ -2342,9 +2342,6 @@ export function Chat(props: {
           <div className="msg-actions show">
             <span className="msg-queued" data-tip={tr("Shown now; it reaches the server in the background")}>{tr("Sending")}</span>
           </div>
-        )}
-        {ev.queued && (ev.sendingNow || sendingNow.has(ev.id)) && (
-          <span className="queued-send busy" data-tip={tr("The agent's current step is being stopped; it reads this at once")}>{tr("Sent now")}</span>
         )}
         {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
           <button type="button" className="queued-send" onClick={() => sendNow(ev.id)} data-tip={tr("Queued: the agent reads it at its next step. Send now stops its current step and sends this at once")}>
