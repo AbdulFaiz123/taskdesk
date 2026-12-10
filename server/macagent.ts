@@ -343,10 +343,37 @@ function connect(server: string) {
     status.since = null;
     if (code === 4403) status.error = 'The server did not allow this Mac.';
     if (stopped) return;
-    timer = setTimeout(() => connect(server), retry);
+    timer = setTimeout(() => reconnect(server), retry);
     timer.unref();
-    retry = Math.min(retry * 2, 60_000);
+    retry = Math.min(retry * 2, maxRetry(server));
   });
+}
+
+/**
+ * The address a reconnect goes to: the one saved now (read again each time), else the last one. On the Taskdesk
+ * network the address is the desktop app's proxy, http://127.0.0.1:<port> from server.json, and an app that restarts
+ * (an update) may take another port when the last run's helper still holds the old one: a reconnect to the old port
+ * would never reach the server again (#919).
+ */
+export function reconnectTarget(last: string, saved: string | null): string {
+  return saved ?? last;
+}
+
+/** The longest wait between reconnects: short for the app's proxy on this computer (a refused connect costs nothing
+ *  and the app is back within seconds after a restart), a minute for a server out on the network. */
+export function maxRetry(server: string): number {
+  return /^https?:\/\/127\.0\.0\.1:\d+$/.test(server) ? 10_000 : 60_000;
+}
+
+function reconnect(last: string) {
+  if (stopped) return;
+  const next = reconnectTarget(last, channelServer());
+  if (next !== last) {
+    console.log(`[mac channel] the server's address changed: ${last} -> ${next}`);
+    status.server = next;
+    retry = 2_000;
+  }
+  connect(next);
 }
 
 export type RunResult = { exitCode: number | null; output: string; ms: number; error?: string };
