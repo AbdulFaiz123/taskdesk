@@ -665,7 +665,8 @@ const rawApi = {
   moveJob: (id: string, jobId: string, to: string) => call('POST', `/api/tasks/${id}/move-job`, { jobId, to }),
   nameJob: (id: string, jobId: string, title: string) => call('POST', `/api/tasks/${id}/name-job`, { jobId, title }),
   /** A new time for a scheduled job (the Scheduled page's Edit schedule): a 5-field cron, local time; the same checks as a new job. */
-  cronJob: (id: string, jobId: string, cron: string) => call('POST', `/api/tasks/${id}/name-job`, { jobId, cron }),
+  // `tz`: the new time is read on this app's wall clock (server/cronzone.ts, #1170), like a reminder's (#949).
+  cronJob: (id: string, jobId: string, cron: string) => call('POST', `/api/tasks/${id}/name-job`, { jobId, cron, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   /** A Bot's work list: its one-off items (Backlog, In progress, Done) and its routines with their last run. */
   work: (id: string) => call<{ work: WorkItem[]; routines: { id: string; title: string | null; about: string | null; cron: string; nextRunAt: number | null; lastRunAt: number | null; last: JobLast | null; paused: boolean }[] }>('GET', `/api/tasks/${id}/work`),
   /** Add (no id: title needed), change (id + the fields to change; "" clears note, from, url) or remove (id + remove: true) one work item. */
@@ -845,6 +846,8 @@ const rawApi = {
    *  desktop app window is open: then walk the person through docs/deploy.md (Make a setup token) instead. */
   openCreateServer: (provider?: string, size?: string) => call<{ ok: boolean; preset: { provider?: string; size?: string }; note: string }>('POST', '/api/setup/create-server', { provider, size }),
   settings: () => call<Settings>('GET', '/api/settings'),
+  /** The app reports the person's time zone (server/cronzone.ts): their scheduled jobs run on its wall clock. */
+  setTimeZone: (timeZone: string) => call<Settings>('POST', '/api/settings', { timeZone }),
   /** The GitHub star prompt (StarPrompt.tsx): done = the person starred or closed it before. */
   githubStar: () => call<{ repo: string; done: 'dismissed' | 'starred' | null; starred: boolean }>('GET', '/api/github-star'),
   githubStarNow: () => call<{ ok: boolean; repo: string }>('POST', '/api/github-star', { action: 'star' }),
@@ -1136,7 +1139,7 @@ export type MemoryState = { mode: MemoryMode; setting: MemoryMode; dir: string; 
 export type Language = 'en' | 'de';
 /** The order of the person's subscriptions (Claude, ChatGPT, Google) for Automatic and when one runs out (server/fallback.ts). */
 export type Fallback = { by: 'order' | 'room'; order: string[] };
-export type Settings = { fallback?: Fallback; name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; gitSeen?: boolean; favorites?: Favorite[] };
+export type Settings = { fallback?: Fallback; /** the person's time zone as their app reported it (server/cronzone.ts) */ timeZone?: string | null; name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; gitSeen?: boolean; favorites?: Favorite[] };
 /** A model the person starred in the model picker (server/settings.ts Favorite). */
 export type Favorite = { provider: string; model: string };
 /** How the sidebar lists tasks (server/settings.ts Sidebar). */

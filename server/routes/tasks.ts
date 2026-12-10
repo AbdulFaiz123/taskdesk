@@ -17,6 +17,7 @@ import { modelFor } from './accounts.ts';
 import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
+import { jobZone, timeLabel, zoneOrNull } from '../cronzone.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, label as modelLabel } from '../providers.ts';
@@ -57,17 +58,7 @@ import { claudeCodeReply } from '../movedsignin.ts';
 /** What a request to /api/tasks/<id>/<action> does, for authz.ts. */
 /** A reminder time for an activity row: "Mon 21 Nov, 09:00", in the time zone of the app that set it (`tz`), else
  *  the server's. */
-export function remindLabel(at: number, tz?: unknown): string {
-  const opts: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
-  if (typeof tz === 'string' && tz) {
-    try {
-      return new Date(at).toLocaleString('en-GB', { ...opts, timeZone: tz });
-    } catch {
-      // Not a time zone this server knows: the server's own below.
-    }
-  }
-  return new Date(at).toLocaleString('en-GB', opts);
-}
+export const remindLabel = (at: number, tz?: unknown): string => timeLabel(at, tz);
 
 /**
  * When a reminder fires and what it does then, from a request: `until` (ms), or `at` (text, remindAtOf), with an
@@ -840,8 +831,9 @@ export function register(router: Router) {
           }
         }
         if (repeat) {
-          addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id) });
-          updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", local time). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
+          // The app sends its time zone (`tz`), like a reminder (#949): "Every day 9:00" is 9:00 where the person is (#1170).
+          const { tz } = addJob(task.id, { cron: repeat.cron, prompt, fresh: true, connectors: null, about: repeat.about, by: byOf(ctx, task.id), tz: body.tz, ranNow: true });
+          updateTask(task.id, { notes: [`[Taskdesk: ${userName(task.owner ?? currentPerson())} set this task to repeat (cron "${repeat.cron}", ${tz ? `time zone ${tz}` : 'the server\'s time zone'}). This first run is now; later runs start by themselves as fresh sessions with the same message. Do not call schedule for it again.]`] });
         }
         if (voice) claimVoice(voice.id, task.id);
         // With a voice message the summary, the folder and the place wait for its transcript (the task's text).
@@ -1447,12 +1439,15 @@ export function register(router: Router) {
           }
           if (body.cron !== undefined) {
             // A new time for the job: the same checks as the schedule tool (valid, recurring, a gate when more than hourly).
-            const c = checkCron(typeof body.cron === 'string' ? body.cron : '', patch.gate ?? job.gate);
+            // A new time is read on the wall clock of the app that sets it (`tz`), else the job's own or the person's zone.
+            const tz = zoneOrNull(body.tz) ?? jobZone(task, job);
+            const c = checkCron(typeof body.cron === 'string' ? body.cron : '', patch.gate ?? job.gate, tz);
             if (!c.ok && c.why === 'often') return json(res, 400, { error: 'This cron runs more than once an hour: give the job a gate first.' });
             if (!c.ok) return json(res, 400, { error: c.why === 'one-date' ? 'This cron fires on one date only: a job repeats.' : 'Invalid cron. Use 5 fields: minute hour day-of-month month day-of-week.' });
             if (jobs.some((j) => j.id !== job.id && j.cron === c.cron)) return json(res, 409, { error: `This task already has a job at ${c.cron}.` });
             patch.cron = c.cron;
             patch.nextRunAt = c.next;
+            if (tz) patch.tz = tz;
           }
           updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, ...patch } : j)) } });
           if (patch.cron) activity(task.id, 'schedule', `New time for ${job.title ?? job.cron}: ${patch.cron}`, { by: byOf(ctx, task.id) });
@@ -1471,7 +1466,7 @@ export function register(router: Router) {
           const job = jobs.find((j) => j.id === body.jobId);
           if (!job) return json(res, 404, { error: 'No such scheduled run.' });
           // A time that passed while it was paused is not made up: the next run is the next time of its cron.
-          const nextRunAt = job.nextRunAt > Date.now() ? job.nextRunAt : (nextCron(job.cron, Date.now()) ?? job.nextRunAt);
+          const nextRunAt = job.nextRunAt > Date.now() ? job.nextRunAt : (nextCron(job.cron, Date.now(), jobZone(task, job)) ?? job.nextRunAt);
           updateTask(task.id, { workflow: { jobs: jobs.map((j) => (j.id === job.id ? { ...j, paused: null, failures: 0, nextRunAt } : j)) } });
           activity(task.id, 'schedule', `Resumed the job ${job.cron}`, { by: byOf(ctx, task.id) });
           return json(res, 200, { ok: true });

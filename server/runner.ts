@@ -30,6 +30,7 @@ import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
 import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksQuestion, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
+import { jobZone, nextCron } from './cronzone.ts';
 import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
 import { viewOf } from '../web/view.ts';
 import { isPriority } from '../web/priority.ts';
@@ -4927,63 +4928,8 @@ export async function resumeOnFallback(): Promise<number> {
 
 // ---- Remind and workflows: Taskdesk's own clock (session crons die with the session process) ----
 
-/** Next time (ms) a 5-field cron matches, after `from`. Local time. Null when the cron is invalid. */
-export function nextCron(expr: string, from: number): number | null {
-  const f = expr.trim().split(/\s+/);
-  if (f.length !== 5) return null;
-  const parse = (field: string, min: number, max: number): Set<number> | null => {
-    const out = new Set<number>();
-    for (const part of field.split(',')) {
-      const m = part.match(/^(\*|\d+(?:-\d+)?)(?:\/(\d+))?$/);
-      if (!m) return null;
-      const step = m[2] ? Number(m[2]) : 1;
-      let lo = min;
-      let hi = max;
-      if (m[1] !== '*') {
-        const [a, b] = m[1].split('-').map(Number);
-        lo = a;
-        hi = b ?? (m[2] ? max : a);
-      }
-      if (step < 1 || lo < min || hi > max || lo > hi) return null;
-      for (let v = lo; v <= hi; v += step) out.add(v);
-    }
-    return out;
-  };
-  const min = parse(f[0], 0, 59);
-  const hour = parse(f[1], 0, 23);
-  const dom = parse(f[2], 1, 31);
-  const mon = parse(f[3], 1, 12);
-  const dow = parse(f[4].replace(/\b7\b/g, '0'), 0, 6);
-  if (!min || !hour || !dom || !mon || !dow) return null;
-  const domAny = f[2] === '*';
-  const dowAny = f[4] === '*';
-  const d = new Date(from);
-  d.setSeconds(0, 0);
-  d.setMinutes(d.getMinutes() + 1);
-  for (let i = 0; i < 200_000; i++) {
-    if (!mon.has(d.getMonth() + 1)) {
-      d.setMonth(d.getMonth() + 1, 1);
-      d.setHours(0, 0, 0, 0);
-      continue;
-    }
-    const dayOk = domAny && dowAny ? true : domAny ? dow.has(d.getDay()) : dowAny ? dom.has(d.getDate()) : dom.has(d.getDate()) || dow.has(d.getDay());
-    if (!dayOk) {
-      d.setDate(d.getDate() + 1);
-      d.setHours(0, 0, 0, 0);
-      continue;
-    }
-    if (!hour.has(d.getHours())) {
-      d.setHours(d.getHours() + 1, 0, 0, 0);
-      continue;
-    }
-    if (!min.has(d.getMinutes())) {
-      d.setMinutes(d.getMinutes() + 1, 0, 0);
-      continue;
-    }
-    return d.getTime();
-  }
-  return null;
-}
+/** Next time (ms) a 5-field cron matches, in a time zone (cronzone.ts, #1170). */
+export { nextCron };
 
 const MIN_GAP = 5 * 60_000;
 
@@ -5028,7 +4974,7 @@ export function tick() {
     // (up to 2 h) while this task's own scheduled run is going; busy for another reason, they are skipped.
     const job = due[0];
     const waits = (j: (typeof jobs)[number]) => (free ? j.id !== job.id : scheduledRuns.has(t.id)) && now - j.nextRunAt < 2 * 3_600_000;
-    const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000)) ?? now + 3_600_000, lastRunAt: free && !j.gate ? now : j.lastRunAt } : j));
+    const next = jobs.map((j) => (j.nextRunAt <= now && !j.paused && !waits(j) ? { ...j, nextRunAt: nextCron(j.cron, Math.max(now, now + MIN_GAP - 60_000), jobZone(t, j)) ?? now + 3_600_000, lastRunAt: free && !j.gate ? now : j.lastRunAt } : j));
     updateTask(t.id, { workflow: { jobs: next } });
     if (!free) continue;
     if (!job.gate) {

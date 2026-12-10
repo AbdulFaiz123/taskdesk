@@ -559,6 +559,9 @@ export function App() {
       (s) => {
         setAppsClosed(s.appsBoxClosed === true);
         setOnboardedAt(s.onboardedAt ?? null);
+        // The person's time zone for their scheduled jobs ("Every day 9:00" is 9:00 here, server/cronzone.ts).
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (tz && s.timeZone !== tz) api.setTimeZone(tz).catch(() => {});
       },
       () => {},
     );

@@ -245,6 +245,8 @@ export const NO_STEP = [
   "onboardingStep",
   // The desktop app reports its own version (Settings › General › Versions); nothing the person changed.
   "deviceSeen",
+  // The app reports the person's time zone on start (App.tsx): no click of the person's.
+  "setTimeZone",
 ];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */

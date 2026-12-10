@@ -353,7 +353,7 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
     const pickedTraits = shownModel && !isAutoPick(shownModel) ? validTraits(optionsOf(models, providers, shownModel), traits ?? stickyTraits(shownModel)) : {};
     if (Object.keys(pickedTraits).length) Object.assign(modelFields, { traits: pickedTraits });
     const about = firstLine.length > 120 ? `${firstLine.slice(0, 117)}…` : firstLine;
-    const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id, ...(cron ? { repeat: { cron, about } } : {}) };
+    const body = incognito ? { cwd: '', ...modelFields, incognito: true, id } : { cwd, ...modelFields, place: placeId, id, ...(cron ? { repeat: { cron, about }, tz: Intl.DateTimeFormat().resolvedOptions().timeZone } : {}) };
     setRepeat(REPEAT_OFF);
     files.clear();
     if (!incognito) {
