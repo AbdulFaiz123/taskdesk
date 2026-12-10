@@ -69,7 +69,7 @@ fun FoldedOpenCard(text: String, onOpen: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Box(Modifier.size(7.dp).background(p.ink, CircleShape))
+        Dot(DotTone.accent)
         Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Icon(Icons.Filled.KeyboardArrowUp, null, tint = p.inkMuted, modifier = Modifier.size(18.dp))
     }

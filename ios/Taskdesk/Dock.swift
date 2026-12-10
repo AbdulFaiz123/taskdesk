@@ -626,7 +626,7 @@ struct DockLine: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 8) {
-                Circle().fill(Palette.ink).frame(width: 7, height: 7)
+                Dot(tone: .accent)
                 Text(text).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1)
                 Spacer(minLength: 4)
                 Image(systemName: icon).font(.caption.weight(.semibold)).foregroundStyle(Palette.inkMuted)

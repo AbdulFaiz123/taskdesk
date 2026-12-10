@@ -281,7 +281,7 @@ internal fun AccountCard(a: AccountUsage, onUse: (() -> Unit)? = null, onRelogin
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             val n = a.tasks?.size ?: 0
-            if (n > 0) Box(Modifier.padding(end = 6.dp).size(6.dp).background(p.live, CircleShape))
+            if (n > 0) Dot(DotTone.ok, PartSize.sm, modifier = Modifier.padding(end = 6.dp))
             Text(SettingsRules.tasksRunning(n), style = MaterialTheme.typography.bodySmall, color = if (n > 0) p.inkMuted else p.inkFaint, modifier = Modifier.weight(1f))
             Text(SettingsRules.checkedAgo(a.checkedAt ?: a.usage?.at), style = MaterialTheme.typography.bodySmall, color = p.inkFaint)
         }
@@ -329,9 +329,7 @@ private fun Bar(label: String, pct: Double?, resetsAt: Double?) {
                 Text("${Math.round(pct)}%", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, color = if (pct >= 90) p.danger else p.ink)
             } else Text(tr("not checked yet"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
         }
-        Box(Modifier.fillMaxWidth().height(6.dp).background(p.surfaceStrong, RoundedCornerShape(3.dp))) {
-            if (pct != null) Box(Modifier.fillMaxWidth((pct / 100).toFloat().coerceIn(0.02f, 1f)).height(6.dp).background(if (pct >= 90) p.danger else p.ink, RoundedCornerShape(3.dp)))
-        }
+        Progress(pct, if ((pct ?: 0.0) >= 90) ProgressTone.bad else ProgressTone.neutral)
     }
 }
 

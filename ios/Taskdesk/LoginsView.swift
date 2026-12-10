@@ -107,7 +107,7 @@ struct LoginsView: View {
     @ViewBuilder private func connectorRow(_ c: LoginConnector, _ page: LoginsPage) -> some View {
         let bad = !c.ok || page.broken.contains { $0.id == "connector:\(c.name)" } || keysOf(c, page).contains { stored($0, page)?.check?.ok == false }
         HStack(spacing: 10) {
-            Circle().fill(bad ? Color.red : Color.green).frame(width: 8, height: 8)
+            Dot(tone: bad ? .bad : .ok)
             VStack(alignment: .leading, spacing: 2) {
                 Text(c.name).font(.subheadline.weight(.medium))
                 Text(sub(c, page)).font(.caption).foregroundStyle(bad ? Color.red : Color.secondary).lineLimit(2)
@@ -154,7 +154,7 @@ struct LoginsView: View {
         let bad = page.broken.contains { $0.id == "secret:\(s.id)" }
         let gateway = s.service == "taskdesk" && s.name == "TASKDESK_KIT_GATEWAY_TOKEN"
         HStack(spacing: 10) {
-            Circle().fill(bad ? Color.red : s.check?.ok == true ? Color.green : Color.secondary.opacity(0.4)).frame(width: 8, height: 8)
+            Dot(tone: bad ? .bad : s.check?.ok == true ? .ok : .muted)
             VStack(alignment: .leading, spacing: 2) {
                 Text(s.label).font(.footnote.monospaced())
                 Text(gateway ? tr("Taskdesk's own key to your connectors") : sub(s)).font(.caption).foregroundStyle(bad ? Color.red : Color.secondary).lineLimit(2)

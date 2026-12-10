@@ -1260,14 +1260,14 @@ struct SafariView: UIViewControllerRepresentable {
 /// One Bot in the list: face, name, status line (its metric, else its state), the state dot and the spend.
 struct BotRow: View {
     let b: BotStats
-    private var dot: Color { b.stuck != nil ? Palette.danger : b.needsYou ? Palette.info : b.working ? Palette.live : Palette.inkFaint }
+    private var dot: DotTone { b.stuck != nil ? .bad : b.needsYou ? .info : b.working ? .ok : .muted }
     var body: some View {
         // The icon lines up with the name (first line), is never clipped and has no tile.
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             BotFaceView(face: b.bot.face, size: 20)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Circle().fill(dot).frame(width: 7, height: 7)
+                    Dot(tone: dot)
                     Text(b.bot.name).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 }
                 Text(b.isAssistant && b.stuck != nil ? b.stateText : b.bot.metric?.text ?? b.stateText).font(.footnote).foregroundStyle(Palette.inkMuted).lineLimit(1)

@@ -340,7 +340,7 @@ fun LiveBrowserScreen(api: Api, demo: Boolean, url: String?, onClose: () -> Unit
 
             // The status line.
             Row(Modifier.fillMaxWidth().background(p.surface).navigationBarsPadding().height(32.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).background(if (status == "Connected" && error == null) p.live else p.inkFaint, CircleShape))
+                Dot(if (status == "Connected" && error == null) DotTone.ok else DotTone.muted, PartSize.sm)
                 Spacer(Modifier.size(8.dp))
                 val s = state
                 val line = when {

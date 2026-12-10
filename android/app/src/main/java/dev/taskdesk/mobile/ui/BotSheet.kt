@@ -263,9 +263,9 @@ private fun Routine(j: TaskItem.Workflow.Job, enabled: Boolean, working: Boolean
         else j.prompt?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis) }
         j.about?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = p.ink) }
         j.last?.let { l ->
-            val tone = when (l.end) { "failed" -> p.danger; "quiet" -> p.live; else -> p.info }
+            val tone = when (l.end) { "failed" -> DotTone.bad; "quiet" -> DotTone.ok; else -> DotTone.info }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Box(Modifier.size(6.dp).background(tone, CircleShape))
+                Dot(tone, PartSize.sm)
                 Text(WorkRules.lastText(l) + " · " + BotRules.whenText(l.at), style = MaterialTheme.typography.bodySmall,
                     color = if (l.end == "failed") p.danger else p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }

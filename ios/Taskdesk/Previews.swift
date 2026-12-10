@@ -341,7 +341,7 @@ struct PreviewPage: View {
             PreviewWebView(web: web, api: api)
                 .overlay { if let e = web.failed { failure(e) } }
                 .overlay(alignment: .top) {
-                    if web.loading { ProgressView(value: web.progress).progressViewStyle(.linear).tint(Palette.ink) }
+                    if web.loading { PartProgress(value: web.progress * 100, size: .xs) }
                 }
                 .onAppear { web.attach(api); web.open(u) }
         case .note(let why):

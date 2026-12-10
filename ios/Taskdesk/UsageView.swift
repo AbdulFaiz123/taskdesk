@@ -450,7 +450,7 @@ private struct UsageCard: View {
             HStack(spacing: 6) {
                 let n = account.tasks?.count ?? 0
                 if n > 0 {
-                    Circle().fill(Palette.live).frame(width: 6, height: 6)
+                    Dot(tone: .ok, size: .sm)
                     Text(n == 1 ? tr("{n} task running", ["n": n]) : tr("{n} tasks running", ["n": n])).foregroundStyle(Palette.inkMuted)
                 } else {
                     Text(tr("No task running")).foregroundStyle(Palette.inkFaint)
@@ -632,16 +632,7 @@ private struct UsageBar: View {
                     Text(tr("not checked yet")).font(.caption).foregroundStyle(Palette.inkFaint)
                 }
             }
-            GeometryReader { g in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Palette.surfaceStrong)
-                    if let w = window {
-                        Capsule().fill(w.pct >= 90 ? Palette.danger : Palette.ink)
-                            .frame(width: max(4, g.size.width * min(1, max(0, w.pct / 100))))
-                    }
-                }
-            }
-            .frame(height: 6)
+            PartProgress(value: window?.pct, tone: (window?.pct ?? 0) >= 90 ? .bad : .neutral)
         }
     }
 }

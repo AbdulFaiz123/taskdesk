@@ -448,12 +448,11 @@ fun ChatScreen(
                 item(key = "limit") {
                     val login = task.limitLogin == true
                     val (text, button) = dev.taskdesk.mobile.AccountRules.limitRow(login, task.limitNoModel == true)
-                    Column(
-                        Modifier.fillMaxWidth().background(p.danger.copy(alpha = 0.08f), RoundedCornerShape(12.dp)).padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(tr(text), style = MaterialTheme.typography.bodySmall, color = p.ink)
-                        androidx.compose.material3.Button(onClick = { onAccounts(login) }, enabled = !offline) { Text(tr(button)) }
+                    Notice(NoticeTone.danger) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(tr(text), style = MaterialTheme.typography.bodySmall, color = p.ink)
+                            androidx.compose.material3.Button(onClick = { onAccounts(login) }, enabled = !offline) { Text(tr(button)) }
+                        }
                     }
                 }
             }

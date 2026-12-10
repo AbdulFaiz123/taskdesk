@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
@@ -212,7 +211,7 @@ private fun ConnectorRow(c: LoginConnector, page: LoginsPage, busy: Boolean, off
     val bad = ConnectorRules.isBad(c, page)
     val actions = ConnectorRules.rowActions(c, page)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Dot(if (bad) p.danger else p.live)
+        StatusDot(if (bad) DotTone.bad else DotTone.ok)
         Column(Modifier.weight(1f)) {
             Text(c.name, color = p.ink, fontWeight = FontWeight.Medium)
             Text(ConnectorRules.sub(c, page, ago), style = MaterialTheme.typography.bodySmall, color = if (bad) p.danger else p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -241,7 +240,7 @@ private fun SecretRow(s: LoginSecret, page: LoginsPage, busy: Boolean, offline: 
     val bad = page.broken.any { it.id == "secret:${s.id}" }
     val gateway = ConnectorRules.isGateway(s)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Dot(if (bad) p.danger else if (s.check?.ok == true) p.live else p.surfaceStrong)
+        StatusDot(if (bad) DotTone.bad else if (s.check?.ok == true) DotTone.ok else DotTone.muted)
         Column(Modifier.weight(1f)) {
             Text(s.label, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, color = p.ink)
             Text(if (gateway) tr("Taskdesk's own key to your connectors") else ConnectorRules.sub(s, ago),
@@ -253,8 +252,8 @@ private fun SecretRow(s: LoginSecret, page: LoginsPage, busy: Boolean, offline: 
 }
 
 @Composable
-private fun Dot(color: androidx.compose.ui.graphics.Color) {
-    Box(Modifier.size(8.dp).background(color, CircleShape))
+private fun StatusDot(tone: DotTone) {
+    Dot(tone)
     Spacer(Modifier.width(10.dp))
 }
 

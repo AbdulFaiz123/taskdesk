@@ -325,7 +325,7 @@ fun IssueRow(i: Issue, list: IssueList, agentTask: TaskItem?, onClick: () -> Uni
                 when {
                     agent != null -> Row(verticalAlignment = Alignment.CenterVertically) {
                         if (agent == IssueRules.AgentState.WORKING || agent == IssueRules.AgentState.NEEDS)
-                            Box(Modifier.padding(end = 4.dp).size(7.dp).background(if (agent == IssueRules.AgentState.NEEDS) p.danger else p.live, CircleShape))
+                            Dot(if (agent == IssueRules.AgentState.NEEDS) DotTone.bad else DotTone.ok, modifier = Modifier.padding(end = 4.dp))
                         Text(agent.text, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Medium, color = if (agent == IssueRules.AgentState.NEEDS) p.danger else p.inkMuted)
                     }
                     i.assignee != null || list.people.size > 1 ->

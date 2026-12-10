@@ -172,8 +172,6 @@ private fun Bar(label: String, w: AccountUsage.Win?) {
                 Text("${w.pct.toInt()}%", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = if (w.pct >= 90) p.danger else p.ink)
             }
         }
-        Box(Modifier.fillMaxWidth().height(6.dp).background(p.surfaceStrong, RoundedCornerShape(3.dp))) {
-            if (w != null) Box(Modifier.fillMaxWidth((w.pct / 100).toFloat().coerceIn(0.03f, 1f)).height(6.dp).background(if (w.pct >= 90) p.danger else p.ink, RoundedCornerShape(3.dp)))
-        }
+        Progress(w?.pct, if ((w?.pct ?: 0.0) >= 90) ProgressTone.bad else ProgressTone.neutral)
     }
 }

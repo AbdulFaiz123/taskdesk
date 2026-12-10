@@ -710,7 +710,7 @@ struct TaskDetailView: View {
     /// The Working line with what the agent does right now (Task.now) and Stop.
     private var workingLine: some View {
         HStack(spacing: 8) {
-            Circle().fill(Palette.live).frame(width: 7, height: 7)
+            Dot(tone: .ok)
             let busy = task?.busy == true || outbox.contains { $0.accepted }
             if let wait = task?.placeWait, task?.busy != true {
                 // Waiting for room (server/placement.ts): the web's chip and its Start now.
@@ -763,7 +763,7 @@ struct TaskDetailView: View {
 
     /// The task waits for a usage limit or an expired Claude login: the same row as the web's, with the account switch.
     private func limitRow(login: Bool, noModel: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        Notice(tone: .danger) { VStack(alignment: .leading, spacing: 10) {
             Label(noModel ? tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.")
                   : login ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
                         : tr("The Claude account hit its usage limit. Switch the account and the task goes on."),
@@ -776,10 +776,7 @@ struct TaskDetailView: View {
                     .foregroundStyle(Palette.onInk)
             }
             .buttonStyle(PressStyle())
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.dangerSoft, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        } }
     }
 
     /// The small Archive under a plain reply: quiet, not a card.
@@ -1745,9 +1742,7 @@ struct EventView: View {
             Label((event.label ?? tr("Command")) + " · " + tr("exit {code}", ["code": event.exitCode.map(String.init) ?? "…"]), systemImage: "terminal")
                 .font(.caption).foregroundStyle(event.exitCode.map { $0 != 0 } ?? false ? Palette.danger : Palette.inkFaint)
         case "error":
-            Label(event.text ?? "", systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(Palette.danger)
-                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                .background(Palette.dangerSoft, in: RoundedRectangle(cornerRadius: 10))
+            Notice(tone: .danger) { Label(event.text ?? "", systemImage: "exclamationmark.triangle").font(.callout) }
         default:
             Text(event.text ?? "").font(.caption).foregroundStyle(Palette.inkFaint)
         }
@@ -1772,7 +1767,7 @@ struct ToolGroup: View {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).rotationEffect(.degrees(open ? 90 : 0))
                     Text(title).font(.footnote).lineLimit(1)
-                    if tools.contains(where: { $0.isError == true }) { Circle().fill(Palette.danger).frame(width: 6, height: 6) }
+                    if tools.contains(where: { $0.isError == true }) { Dot(tone: .bad, size: .sm) }
                 }
                 .foregroundStyle(Palette.inkFaint)
                 .contentShape(Rectangle())

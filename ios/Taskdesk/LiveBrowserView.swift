@@ -827,7 +827,7 @@ struct LiveBrowserView: View {
 
     private var statusBar: some View {
         HStack(spacing: 8) {
-            Circle().fill(browser.status == "Connected" && browser.error == nil ? Palette.live : Palette.inkFaint).frame(width: 6, height: 6) // i18n-ignore: compares the state
+            Dot(tone: browser.status == "Connected" && browser.error == nil ? .ok : .muted, size: .sm) // i18n-ignore: compares the state
             if let e = browser.error {
                 Text(e).foregroundStyle(Palette.danger).lineLimit(2)
             } else if uploading {
