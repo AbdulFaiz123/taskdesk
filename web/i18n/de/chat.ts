@@ -172,7 +172,7 @@ export const DE_CHAT: Record<string, string> = {
   'Shown now; it reaches the server in the background': 'Wird schon angezeigt; erreicht den Server im Hintergrund',
   'Sending': 'Wird gesendet',
   "The agent's current step is being stopped; it reads this at once": 'Der aktuelle Schritt des Agenten wird gestoppt; er liest das sofort',
-  'Sending now…': 'Wird jetzt gesendet…',
+  'Sent now': 'Jetzt gesendet',
   'Queued: the agent reads it at its next step. Send now stops its current step and sends this at once':
     'In der Warteschlange: der Agent liest es beim nächsten Schritt. „Jetzt senden“ stoppt seinen aktuellen Schritt und sendet es sofort',
   'Send now': 'Jetzt senden',

@@ -4158,9 +4158,39 @@ export function deliverSentNow(run: Pick<Run, 'inbox' | 'sendNow' | 'onStep'>) {
   for (const p of run.inbox.held.splice(0)) run.inbox.push(p.text, p.evIds);
 }
 
+/** How long Send now waits for Claude Code to give back a queued message. During a compaction it answers only when
+ *  that is over (a minute and more), so a slow answer counts as "it has the message already". */
+const SEND_NOW_CANCEL_MS = Number(process.env.TASKDESK_SEND_NOW_CANCEL_MS ?? 2_500);
+
+/** Takes a pushed message back from the CLI for a Send now: true when it came back, false when the CLI has it. A late
+ *  "came back" (after the wait) pushes it again, so it is never lost. */
+async function takeBack(taskId: string, run: Run, q: { cancelAsyncMessage(uuid: string): Promise<boolean> }, uuid: string, p: Pushed): Promise<boolean> {
+  if (run.inbox.unpush(uuid)) return true;
+  const cancel = q.cancelAsyncMessage(uuid).catch(() => false);
+  let timer: NodeJS.Timeout | undefined;
+  const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), SEND_NOW_CANCEL_MS)));
+  const ok = await Promise.race([cancel, late]);
+  clearTimeout(timer);
+  if (ok !== null) return ok;
+  void cancel.then((back) => {
+    if (!back || running.get(taskId) !== run || !run.inbox.unread.has(uuid)) return;
+    run.inbox.unread.delete(uuid);
+    if (run.inbox.closed) run.inbox.late.push(p);
+    else run.inbox.push(p.text, p.evIds);
+  });
+  return false;
+}
+
+/** A message the CLI has taken but not acknowledged yet (it reads it after its current step or compaction): no longer
+ *  queued for the person, so Send now, Edit and Delete go away. Its ack still records where it sits. */
+function markTaken(taskId: string, p: Pushed) {
+  for (const id of p.evIds) patchEvent(taskId, id, { queued: false, sendingNow: false });
+}
+
 async function sendNowOne(taskId: string, eventId: string) {
   const ev = getEvents(taskId).find((e) => e.id === eventId);
-  if (!ev || ev.kind !== 'user' || !ev.queued) throw new Error('The agent already read this message.');
+  // Read already: nothing to send now, and no error either (the person's goal, the agent has it, is met).
+  if (!ev || ev.kind !== 'user' || !ev.queued) return;
   if ((ev as SessionRef).sendingNow) return; // pressed twice (or on two devices): it is on its way already
   const run = running.get(taskId);
   if (!run) throw new Error('The agent is not working: the message starts its next turn by itself.');
@@ -4186,9 +4216,15 @@ async function sendNowOne(taskId: string, eventId: string) {
   const at = list.findIndex(([, p]) => has(p));
   const moved: Pushed[] = [];
   const kept: Pushed[] = [];
+  // All at once: during a compaction each answer waits its full time.
+  const back = await Promise.all(list.map(([uuid, p]) => takeBack(taskId, run, q, uuid, p)));
   for (const [i, [uuid, p]] of list.entries()) {
-    const ok = inbox.unpush(uuid) || (await q.cancelAsyncMessage(uuid).catch(() => false));
-    if (!ok) continue; // the CLI read it meanwhile: it is in the conversation already
+    const ok = back[i];
+    if (!ok) {
+      // The CLI has it already (read, or held through a compaction): it no longer waits in the queue.
+      if (at < 0 || i <= at) markTaken(taskId, p);
+      continue;
+    }
     inbox.unread.delete(uuid);
     (at < 0 || i <= at ? moved : kept).push(p);
   }
@@ -4200,7 +4236,7 @@ async function sendNowOne(taskId: string, eventId: string) {
   if (!inbox.late.some(has)) {
     // Nothing of it left to send now: put the others back as they were.
     if (!inbox.late.length) for (const p of inbox.held.splice(0)) inbox.push(p.text, p.evIds);
-    throw new Error('The agent already read this message.');
+    return;
   }
   // Still unread until the next turn starts, but on its way: the clients show "Sending now…" instead of Send now / Cancel.
   mark(inbox.late);

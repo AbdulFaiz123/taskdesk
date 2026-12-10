@@ -70,6 +70,9 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
   const m = JSON.parse(line);
   if (m.type === 'control_request' && m.request?.subtype === 'initialize') {
     out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { commands: [], models: [], account: {}, output_style: 'default', available_output_styles: [] } } });
+  } else if (m.type === 'control_request' && m.request?.subtype === 'cancel_async_message' && fs.existsSync(L + '/' + unit + '.compacting')) {
+    // A compaction: Claude Code holds the queued messages and answers only when it is over, without giving them back.
+    const t = setInterval(() => { if (fs.existsSync(L + '/' + unit + '.compacting')) return; clearInterval(t); out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: { cancelled: false } } }); }, 50);
   } else if (m.type === 'control_request' && m.request?.subtype === 'cancel_async_message') {
     const i = pending.findIndex((p) => p.uuid === m.request.message_uuid);
     if (i >= 0) { ev('cancel:' + pending[i].message.content); pending.splice(i, 1); }
@@ -180,6 +183,26 @@ test('send now on a middle message sends it with the ones before it; later ones 
   await sendNow(t.id, userEv(t.id, 'C').id);
   await until('third session reads C', () => reads(unit, 2).length > 0);
   assert.match(reads(unit, 2)[0], / C$/);
+  stop(t.id);
+});
+
+test('send now on a message Claude Code holds (a compaction): answers at once, Send now goes away, no error', async () => {
+  const t = newTask();
+  const unit = unitForTask(t.id);
+  await queueThree(t, unit);
+  fs.writeFileSync(path.join(log, `${unit}.0.compacting`), '');
+  const t0 = Date.now();
+  await sendNow(t.id, userEv(t.id, 'A').id);
+  assert.ok(Date.now() - t0 < 6000, `answered in ${Date.now() - t0} ms`);
+  const a = userEv(t.id, 'A');
+  assert.equal(a.queued, false, 'A no longer shows Send now');
+  assert.ok(!a.sendingNow);
+  // Pressed again (a stale button on another device): no error.
+  await sendNow(t.id, a.id);
+  fs.rmSync(path.join(log, `${unit}.0.compacting`));
+  fs.writeFileSync(path.join(log, `${unit}.0.release`), '');
+  await until('A read in the same session', () => reads(unit, 0).includes('read:A'));
+  assert.ok(!events0(`${unit}.0`).includes('interrupt'), 'no step was stopped');
   stop(t.id);
 });
 

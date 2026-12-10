@@ -240,6 +240,11 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
   // An image added puts "[image #n]" in at the cursor (or at the end), a removed one takes it out, as in the reply box.
   const prevPrompt = useRef(prompt);
   const files = useAttachments({
+    // A drop puts the cursor in the box, so the person can type at once.
+    onDrop: () => {
+      window.focus();
+      textRef.current?.focus();
+    },
     onImage: (n) => {
       const ta = textRef.current;
       const at = ta && document.activeElement === ta ? ta.selectionStart : null;

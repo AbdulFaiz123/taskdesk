@@ -1875,7 +1875,8 @@ export function Chat(props: {
     }
   };
   // Instant: the message goes from the chat at once (App's onCancelQueued); a failed call brings it back.
-  // Send now answers at once: the message shows "Sending now…" until the agent reads it (the server marks it too).
+  // Send now answers at once: the message shows "Sent now" (no spinner, no wait for the call) until the agent reads it
+  // (the server marks it too). Only a real failure brings Send now back; "the agent has it already" is no failure.
   const [sendingNow, setSendingNow] = useState<Set<string>>(() => new Set());
   const sendNow = (eventId: string) => {
     setSendingNow((s) => new Set(s).add(eventId));
@@ -1897,6 +1898,13 @@ export function Chat(props: {
   // An image added puts "[image #n]" in at the cursor (or at the end), a removed one takes it out (imagerefs.ts).
   const pickNote = useRef("");
   const files = useAttachments({
+    // A drop (on the chat or the box) puts the cursor in the reply box, so the person can type at once.
+    onDrop: () => {
+      window.focus();
+      composerRef.current?.focus();
+      if (!composingRef.current) openComposerRef.current();
+      requestAnimationFrame(() => composerRef.current?.focus());
+    },
     onImage: (n) => {
       const ta = composerRef.current;
       const at = ta && document.activeElement === ta ? ta.selectionStart : null;
@@ -2334,7 +2342,7 @@ export function Chat(props: {
           </div>
         )}
         {ev.queued && (ev.sendingNow || sendingNow.has(ev.id)) && (
-          <span className="queued-send busy" data-tip={tr("The agent's current step is being stopped; it reads this at once")}>{tr("Sending now…")}</span>
+          <span className="queued-send busy" data-tip={tr("The agent's current step is being stopped; it reads this at once")}>{tr("Sent now")}</span>
         )}
         {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (
           <button type="button" className="queued-send" onClick={() => sendNow(ev.id)} data-tip={tr("Queued: the agent reads it at its next step. Send now stops its current step and sends this at once")}>
