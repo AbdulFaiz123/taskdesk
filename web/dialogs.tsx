@@ -399,14 +399,14 @@ export function AccountSwitch({
   const [newEmail, setNewEmail] = useState<string | null>(null);
 
   // In vendor sections (Google, OpenAI, open source), the order the keys and the numbers follow too.
-  // Vendors in the one order of vendors.ts: ready ones first, then by name.
+  // Vendors in the one order of vendors.ts: Claude first (its own block), then ready ones, then by name.
   const others = vendorOrder(byVendor(providers.filter((p) => p.id !== 'claude')).map((s) => ({ id: s.vendor.id, label: s.vendor.label, ready: s.providers.some((p) => p.ready), list: s.providers }))).flatMap((s) => s.list);
   const shownAccounts = providersOnly ? [] : (accounts ?? []);
-  const providersFirst = others.some((p) => p.ready) && !shownAccounts.some((a) => !a.expired);
   const claudeRows: Row[] = shownAccounts.map((a) => ({ type: 'acct' as const, a }));
   const provRows: Row[] = others.map((p) => ({ type: 'prov' as const, p }));
   // The cards in the order they show; 1–9 and ↑ ↓ follow it. Adding is the head's button (A) and the Claude head's (N).
-  const rows: Row[] = providersFirst ? [...provRows, ...claudeRows] : [...claudeRows, ...provRows];
+  // Claude first (vendors.ts `vendorOrder`), then the other vendors.
+  const rows: Row[] = [...claudeRows, ...provRows];
   const canAddAccount = !!accounts && !server && !providersOnly;
 
   const loadProviders = useCallback(() => {
@@ -879,17 +879,8 @@ export function AccountSwitch({
             )}
           </>
         )}
-        {providersFirst ? (
-          <>
-            {providerBlock()}
-            {claudeBlock()}
-          </>
-        ) : (
-          <>
-            {claudeBlock()}
-            {providerBlock()}
-          </>
-        )}
+        {claudeBlock()}
+        {providerBlock()}
         {accounts && !rows.length && newEmail === null && (
           <div className="pcard pcard-empty">
             <span className="acct-note">{tr(NO_PROVIDER)}</span>

@@ -1,9 +1,9 @@
 // ⇧A on a shared server: Models, a two-pane page. The head (Refresh, Add provider · A), then one short card with the
 // general options (the preferred model, how Automatic leans, Your order or Most room left); below a list of the vendors
-// on the left (Claude accounts, Google, OpenAI, open source; vendors.ts), all as equals: only vendors with something in
-// them. The vendors with a ready subscription come first, numbered in the order Automatic tries them, and are dragged
-// there to change it (DragList.tsx); the rest follow below a divider, ready ones first, then by name (`vendorOrder`),
-// each with its count and a red dot while one of it is limited. The right side shows only the picked vendor (J/K or
+// on the left (Claude accounts, Google, OpenAI, open source; vendors.ts): only vendors with something in them. The
+// vendors with a ready subscription come first, numbered in the order Automatic tries them, and are dragged there to
+// change it (DragList.tsx); the rest follow below a divider, Claude first, then ready ones, then by name
+// (`vendorOrder`), each with its count and a red dot while one of it is limited. The right side shows only the picked vendor (J/K or
 // ↑/↓; below 720 px the list is a column of logos). Each provider and account there is a ProviderCard, the same card as
 // on a computer (AccountSwitch): its status badge, plan, status line, usage bars and ⋯ menu (order, cap, sharing, key,
 // edit, remove). Add provider opens the wizard (ProviderWizard.tsx), Claude among the others.
@@ -206,7 +206,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   // Room left on the account new tasks use (the one in use, else the first with room), for "Most room left".
   const inUse = usable.find((a) => a.active) ?? usable.find((a) => !a.limitedUntil && !a.problem) ?? null;
   const claudeRoom = inUse?.usage ? roomOf([inUse.usage.fiveHour, inUse.usage.sevenDay].filter((w): w is NonNullable<typeof w> => !!w)) : null;
-  // Every vendor as an equal (vendors.ts): the Claude accounts only once there is one, like any other section.
+  // Claude first among the vendors Automatic does not rank (vendors.ts); the Claude accounts only once there is one.
   type Shown = Section & { list: ProviderStatus[] };
   const unordered: Shown[] = vendorOrder([
     ...((accounts ?? []).length ? [{ id: 'claude' as const, label: 'Claude', ready: usable.length > 0, list: [] }] : []),
