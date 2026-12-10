@@ -42,9 +42,9 @@ function keyLabel(spec) {
 }
 function loadConfig() {
   try {
-    return { key: 'fn', fn: true, cleanup: true, ...JSON.parse(fs.readFileSync(CONFIG, 'utf8')) };
+    return { key: 'fn', fn: true, cleanup: true, builtIn: true, ...JSON.parse(fs.readFileSync(CONFIG, 'utf8')) };
   } catch {
-    return { key: 'fn', fn: true, cleanup: true };
+    return { key: 'fn', fn: true, cleanup: true, builtIn: true };
   }
 }
 
@@ -108,7 +108,8 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   let starting = false;
   let helperState = 'starting'; // starting | ready | noperm | missing
   // One dictation at a time.
-  let rec = null; // { mode, downAt, chunks, peaks, samples, peak, target, busy, sentChunks, pieces, cutChunk, done, timer, text, ended }
+  let recNo = 0;
+  let rec = null; // { id, mode, downAt, chunks, peaks, samples, peak, target, busy, sentChunks, pieces, cutChunk, done, timer, text, ended }
 
   function send(ch, ...args) {
     if (overlay && !overlay.isDestroyed()) overlay.webContents.send(ch, ...args);
@@ -241,7 +242,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     if (r.ended || !text || (!tail && text.length < r.text.length)) return;
     r.text = text;
     send('dict:text', { text, cut: false });
-    if (r.target === 'taskdesk') pageLive('text', text);
+    if (r.target === 'taskdesk') pageLive('text', text, r.id);
   }
 
   // Every TICK_MS while recording: one request at a time (whisper runs them one after the other anyway). A piece
@@ -305,14 +306,14 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     const main = getMainWindow();
     // Where the text goes: the Taskdesk page when it has focus, else the app in front (paste).
     const target = forceTarget || (main && !main.isDestroyed() && main.isFocused() ? 'taskdesk' : 'front');
-    rec = { mode, downAt: mode === 'hold' && key.held ? key.downAt : Date.now(), chunks: [], peaks: [], samples: 0, peak: 0, target, busy: false, sentChunks: 0, sentAt: 0, pieces: [], cutChunk: 0, text: '', ended: false };
+    rec = { id: `${Date.now()}-${++recNo}`, mode, downAt: mode === 'hold' && key.held ? key.downAt : Date.now(), chunks: [], peaks: [], samples: 0, peak: 0, target, busy: false, sentChunks: 0, sentAt: 0, pieces: [], cutChunk: 0, text: '', ended: false };
     rec.timer = setInterval(() => rec && tick(rec), TICK_MS);
     place();
-    send('dict:start', { mode });
+    send('dict:start', { mode, mic: micChoice() });
     const r = rec;
     // In Taskdesk the text box itself shows the live text; the bar is for other apps.
     if (target === 'taskdesk')
-      pageLive('start').then((res) => {
+      pageLive('start', '', r.id).then((res) => {
         log('page start', res);
         // Where the box comes a moment later, ask again.
         if (res === 'opening') setTimeout(() => readPage().then((s) => log('page attach', s)), 600);
@@ -341,12 +342,12 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
 
   // Live text in the Taskdesk text box: start | text | polish | final | cancel.
   // Returns what the page did (window.__dictation), or null when the page could not be reached.
-  function pageLive(phase, text = '') {
+  function pageLive(phase, text = '', id = '') {
     const main = getMainWindow();
     if (!main || main.isDestroyed()) return Promise.resolve(null);
     return main.webContents
       .executeJavaScript(
-        `window.__dictation=null;window.dispatchEvent(new CustomEvent('taskdesk:dictation-live',{detail:${JSON.stringify({ phase, text })}}));window.__dictation`,
+        `window.__dictation=null;window.dispatchEvent(new CustomEvent('taskdesk:dictation-live',{detail:${JSON.stringify({ phase, text, id })}}));window.__dictation`,
       )
       .catch(() => null);
   }
@@ -370,7 +371,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     const r = rec;
     finish(r);
     pageState('idle');
-    if (r.target === 'taskdesk') pageLive('cancel');
+    if (r.target === 'taskdesk') pageLive('cancel', '', r.id);
     send('dict:stop');
     // Cancelled before the bar showed (a shortcut like ⌥ + L): nothing to say.
     if (Date.now() - r.downAt < SHOW_AFTER_MS) return void overlay?.hide();
@@ -424,7 +425,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
           tail = await post(audio(r, r.cutChunk), r);
         } catch (err) {
           log('dictation error', String(err.message || err));
-          if (inTaskdesk) pageLive('cancel');
+          if (inTaskdesk) pageLive('cancel', '', r.id);
           say('dict:state', { state: 'error', message: String(err.message || err) });
           if (!rec) overlay?.showInactive();
           setTimeout(() => !rec && overlay?.hide(), 2500);
@@ -436,7 +437,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     const tText = Date.now();
     log('dictation heard', `audio ${(r.samples / RATE).toFixed(1)} s`, `peak ${r.peak.toFixed(3)}`, text ? `${text.length} chars` : 'nothing');
     if (!text) {
-      if (inTaskdesk) pageLive('cancel');
+      if (inTaskdesk) pageLive('cancel', '', r.id);
       say('dict:state', { state: 'empty' });
       setTimeout(() => !rec && overlay?.hide(), 700);
       return;
@@ -444,11 +445,11 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     if (config.cleanup) {
       say('dict:text', { text });
       say('dict:state', { state: 'polishing' });
-      if (inTaskdesk) pageLive('polish', text);
+      if (inTaskdesk) pageLive('polish', text, r.id);
       text = await polish(text);
     }
     say('dict:text', { text, final: true });
-    (deliver || insert)(text, r.target);
+    (deliver || insert)(text, r.target, r.id);
     log(`dictation timing: text ${tText - t0} ms${reused ? ' (partial reused)' : ''}, ${r.pieces.length} pieces before, tail ${((r.samples - sampleAt(r, r.cutChunk)) / RATE).toFixed(1)} s, total ${Date.now() - t0} ms, audio ${(r.samples / RATE).toFixed(1)} s`);
     say('dict:state', { state: 'done' });
     setTimeout(() => {
@@ -492,10 +493,10 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     }, spec ? 1800 : 4000);
   }
 
-  function insert(text, target) {
+  function insert(text, target, id = '') {
     const main = getMainWindow();
     if (target === 'taskdesk' && main && !main.isDestroyed()) {
-      pageLive('final', text).then((res) => {
+      pageLive('final', text, id).then((res) => {
         log('page final', res);
         // No box took the text (no task open, box gone): keep it on the clipboard so nothing is lost.
         if (res !== 'inserted' && res !== 'edited') showPopup(text);
@@ -554,6 +555,15 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     if (overlay && e.sender === overlay.webContents) {
       for (const r of [rec]) r?.onEnded?.();
     }
+  });
+  // The inputs the overlay sees, for View › Dictation › Microphone.
+  let mics = [];
+  ipcMain.on('dict:devices', (e, labels) => {
+    if (!overlay || e.sender !== overlay.webContents || !Array.isArray(labels)) return;
+    const next = labels.filter((l) => typeof l === 'string' && l).slice(0, 20);
+    if (next.join('\n') === mics.join('\n')) return;
+    mics = next;
+    onChange();
   });
   ipcMain.on('dict:mic-error', (e, message) => {
     if (overlay && e.sender === overlay.webContents) {
@@ -636,6 +646,23 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     });
   }
 
+  /** Which input dictation records from: 'auto', 'system' or an input's name. `builtIn: false` is the switch of
+   *  the first version (Prefer Built-in Microphone off), the same as 'system'. */
+  const micChoice = () => (typeof config.mic === 'string' && config.mic ? config.mic : config.builtIn === false ? 'system' : 'auto');
+  /** View › Dictation › Microphone: automatic, the system's default, or one input by name. */
+  const micMenu = () => {
+    const now = micChoice();
+    const named = now !== 'auto' && now !== 'system' && !mics.includes(now) ? [{ label: `${now} ${L('(not connected)')}`, type: 'radio', checked: true, click: () => saveConfig({ mic: now }) }] : [];
+    return [
+      { type: 'separator' },
+      { label: L('Microphone'), enabled: false },
+      { label: L('Automatic (built-in, not AirPods)'), type: 'radio', checked: now === 'auto', click: () => saveConfig({ mic: 'auto', builtIn: true }) },
+      { label: L('System Default'), type: 'radio', checked: now === 'system', click: () => saveConfig({ mic: 'system' }) },
+      ...mics.map((m) => ({ label: m, type: 'radio', checked: now === m, click: () => saveConfig({ mic: m }) })),
+      ...named,
+    ];
+  };
+
   /** View › Dictation on the Mac: fn, the extra key and AI clean-up. */
   const macKeys = () => [
     { type: 'separator' },
@@ -652,6 +679,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     { label: L('Set Key… (press it)'), click: learn },
     { type: 'separator' },
     { label: L('AI Clean-up'), type: 'checkbox', checked: !!config.cleanup, click: (item) => saveConfig({ cleanup: item.checked }) },
+    ...micMenu(),
   ];
 
   if (process.platform === 'darwin') startHelper();
@@ -691,7 +719,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
       { label: L('Start / Stop Dictation'), accelerator: 'Ctrl+Alt+D', click: () => (rec ? stop() : start('free')) },
       // fn and the extra key come from the Mac's helper (taskdesk-fn); elsewhere the shortcut above works in every app
       // (Windows pastes the text there, Linux leaves it on the clipboard).
-      ...(process.platform !== 'darwin' ? [{ type: 'separator' }, { label: L('AI Clean-up'), type: 'checkbox', checked: !!config.cleanup, click: (item) => saveConfig({ cleanup: item.checked }) }] : macKeys()),
+      ...(process.platform !== 'darwin' ? [{ type: 'separator' }, { label: L('AI Clean-up'), type: 'checkbox', checked: !!config.cleanup, click: (item) => saveConfig({ cleanup: item.checked }) }, ...micMenu()] : macKeys()),
     ],
     quit: () => {
       helper?.kill();

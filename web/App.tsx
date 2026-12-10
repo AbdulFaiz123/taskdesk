@@ -962,7 +962,11 @@ export function App() {
   useEffect(() => {
     type Field = HTMLTextAreaElement | HTMLInputElement;
     type Live = { el: Field | null; start: number; sep: string; text: string; pending: { phase: string; text: string } | null; off: boolean };
+    // The newest dictation, and each one by its recording id: a dictation that still finishes (clean-up) while the next
+    // one already records puts its text at its own place, never into the newer one's (that left both texts behind).
+    // Events without an id (an older desktop app) go to the newest.
     let live: Live | null = null;
+    const byId = new Map<string, Live>();
     const isField = (a: Element | null): a is Field =>
       a instanceof HTMLTextAreaElement || (a instanceof HTMLInputElement && /^(text|search|url|email)$/.test(a.type));
     const mark = (el: Field | null, cls: string | null) => {
@@ -999,12 +1003,15 @@ export function App() {
       const before = el.value.slice(0, start);
       Object.assign(l, { el, start, sep: before && !/\s$/.test(before) ? " " : "" });
       mark(el, "dictating");
-      if (l.pending) apply(l.pending.phase, l.pending.text);
+      if (l.pending) apply(l, l.pending.phase, l.pending.text);
     };
     // What happened, for the Mac app: it logs this and copies the text when no box took it.
     const report = (state: string) => ((window as unknown as { __dictation?: string }).__dictation = state);
-    const apply = (phase: string, text: string) => {
-      const l = live;
+    const done = (l: Live) => {
+      if (live === l) live = null;
+      for (const [k, v] of byId) if (v === l) byId.delete(k);
+    };
+    const apply = (l: Live | null, phase: string, text: string) => {
       if (!l) {
         // No live box (it started elsewhere): insert the result like typing.
         if (phase !== "final") return;
@@ -1018,7 +1025,7 @@ export function App() {
       }
       if (phase === "final" && (!l.el || l.off || !l.el.isConnected)) {
         mark(l.el, null);
-        live = null;
+        done(l);
         return void report(l.off ? "edited" : "no-box");
       }
       if (!l.el) return void (l.pending = { phase, text });
@@ -1030,22 +1037,22 @@ export function App() {
       } else if (phase === "final" || phase === "cancel") {
         put(l, phase === "final" ? l.sep + text : "");
         mark(l.el, null);
-        live = null;
+        done(l);
         report(phase === "final" ? (l.off ? "edited" : "inserted") : "cancel");
       }
     };
     const onLive = (e: Event) => {
-      const { phase, text } = (e as CustomEvent<{ phase: string; text: string }>).detail;
-      if (phase !== "start") return apply(phase, text);
-      if (live) mark(live.el, null);
+      const { phase, text, id } = (e as CustomEvent<{ phase: string; text: string; id?: string }>).detail;
+      if (phase !== "start") return apply(id ? (byId.get(id) ?? null) : live, phase, text);
       const l: Live = { el: null, start: 0, sep: "", text: "", pending: null, off: false };
       live = l;
+      if (id) byId.set(id, l);
       const a = document.activeElement;
       if (isField(a)) return void (attach(l, a), report(`field:${a.tagName}`));
       // The New task form is open: its text box, not the reply box of the task behind it.
       const fresh = document.querySelector<HTMLTextAreaElement>(".new-inner textarea");
       if (fresh) return void (fresh.focus(), attach(l, fresh), report("new-task"));
-      if (!selected) return void ((live = null), report("no-task"));
+      if (!selected) return void (done(l), report("no-task"));
       openComposer();
       report("opening");
       // The reply box mounts on the next render; wait for it a little.
