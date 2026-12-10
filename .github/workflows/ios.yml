@@ -15,8 +15,9 @@ permissions:
   contents: read
 
 concurrency:
-  # master: every run finishes (a newer one waits), so a red build always reports.
-  group: ios-${{ github.ref }}
+  # Runs only on master and by hand: a group per run, so no run ever waits behind or is replaced by another one; every
+  # run finishes (scripts/merge-queue/README.md).
+  group: ios-${{ github.run_id }}
   cancel-in-progress: false
 
 jobs:

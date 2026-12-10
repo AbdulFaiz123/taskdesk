@@ -9,9 +9,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  # A PR: a new push replaces the run. master: every run finishes (a newer one waits), so the jobs that run only
-  # after the merge always report.
+  # A PR: a new push replaces its run. master (and every other event): a group per run, so no run there ever waits
+  # behind or is replaced by another one; every run finishes (scripts/merge-queue/README.md).
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Runners: GitHub's own (free for a public repository, also for forks). The job names are the required checks: keep
@@ -112,7 +112,8 @@ jobs:
     # public repository).
     name: Swift helpers (macOS)
     needs: changes
-    if: needs.changes.outputs.native == 'true'
+    # Only on master, after the merge, like the desktop jobs: macOS runners are few and PRs wait only for the core.
+    if: github.event_name == 'push' && needs.changes.outputs.native == 'true'
     runs-on: macos-15
     timeout-minutes: 15
     steps:

@@ -31,9 +31,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
-  # A PR: a new push replaces the run. master: every run finishes (a newer one waits), so the jobs that run only
-  # after the merge always report.
+  # A PR: a new push replaces its run. master (and every other event): a group per run, so no run there ever waits
+  # behind or is replaced by another one; every run finishes (scripts/merge-queue/README.md).
+  group: android-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
