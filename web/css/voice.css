@@ -12,8 +12,6 @@
    switch or the dropdown below it, until the row is too narrow for both. */
 .speech-page { display: contents; }
 .speech-page .set-row > .set-label-2 { flex: 1 1 14rem; }
-.speech-section.first { margin-top: 8px; }
-.speech-section-sub { margin: -8px 0 -4px; color: var(--ink-muted); font-size: var(--fs-sm); }
 .speech-mic-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .speech-mics { list-style: none; margin: 4px 14px 14px; padding: 0; border: 1px solid var(--line-soft); border-radius: var(--radius-lg); }
 .speech-mics li { position: relative; cursor: grab; touch-action: none; user-select: none; transition: transform 160ms ease; background: var(--surface); display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px 4px 12px; }
@@ -51,4 +49,13 @@
 .speech-page .speech-test-text { font-size: var(--fs-md); color: var(--ink); white-space: pre-wrap; }
 .speech-page .speech-test-raw, .speech-page .speech-test-meta { font-size: var(--fs-sm); color: var(--ink-muted); }
 .speech-page .speech-test-error { color: var(--danger); font-size: var(--fs-sm); }
-.speech-page .speech-test-level { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); opacity: calc(0.4 + var(--level, 0) * 0.6); transform: scale(calc(0.8 + var(--level, 0) * 0.6)); }
+.speech-page .speech-test-rec { display: flex; align-items: center; gap: 8px; width: min(300px, 55vw); }
+.speech-page .speech-test-rec .voice-wave { height: 22px; }
+.speech-page .speech-test-clock { font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--ink-muted); min-width: 26px; }
+
+/* Cloud speech key: the state and the button on the row, the dialog that checks a key before it is saved. */
+.speech-key-state { display: inline-flex; align-items: center; gap: 8px; }
+.speech-key-dialog { width: min(440px, calc(100vw - 32px)); }
+.speech-key-form { display: flex; flex-direction: column; gap: 12px; }
+.speech-key-dialog .speech-key-input { width: 100%; box-sizing: border-box; }
+.speech-key-dialog .dialog-bar { gap: 8px; }

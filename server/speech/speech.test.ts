@@ -70,6 +70,22 @@ test('cloud: each provider gets its own address, key header and fields', () => {
   assert.equal((oa.init.headers as Record<string, string>).authorization, 'Bearer k');
   assert.equal((oa.init.body as FormData).get('model'), 'gpt-transcribe');
   assert.equal((oa.init.body as FormData).get('language'), 'de');
+  // xAI: language with format, keyterms, its own filler and silence switches, and the file as the last part.
+  const xa = cloudRequest({ provider: 'xai' }, 'k', wav, 'de', ['Taskdesk'], { removeFillers: true, filterSilence: false });
+  const xf = xa.init.body as FormData;
+  assert.equal(xa.url, 'https://api.x.ai/v1/stt');
+  assert.equal((xa.init.headers as Record<string, string>).authorization, 'Bearer k');
+  assert.equal(xf.get('model'), 'grok-voice-transcribe-2.0');
+  assert.equal(xf.get('language'), 'de');
+  assert.equal(xf.get('format'), 'true');
+  assert.deepEqual(xf.getAll('keyterm'), ['Taskdesk']);
+  assert.equal(xf.get('filler_words'), 'false');
+  assert.equal(xf.get('vad_threshold'), '0');
+  assert.equal([...xf.keys()].at(-1), 'file');
+  const xa2 = cloudRequest({ provider: 'xai' }, 'k', wav, 'auto', [], { removeFillers: false });
+  assert.equal((xa2.init.body as FormData).get('format'), null);
+  assert.equal((xa2.init.body as FormData).get('filler_words'), 'true');
+  assert.equal((xa2.init.body as FormData).get('vad_threshold'), null);
   const el = cloudRequest({ provider: 'elevenlabs' }, 'k', wav, 'auto', ['Taskdesk', 'a very long phrase with far too many words in it']);
   assert.equal((el.init.headers as Record<string, string>)['xi-api-key'], 'k');
   assert.deepEqual((el.init.body as FormData).getAll('keyterms'), ['Taskdesk']);
@@ -164,4 +180,35 @@ test('languagesOf / spokenLanguage: none picked = the app language; one = fixed;
   assert.equal(spokenLanguage({ language: 'auto', languages: ['en'] }, 'de'), 'en');
   assert.equal(spokenLanguage({ language: 'auto', languages: ['en', 'de'] }, 'de'), 'auto');
   assert.equal(spokenLanguage({ language: 'fr', languages: ['en', 'de'] }, 'de'), 'fr');
+});
+
+test('Apple speech with several languages: the most confident text wins, the first on a tie', async () => {
+  const { scoreOf, bestScore } = await import('./apple.ts');
+  assert.deepEqual(scoreOf('0.9973\tHallo Welt', 'de-DE'), { confidence: 0.9973, text: 'Hallo Welt', locale: 'de-DE' });
+  assert.equal(scoreOf('Hallo', 'de-DE'), null);
+  assert.equal(bestScore([scoreOf('0.3531\tHello Velt', 'en-US'), scoreOf('0.9973\tHallo Welt', 'de-DE')])?.locale, 'de-DE');
+  assert.equal(bestScore([scoreOf('0.5\ta', 'en-US'), scoreOf('0.5\tb', 'de-DE')])?.locale, 'en-US');
+});
+
+test('keyCheckOf: a refused, limited, unpaid or working key from the services\' real answers', async () => {
+  const { keyCheckOf } = await import('./cloud.ts');
+  assert.equal(keyCheckOf('openai', 200, '{"text":""}').ok, true);
+  assert.equal(keyCheckOf('openai', 400, '{"error":"audio too short"}').ok, true);
+  assert.deepEqual(keyCheckOf('openrouter', 401, '{"error":{"message":"User not found."}}'), { ok: false, reason: 'refused', message: 'OpenRouter refused this key.' });
+  assert.equal((keyCheckOf('elevenlabs', 401, 'The API key you used is missing the permission speech_to_text') as { reason: string }).reason, 'permission');
+  assert.equal((keyCheckOf('xai', 400, '{"error":"Incorrect API key provided. You can obtain an API key from https://console.x.ai."}') as { reason: string }).reason, 'refused');
+  assert.equal((keyCheckOf('openrouter', 402, 'credits') as { reason: string }).reason, 'credit');
+  assert.equal((keyCheckOf('openai', 503, '') as { reason: string }).reason, 'unreachable');
+  assert.equal((keyCheckOf('custom', 404, '') as { reason: string }).reason, 'address');
+  assert.equal((keyCheckOf('openai', 302, '') as { reason: string }).reason, 'unreachable');
+  assert.equal((keyCheckOf('openai', 404, '') as { reason: string }).reason, 'unreachable');
+  assert.equal(keyCheckOf('openai', 429, 'rate limited').ok, true);
+});
+
+test('checkWav: one second of 16 kHz mono 16-bit audio', async () => {
+  const { checkWav } = await import('./cloud.ts');
+  const w = checkWav();
+  assert.equal(w.toString('ascii', 0, 4), 'RIFF');
+  assert.equal(w.readUInt32LE(24), 16000);
+  assert.equal(w.length, 44 + 32000);
 });

@@ -60,7 +60,7 @@ export function customUrl(typed: string): string {
 }
 
 /** The request for one provider. Pure (tested): the form fields each API takes, the person's words as key terms. */
-export function cloudRequest(c: Cloud, key: string | null, wav: Buffer, language: string, words: string[]): { url: string; init: RequestInit } {
+export function cloudRequest(c: Cloud, key: string | null, wav: Buffer, language: string, words: string[], opts: { removeFillers?: boolean; filterSilence?: boolean } = {}): { url: string; init: RequestInit } {
   const model = c.model || DEFAULT_MODELS[c.provider];
   const form = new FormData();
   const file = () => form.set('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'audio.wav');
@@ -81,6 +81,9 @@ export function cloudRequest(c: Cloud, key: string | null, wav: Buffer, language
       form.set('format', 'true');
     }
     for (const t of terms) form.append('keyterm', t);
+    // xAI has its own filler-word and silence handling: it follows the person's switches (Taskdesk does both itself too).
+    form.set('filler_words', String(opts.removeFillers === false));
+    if (opts.filterSilence === false) form.set('vad_threshold', '0');
   } else {
     form.set('response_format', 'json');
     if (language !== 'auto') form.set('language', language);
@@ -104,10 +107,10 @@ export async function checkCustomHost(url: string, shared = isMultiplayer(), loo
 }
 
 /** Transcribes a WAV with the person's cloud choice. */
-export async function cloudTranscribe(c: Cloud, person: string | null | undefined, wav: Buffer, language: string, words: string[]): Promise<string> {
+export async function cloudTranscribe(c: Cloud, person: string | null | undefined, wav: Buffer, language: string, words: string[], opts: { removeFillers?: boolean; filterSilence?: boolean } = {}): Promise<string> {
   const key = cloudKey(c.provider, person);
   if (!key && c.provider !== 'custom') throw new Error(`Add your ${CLOUD_LABELS[c.provider]} key in Settings › Voice.`);
-  const { url, init } = cloudRequest(c, key, wav, language, words);
+  const { url, init } = cloudRequest(c, key, wav, language, words, opts);
   const custom = c.provider === 'custom';
   if (custom) await checkCustomHost(url);
   // A custom address follows no redirect (it could lead to an internal one) and its answer stays out of the error.
@@ -115,6 +118,59 @@ export async function cloudTranscribe(c: Cloud, person: string | null | undefine
   if (!res.ok) throw new Error(`${CLOUD_LABELS[c.provider]} ${res.status}${custom ? '' : `: ${(await res.text()).slice(0, 200)}`}`);
   const body = (await res.json()) as { text?: string };
   return (body.text ?? '').replace(/\s+/g, ' ').trim();
+}
+
+/** One second of quiet noise as a 16 kHz mono WAV: the smallest real request a key check can send. */
+export function checkWav(): Buffer {
+  const n = 16_000;
+  const wav = Buffer.alloc(44 + n * 2);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(36 + n * 2, 4);
+  wav.write('WAVEfmt ', 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(16_000, 24);
+  wav.writeUInt32LE(32_000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) wav.writeInt16LE(Math.round(Math.sin(i * 0.37) * 40 + Math.sin(i * 1.7) * 25), 44 + i * 2);
+  return wav;
+}
+
+export type KeyCheck = { ok: true } | { ok: false; reason: 'refused' | 'permission' | 'credit' | 'unreachable' | 'address'; message: string };
+
+/** What a provider's answer to the check says about the key. Pure (tested): an answer past the sign-in (2xx, or one that
+ *  refuses the quiet audio itself: 400, 413, 415, 422, a rate limit) means the key works; nothing else counts. */
+export function keyCheckOf(provider: CloudProvider, status: number, body: string): KeyCheck {
+  const name = CLOUD_LABELS[provider];
+  if (status === 402 || (status === 429 && /insufficient|credit|balance|quota|billing/i.test(body))) return { ok: false, reason: 'credit', message: `${name} accepted the key, but the account has no credit left.` };
+  if (status === 401 || status === 403) {
+    if (/permission|scope|not allowed|speech_to_text/i.test(body)) return { ok: false, reason: 'permission', message: `${name} accepted the key, but it may not use speech to text. Give the key that permission.` };
+    if (/credit|balance|billing|payment/i.test(body)) return { ok: false, reason: 'credit', message: `${name} accepted the key, but the account has no credit.` };
+    return { ok: false, reason: 'refused', message: `${name} refused this key.` };
+  }
+  // Some services answer a wrong key with 400 and say so in words (xAI: "Incorrect API key provided").
+  if (status === 400 && /(incorrect|invalid|wrong|unknown)[^."]{0,20}(api[ _-]?)?key/i.test(body)) return { ok: false, reason: 'refused', message: `${name} refused this key.` };
+  if (status >= 500 || status === 0) return { ok: false, reason: 'unreachable', message: `${name} did not answer (${status || 'no connection'}). Try again in a moment.` };
+  if ((status >= 200 && status < 300) || [400, 413, 415, 422, 429].includes(status)) return { ok: true };
+  if (provider === 'custom' && (status === 404 || status === 405)) return { ok: false, reason: 'address', message: 'Nothing answers speech to text at this address. Check the address.' };
+  return { ok: false, reason: 'unreachable', message: `${name} answered ${status}, not a speech-to-text answer. Try again in a moment.` };
+}
+
+/** Sends one second of quiet audio with `key`: does the key work for speech to text? Nothing is saved. */
+export async function checkCloudKey(c: Cloud, key: string): Promise<KeyCheck> {
+  const { url, init } = cloudRequest(c, key || null, checkWav(), 'auto', []);
+  const custom = c.provider === 'custom';
+  try {
+    if (custom) await checkCustomHost(url);
+    const res = await fetch(url, { ...init, ...(custom ? { redirect: 'error' as const } : {}), signal: AbortSignal.timeout(20_000) });
+    return keyCheckOf(c.provider, res.status, custom ? '' : (await res.text()).slice(0, 500));
+  } catch (e) {
+    return { ok: false, reason: 'unreachable', message: custom ? (e as Error).message : `${CLOUD_LABELS[c.provider]} did not answer. Try again in a moment.` };
+  }
 }
 
 /** OpenRouter's speech-to-text models that keep no data (the model picker for OpenRouter). Cached for 12 h. */

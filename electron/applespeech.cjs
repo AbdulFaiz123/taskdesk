@@ -74,6 +74,22 @@ function pickLocale(available, wanted) {
   return undefined;
 }
 
+/** The helper's `score` answer "<confidence>\t<text>" as {confidence, text}; null when it is not one. */
+function parseScore(value) {
+  const s = String(value ?? '');
+  const tab = s.indexOf('\t');
+  const confidence = tab > 0 ? Number(s.slice(0, tab)) : NaN;
+  return Number.isFinite(confidence) ? { confidence, text: s.slice(tab + 1).trim() } : null;
+}
+
+/** The most confident of the results; on a tie the earlier one (the person's first language). */
+function bestScore(results) {
+  return results.reduce((best, r) => (r && (!best || r.confidence > best.confidence) ? r : best), null);
+}
+
+/** At most this many languages are tried at once: each one runs Apple's model on the whole recording. */
+const MAX_DETECT = 3;
+
 function create(o = {}) {
   let locales = null;
   const prepared = new Map();
@@ -112,10 +128,18 @@ function create(o = {}) {
     return p;
   }
 
-  /** The text of a 16-bit mono WAV. `wanted`: languages in order (the one heard first, then the person's). */
-  async function transcribe(wav, wanted) {
+  /** The text of a 16-bit mono WAV. `wanted`: languages in order (the one heard first, then the person's). `detect`:
+   *  the person's languages when they speak several; Apple cannot tell the language itself, so each one runs and the
+   *  text Apple is most confident in wins. */
+  async function transcribe(wav, wanted, detect = []) {
     const bin = helper(o);
     if (!bin) throw new Error("Apple's speech to text is not available on this Mac (it needs macOS 26)");
+    const avail = await available();
+    const options = [...new Set(detect.map((d) => pickLocale(avail, [d])).filter(Boolean))].slice(0, MAX_DETECT);
+    if (options.length > 1) {
+      const found = await detectAndTranscribe(bin, wav, options);
+      if (found) return found;
+    }
     const locale = pickLocale(await available(), wanted);
     if (!locale) throw new Error("Apple's speech to text does not support your language");
     const ready = await prepare(bin, locale);
@@ -131,7 +155,25 @@ function create(o = {}) {
     }
   }
 
+  /** Each locale in parallel with `score`; null when the helper has no `score` yet (an older build). */
+  async function detectAndTranscribe(bin, wav, options) {
+    const ready = [];
+    for (const l of options) ready.push(await prepare(bin, l).catch(() => null));
+    const locales = ready.filter(Boolean);
+    if (locales.length < 2) return null;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-applespeech-'));
+    const file = path.join(dir, 'audio.wav');
+    try {
+      fs.writeFileSync(file, wav, { mode: 0o600 });
+      const runs = await Promise.all(locales.map((l) => run(bin, ['score', l, file], TRANSCRIBE_TIMEOUT)));
+      const best = bestScore(runs.map((r, i) => (r.code === 0 ? { ...parseScore(r.value), locale: locales[i] } : null)).filter((r) => r && Number.isFinite(r.confidence)));
+      return best ? { text: best.text, locale: best.locale, confidence: best.confidence } : null;
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
   return { status, transcribe };
 }
 
-module.exports = { create, missing, pickLocale, candidates };
+module.exports = { create, missing, pickLocale, candidates, parseScore, bestScore };

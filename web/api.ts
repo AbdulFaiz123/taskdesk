@@ -508,7 +508,7 @@ const rawApi = {
   speechPrefs: (patch: Partial<SpeechPrefs>) => call<{ prefs: SpeechPrefs }>('POST', '/api/speech/prefs', patch),
   speechMachine: (patch: { acceleration?: 'auto' | 'cpu' | 'gpu'; unload?: number }) => call('POST', '/api/speech/machine', patch),
   speechModel: (id: string, action: 'download' | 'cancel' | 'delete' | 'use') => call('POST', `/api/speech/models/${encodeURIComponent(id)}/${action}`),
-  speechKey: (provider: SpeechCloudId, value: string) => call<{ hasKey: boolean }>('POST', '/api/speech/key', { provider, value }),
+  speechKey: (provider: SpeechCloudId, value: string, url?: string) => call<{ hasKey: boolean }>('POST', '/api/speech/key', { provider, value, ...(url ? { url } : {}) }),
   speechOpenRouterModels: () => call<{ models: { id: string; name: string }[] }>('GET', '/api/speech/openrouter-models'),
   speechTest,
   replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice }, SEND_TIMEOUT_MS),

@@ -8,24 +8,25 @@ import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus, type Spee
 import { Recorder } from "./voice.ts";
 import { langLocale, useLang, useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
-import { Badge, Button, IconButton, Notice, Select, Spinner, type SelectOption } from "./ui.tsx";
+import { Badge, Button, Dialog, IconButton, Notice, Select, Spinner, type SelectOption } from "./ui.tsx";
+import { Embedded } from "./surface.tsx";
 import { I } from "./icons.tsx";
 import { Logo } from "./Logo.tsx";
 import { record } from "./undo.ts";
-import { VOICE_SETTING } from "./Voice.tsx";
+import { Bars, VOICE_SETTING } from "./Voice.tsx";
 import { downloadPercent, formatSize, speechLanguageChoices } from "./speech.ts";
 import { DEFAULT_MIC, dropEntry, firstMic, loadOrder, mergeOrder, moveEntry, realInputs, saveOrder, type Mic } from "./mics.ts";
 
-const XaiMark = () => (
-  // design-lint: allow (the brand mark of xAI, another product)
-  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-    <path d="M4 4l16 16M20 4l-6.5 6.5M4 20l6.5-6.5" />
+const GrokMark = () => (
+  // design-lint: allow (the Grok brand mark, from lobehub/lobe-icons, MIT)
+  <svg className="logo logo-grok" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" fillRule="evenodd" aria-hidden="true">
+    <path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815" />
   </svg>
 );
 const CLOUD_ICON: Record<SpeechCloudId, () => React.ReactNode> = {
   openai: () => <Logo kind="codex" />,
   openrouter: () => <Logo kind="openrouter" />,
-  xai: () => <XaiMark />,
+  xai: () => <GrokMark />,
   elevenlabs: () => <img src="/connectors/elevenlabs.svg" width={16} height={16} alt="" />,
   custom: () => <I.server />,
 };
@@ -35,7 +36,6 @@ type AppleOnMac = { available: boolean; why: "mac-only" | "needs-macos-26" | "no
 type DesktopVoice = { appleSpeech?: () => Promise<AppleOnMac>; setAppleSpeech?: (on: boolean) => Promise<boolean>; appleSpeechTest?: (wav: ArrayBuffer) => Promise<SpeechTestResult>; setMics?: (order: string[]) => Promise<boolean> };
 const desktop = (window as Window & { taskdeskApp?: DesktopVoice }).taskdeskApp;
 const APPLE = "Apple Speech"; // i18n-ignore (a product name)
-const isMac = /Mac/.test(navigator.platform || navigator.userAgent);
 
 export function VoicePage({ flash, server }: { flash: (text: string) => void; server: boolean }) {
   const tr = useT();
@@ -43,6 +43,7 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
   // Apple Speech on the Mac the desktop app runs on, while Taskdesk runs on a server (a Mac's own service offers it
   // itself, `s.apple`). Its choice is this Mac's own; every other device keeps the server's.
   const [mac, setMac] = useState<AppleOnMac | null>(null);
+  const [askKey, setAskKey] = useState<SpeechCloudId | null>(null);
   const loadMac = useCallback(() => (server && desktop?.appleSpeech ? desktop.appleSpeech().then(setMac, () => setMac(null)) : Promise.resolve()), [server]);
   useEffect(() => void loadMac(), [loadMac]);
   const [error, setError] = useState<string | null>(null);
@@ -177,6 +178,10 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
     if (v.startsWith("local:")) return void useModel(v.slice(6));
     if (v.startsWith("cloud:")) {
       const provider = v.slice(6) as SpeechCloudId;
+      // A service without a key cannot transcribe: the key popup comes first, and the switch happens only once the key
+      // works (Cancel keeps the earlier choice). A custom address may need no key, so it switches at once.
+      const c = s.cloud.find((x) => x.id === provider);
+      if (c && !c.hasKey && s.keysHere && provider !== "custom") return void setAskKey(provider);
       return void save({ engine: "cloud", cloud: { provider, ...(p.cloud?.provider === provider ? { model: p.cloud.model, url: p.cloud.url } : {}) } });
     }
     void save({ engine: v as SpeechPrefs["engine"] });
@@ -184,6 +189,7 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
   const loading = s.models.find((m) => m.active && (m.state === "downloading" || m.state === "verifying"));
   const failed = s.models.find((m) => m.active && m.error);
   const cloud = p.engine === "cloud" && p.cloud ? s.cloud.find((c) => c.id === p.cloud?.provider) : undefined;
+  const askFor = askKey ? s.cloud.find((c) => c.id === askKey) : undefined;
   const sub = mac?.on
     ? s.route.engine === "off" || s.route.engine === "none"
       ? tr("This Mac turns your speech into text; the audio stays on it. Your other devices have no speech to text.")
@@ -202,6 +208,21 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
         <Select ariaLabel={tr("Transcribe with")} className="speech-engine" value={value} placeholder={tr("Not set")} options={options} onChange={pick} withIcon />
       </SetRow>
       {cloud && !mac?.on && <CloudRows s={s} p={p} cloud={cloud} save={save} reload={load} flash={flash} />}
+      {askFor && (
+        <KeyDialog
+          cloud={askFor}
+          url=""
+          picking
+          onClose={() => setAskKey(null)}
+          onDone={async (text) => {
+            setAskKey(null);
+            await save({ engine: "cloud", cloud: { provider: askFor.id } });
+            await load();
+            window.dispatchEvent(new Event(VOICE_SETTING));
+            flash(text);
+          }}
+        />
+      )}
       {(mac?.on || (s.route.engine !== "off" && s.route.engine !== "none")) && <TestRow onMac={!!mac?.on} cleanup={p.cleanup.on} />}
     </>
   );
@@ -220,34 +241,15 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
       {p.cleanup.on && <CleanupModel s={s} p={p} save={save} />}
     </>
   );
-  const device = desktop?.setMics ? (isMac ? tr("This Mac") : tr("This computer")) : tr("This browser");
-
-  // On a server: what belongs to this device (the engine in the desktop app on a Mac, the microphone) apart from what
-  // the server keeps for all your devices. On your own computer everything is this computer's.
+  // One order on every device: where speech is turned into text and how, then the microphone of this device last.
   return (
     <div className="speech-page">
       <SetTitle title={tr("Voice##settings section")} />
-      {server ? (
-        <>
-          <h2 className="speech-section first">{device}</h2>
-          {mac && <SetGroup>{transcribe}</SetGroup>}
-          <Microphones />
-          <h2 className="speech-section">{tr("Taskdesk server")}</h2>
-          <p className="speech-section-sub">{tr("Kept on the server for all your devices.")}</p>
-          <SetGroup>
-            {!mac && transcribe}
-            {everywhere}
-          </SetGroup>
-        </>
-      ) : (
-        <>
-          <SetGroup>
-            {transcribe}
-            {everywhere}
-          </SetGroup>
-          <Microphones />
-        </>
-      )}
+      <SetGroup>
+        {transcribe}
+        {everywhere}
+      </SetGroup>
+      <Microphones />
       <h2 className="speech-section">{tr("Dictionary")}</h2>
       <Dictionary p={p} save={save} />
     </div>
@@ -423,19 +425,9 @@ function Toggle({ on, label, onChange }: { on: boolean; label: string; onChange:
 
 function CloudRows({ s, p, cloud, save, reload, flash }: { s: SpeechStatus; p: SpeechPrefs; cloud: SpeechStatus["cloud"][number]; save: (patch: Partial<SpeechPrefs>) => Promise<void>; reload: () => Promise<unknown>; flash: (t: string) => void }) {
   const tr = useT();
-  const [key, setKey] = useState("");
   const [url, setUrl] = useState(p.cloud?.url ?? "");
-  const saveKey = async () => {
-    try {
-      await api.speechKey(cloud.id, key);
-      setKey("");
-      await reload();
-      window.dispatchEvent(new Event(VOICE_SETTING));
-      flash(key.trim() ? tr("Key saved") : tr("Key removed"));
-    } catch (e) {
-      flash((e as Error).message);
-    }
-  };
+  const [open, setOpen] = useState(false);
+  const label = tr("{name} key", { name: cloud.label });
   return (
     <>
       {cloud.id === "custom" && (
@@ -444,24 +436,114 @@ function CloudRows({ s, p, cloud, save, reload, flash }: { s: SpeechStatus; p: S
         </SetRow>
       )}
       {s.keysHere ? (
-        <SetRow label={tr("{name} key", { name: cloud.label })} sub={cloud.hasKey ? tr("Saved. Type a new one to replace it.") : cloud.id === "custom" ? tr("Only if your server needs one.") : tr("Needed to transcribe with {name}.", { name: cloud.label })}>
-          <form
-            className="row-form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void saveKey();
-            }}
-          >
-            <input className="set-input" type="password" autoComplete="off" value={key} placeholder={cloud.hasKey ? "••••••••" : cloud.key} onChange={(e) => setKey(e.target.value)} aria-label={tr("{name} key", { name: cloud.label })} />
-            <Button type="submit" size="sm" disabled={!key.trim()}>
-              {tr("Save")}
+        <SetRow label={label} sub={cloud.hasKey ? tr("Saved and checked.") : cloud.id === "custom" ? tr("Only if your server needs one.") : tr("Needed to transcribe with {name}.", { name: cloud.label })}>
+          <span className="speech-key-state">
+            {cloud.hasKey ? <Badge tone="ok" size="sm">{tr("Saved")}</Badge> : <Badge size="sm">{tr("Not set")}</Badge>}
+            <Button size="sm" onClick={() => setOpen(true)}>
+              {cloud.hasKey ? tr("Change key…") : tr("Add key…")}
             </Button>
-          </form>
+          </span>
         </SetRow>
       ) : (
-        <SetRow label={tr("{name} key", { name: cloud.label })} sub={cloud.hasKey ? tr("Saved") : tr("On this server the key goes into /etc/taskdesk/env as TASKDESK_SECRET_{name}", { name: cloud.key })} />
+        <SetRow label={label} sub={cloud.hasKey ? tr("Saved") : tr("On this server the key goes into /etc/taskdesk/env as TASKDESK_SECRET_{name}", { name: cloud.key })} />
+      )}
+      {open && (
+        <KeyDialog
+          cloud={cloud}
+          url={url}
+          onClose={() => setOpen(false)}
+          onDone={async (text) => {
+            setOpen(false);
+            await reload();
+            window.dispatchEvent(new Event(VOICE_SETTING));
+            flash(text);
+          }}
+        />
       )}
     </>
+  );
+}
+
+/** Add, change or remove a cloud speech key. The server tries the key with one second of quiet audio before it keeps it
+ *  (POST /api/speech/key answers 422 with the reason), so a key that is saved is a key that works. */
+function KeyDialog({ cloud, url, picking = false, onClose, onDone }: { cloud: SpeechStatus["cloud"][number]; url: string; picking?: boolean; onClose: () => void; onDone: (text: string) => Promise<void> }) {
+  const tr = useT();
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState<"" | "check" | "remove">("");
+  const [error, setError] = useState("");
+  const run = async (value: string) => {
+    setBusy(value ? "check" : "remove");
+    setError("");
+    try {
+      await api.speechKey(cloud.id, value, cloud.id === "custom" ? url : undefined);
+      await onDone(!value ? tr("{name} key removed.", { name: cloud.label }) : picking ? tr("{name} key works. Speech is now transcribed with {name}.", { name: cloud.label }) : tr("{name} key works and is saved.", { name: cloud.label }));
+    } catch (e) {
+      setError((e as Error).message);
+      setBusy("");
+    }
+  };
+  return (
+    // A popup over the page: inside Settings dialogs render inline (Embedded), this one floats like any other.
+    <Embedded.Provider value={false}>
+      <Dialog
+        className="speech-key-dialog"
+        onClose={() => !busy && onClose()}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && !busy) {
+            e.stopPropagation();
+            onClose();
+          }
+        }}
+      >
+      <form
+        className="speech-key-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (key.trim() && !busy) void run(key.trim());
+        }}
+      >
+        <h2>{cloud.hasKey ? tr("Change {name} key", { name: cloud.label }) : tr("Add {name} key", { name: cloud.label })}</h2>
+        <p className="dialog-lede">{picking ? tr("{name} needs your API key. Taskdesk tries it with one second of quiet audio and switches to {name} only when {name} takes it.", { name: cloud.label }) : tr("Taskdesk tries the key with one second of quiet audio and saves it only when {name} takes it.", { name: cloud.label })}</p>
+        <input
+          className="set-input speech-key-input"
+          type="password"
+          autoComplete="off"
+          spellCheck={false}
+          autoFocus
+          value={key}
+          disabled={!!busy}
+          placeholder={cloud.hasKey ? tr("New key") : tr("Paste your {name} key", { name: cloud.label })}
+          onChange={(e) => (setKey(e.target.value), setError(""))}
+          aria-label={tr("{name} key", { name: cloud.label })}
+        />
+        {error && (
+          <Notice tone="danger" inline>
+            {error}
+          </Notice>
+        )}
+        <div className="dialog-bar">
+          {cloud.hasKey && (
+            <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void run("")}>
+              {busy === "remove" ? tr("Removing…") : tr("Remove key")}
+            </Button>
+          )}
+          <span style={{ flex: 1 }} />
+          <Button size="sm" variant="ghost" disabled={!!busy} onClick={onClose} kbd="esc">
+            {tr("Cancel")}
+          </Button>
+          <Button type="submit" size="sm" variant="primary" disabled={!key.trim() || !!busy} kbd="↵">
+            {busy === "check" ? (
+              <>
+                <Spinner size="sm" label={tr("Checking…")} /> {tr("Checking…")}
+              </>
+            ) : (
+              picking ? tr("Check and use") : tr("Check and save")
+            )}
+          </Button>
+        </div>
+      </form>
+      </Dialog>
+    </Embedded.Provider>
   );
 }
 
@@ -470,7 +552,15 @@ function CloudRows({ s, p, cloud, save, reload, flash }: { s: SpeechStatus; p: S
 function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
   const tr = useT();
   const [state, setState] = useState<"idle" | "recording" | "working">("idle");
-  const [level, setLevel] = useState(0);
+  // The live waveform while recording: one bar per level report (about every 80 ms), and the time.
+  const [levels, setLevels] = useState<number[]>([]);
+  const [started, setStarted] = useState(0);
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (state === "idle") return;
+    const t = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(t);
+  }, [state]);
   const [result, setResult] = useState<SpeechTestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const rec = useRef<Recorder | null>(null);
@@ -478,13 +568,16 @@ function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
   const start = async () => {
     setResult(null);
     setError(null);
-    const r = new Recorder(setLevel);
+    setLevels([]);
+    const r = new Recorder((l) => setLevels((x) => [...x.slice(-71), l]));
     try {
       await r.start();
     } catch (e) {
       return setError((e as Error).message || tr("The microphone is not allowed."));
     }
     rec.current = r;
+    setStarted(Date.now());
+    setNow(Date.now());
     setState("recording");
   };
   const stop = async () => {
@@ -492,6 +585,7 @@ function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
     rec.current = null;
     if (!r) return;
     setState("working");
+    setStarted(Date.now());
     try {
       const { wav, heard } = await r.stop();
       if (!heard) throw new Error(tr("Nothing heard. Speak a little louder or check the microphone."));
@@ -500,19 +594,29 @@ function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
       setError((e as Error).message);
     } finally {
       setState("idle");
-      setLevel(0);
+      setLevels([]);
     }
   };
   const secs = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
   const changed = !!result && cleanup && result.text.trim() !== result.raw.trim();
   return (
     <div className="speech-test">
-      <SetRow label={tr("Test it")} sub={state === "recording" ? tr("Speak now, then press Stop.") : tr("Record a few words and see the text.")}>
+      <SetRow label={tr("Test it")} sub={
+          state === "recording"
+            ? tr("Speak now, then press Stop.")
+            : state === "working" && onMac && now - started > 6000
+              ? tr("The first time in a language, this Mac downloads Apple's speech model. This can take a minute.")
+              : tr("Record a few words and see the text.")
+        }>
         {state === "recording" ? (
-          <Button size="sm" onClick={() => void stop()}>
-            <span className="speech-test-level" style={{ "--level": level } as CSSProperties} />
-            {tr("Stop")}
-          </Button>
+          <span className="speech-test-rec" role="status" aria-label={tr("Recording")}>
+            <span className="voice-dot" />
+            <span className="speech-test-clock">{Math.floor((now - started) / 1000)} s</span>
+            <Bars levels={levels} />
+            <Button size="sm" onClick={() => void stop()}>
+              {tr("Stop")}
+            </Button>
+          </span>
         ) : (
           <Button size="sm" disabled={state === "working"} onClick={() => void start()}>
             {state === "working" ? <Spinner /> : <I.mic />}

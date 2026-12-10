@@ -12,7 +12,7 @@ import { setLocalKey } from '../providers.ts';
 import { deleteProviderKey, writeProviderKey } from '../tokenstore.ts';
 import { cleanup, dictationStatus, speechRoute, transcribe } from '../dictate.ts';
 import { SPEECH_MODELS, recommend, speechModel } from '../speech/catalog.ts';
-import { CLOUD_LABELS, DEFAULT_MODELS, KEY_NAMES, cloudKey, openRouterSpeechModels } from '../speech/cloud.ts';
+import { CLOUD_LABELS, DEFAULT_MODELS, KEY_NAMES, checkCloudKey, cloudKey, openRouterSpeechModels } from '../speech/cloud.ts';
 import { engineLoaded, engineSupported, machineConfig, setMachineConfig, speechDevices, speechTier } from '../speech/engine.ts';
 import { cleanupChoices, mainCleanupModel } from '../speech/llm.ts';
 import { CLOUD_PROVIDERS, DEFAULT_CLEANUP_PROMPT, languagesOf, prefsOf, setSpeechPrefs, speechPrefs, type CloudProvider } from '../speech/prefs.ts';
@@ -121,6 +121,17 @@ export function register(router: Router) {
       const provider = body.provider as CloudProvider;
       if (!CLOUD_PROVIDERS.includes(provider)) return json(res, 400, { error: 'Unknown provider' });
       const value = typeof body.value === 'string' ? body.value.trim() : '';
+      if (isMultiplayer() && !person) return json(res, 403, { error: 'Sign in first.' });
+      // A new key is saved only when the service takes it (one second of quiet audio); removing one needs no check. A
+      // custom address on a shared server is not tried: its answer would tell the person about hosts the server reaches
+      // (a name may resolve to another address for the request than for checkCustomHost), and it only ever gets this
+      // person's own key.
+      if (value && !(provider === 'custom' && isMultiplayer())) {
+        const url = provider === 'custom' ? (typeof body.url === 'string' && body.url.trim() ? body.url.trim() : speechPrefs(person).cloud?.url) : undefined;
+        if (provider === 'custom' && !url) return json(res, 400, { error: 'Set the address first.' });
+        const check = await checkCloudKey({ provider, ...(url ? { url } : {}) }, value);
+        if (!check.ok) return json(res, 422, { error: check.message, reason: check.reason });
+      }
       try {
         if (isMultiplayer()) {
           if (!person) return json(res, 403, { error: 'Sign in first.' });

@@ -398,12 +398,18 @@ export async function transcribe(wav: Buffer, language = 'auto', opts: { person?
   } else if (r.engine === 'apple') {
     if (p.filterSilence && !hasSpeech(wav)) return '';
     const a = await apple();
-    const locale = a.appleLocaleFor(await a.appleSpeechLocales(), lang, [...languagesOf(p, app), 'en-US']);
-    if (!locale) throw new Error('Apple speech has no model for this language.');
-    text = await a.appleSpeechTranscribe(wav, locale);
+    const avail = await a.appleSpeechLocales();
+    // Several languages and none fixed: Apple cannot tell which, so each runs and the most confident text wins.
+    const several = lang === 'auto' ? [...new Set(languagesOf(p, app).map((l) => a.appleLocaleFor(avail, l, [])).filter((l): l is string => !!l))] : [];
+    if (several.length > 1) text = (await a.appleSpeechDetect(wav, several)).text;
+    else {
+      const locale = a.appleLocaleFor(avail, lang, [...languagesOf(p, app), 'en-US']);
+      if (!locale) throw new Error('Apple speech has no model for this language.');
+      text = await a.appleSpeechTranscribe(wav, locale);
+    }
   } else if (r.engine === 'cloud' && p.cloud) {
     if (p.filterSilence && !hasSpeech(wav)) return '';
-    text = await cloudTranscribe(p.cloud, opts.person, wav, lang, words);
+    text = await cloudTranscribe(p.cloud, opts.person, wav, lang, words, { removeFillers: p.removeFillers, filterSilence: p.filterSilence });
   } else text = await legacyTranscribe(wav, /^(de|en)$/.test(lang) ? lang : 'auto', opts);
   return finishText(text, p, lang);
 }

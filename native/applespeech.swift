@@ -6,6 +6,8 @@
 //   available                    {"value":"de-DE,en-US,…"}  the locales Apple's model supports here (BCP 47)
 //   prepare <locale>             {"value":"<locale>"}       downloads Apple's model for the locale once; the resolved locale
 //   transcribe <locale> <wav>    {"value":"<text>"}         the text of a WAV file
+//   score <locale> <wav>         {"value":"<0…1>\t<text>"}  the text and Apple's mean confidence in it: with several
+//                                                           languages the app runs each and keeps the most confident
 //
 // Exit codes: 0 ok, 2 the locale is not supported, 3 unavailable (older macOS, or no on-device model on this Mac),
 // anything else failed (the reason on stderr).
@@ -47,7 +49,7 @@ enum AppleSpeechEngine {
             locale: locale,
             transcriptionOptions: preset.transcriptionOptions,
             reportingOptions: preset.reportingOptions.subtracting([.alternativeTranscriptions]),
-            attributeOptions: preset.attributeOptions
+            attributeOptions: preset.attributeOptions.union([.transcriptionConfidence])
         )
     }
 
@@ -81,24 +83,38 @@ enum AppleSpeechEngine {
     }
 
     static func transcribe(_ id: String, file: URL) async throws -> String {
+        try await scored(id, file: file).text
+    }
+
+    /// The text and its mean confidence (0…1), weighted by the length of each part Apple rates.
+    static func scored(_ id: String, file: URL) async throws -> (text: String, confidence: Double) {
         let locale = try await resolve(id)
         let audioFile = try AVAudioFile(forReading: file)
         let transcriber = makeTranscriber(for: locale)
         let analyzer = SpeechAnalyzer(modules: [transcriber])
-        let collector = Task { () throws -> [String] in
+        let collector = Task { () throws -> ([String], Double, Double) in
             var texts: [String] = []
+            var weighted = 0.0
+            var total = 0.0
             for try await result in transcriber.results where result.isFinal {
                 let text = String(result.text.characters).trimmingCharacters(in: .whitespacesAndNewlines)
                 if !text.isEmpty { texts.append(text) }
+                for run in result.text.runs {
+                    guard let c = run.transcriptionConfidence else { continue }
+                    let n = Double(result.text[run.range].characters.count)
+                    weighted += c * n
+                    total += n
+                }
             }
-            return texts
+            return (texts, weighted, total)
         }
         if let last = try await analyzer.analyzeSequence(from: audioFile) {
             try await analyzer.finalizeAndFinish(through: last)
         } else {
             await analyzer.cancelAndFinishNow()
         }
-        return try await collector.value.joined(separator: " ")
+        let (texts, weighted, total) = try await collector.value
+        return (texts.joined(separator: " "), total > 0 ? weighted / total : 0)
     }
 
     static func run(_ args: [String]) async -> Never {
@@ -111,8 +127,11 @@ enum AppleSpeechEngine {
                 emit(try await prepare(args[1]))
             case ("transcribe", 3):
                 emit(try await transcribe(args[1], file: URL(fileURLWithPath: args[2])))
+            case ("score", 3):
+                let r = try await scored(args[1], file: URL(fileURLWithPath: args[2]))
+                emit(String(format: "%.4f", r.confidence) + "\t" + r.text)
             default:
-                fail(1, "usage: taskdesk-applespeech available | prepare <locale> | transcribe <locale> <wav>")
+                fail(1, "usage: taskdesk-applespeech available | prepare <locale> | transcribe <locale> <wav> | score <locale> <wav>")
             }
         } catch HelperError.unsupported {
             fail(2, "Apple's speech to text does not support this language.")

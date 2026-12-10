@@ -214,7 +214,8 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
   async function post(samples, r) {
     if (onMac()) {
       const system = typeof app?.getPreferredSystemLanguages === 'function' ? app.getPreferredSystemLanguages() : [];
-      const { text, locale } = await apple.transcribe(wav(samples), [r?.lang, ...languages, ...system, 'en']);
+      // The language is open until the first piece set it: then each of the person's languages is tried.
+      const { text, locale } = await apple.transcribe(wav(samples), [r?.lang, ...languages, ...system, 'en'], r?.lang ? [] : languages);
       if (r && !r.lang) r.lang = locale.split(/[-_]/)[0].toLowerCase();
       return text;
     }
@@ -722,7 +723,7 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     appleTest: async (audio) => {
       const system = typeof app?.getPreferredSystemLanguages === 'function' ? app.getPreferredSystemLanguages() : [];
       let t = Date.now();
-      const { text: raw, locale } = await apple.transcribe(audio, [...languages, ...system, 'en']);
+      const { text: raw, locale } = await apple.transcribe(audio, [...languages, ...system, 'en'], languages);
       const ms = Date.now() - t;
       t = Date.now();
       const text = raw ? await polish(raw, locale.split(/[-_]/)[0].toLowerCase()) : '';

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { create, missing, pickLocale } = require('./applespeech.cjs');
+const { create, missing, pickLocale, parseScore, bestScore } = require('./applespeech.cjs');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-applespeech-app-'));
 test.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -45,6 +45,34 @@ esac`);
   await a.transcribe(Buffer.alloc(64, 1), ['de']);
   const calls = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => l.split(' ')[0]);
   assert.deepEqual(calls, ['available', 'prepare', 'transcribe', 'transcribe']);
+});
+
+test('parseScore / bestScore: confidence and text; the most confident wins, the first on a tie', () => {
+  assert.deepEqual(parseScore('0.9973\tHallo Welt'), { confidence: 0.9973, text: 'Hallo Welt' });
+  assert.equal(parseScore('Hallo'), null);
+  assert.equal(bestScore([{ confidence: 0.35, text: 'a' }, { confidence: 0.99, text: 'b' }]).text, 'b');
+  assert.equal(bestScore([{ confidence: 0.5, text: 'a' }, { confidence: 0.5, text: 'b' }]).text, 'a');
+});
+
+test('transcribe with several languages: each one runs, the most confident text wins', async () => {
+  const o = fake(`case "$1" in
+  available) echo '{"value":"de-DE,en-US"}' ;;
+  prepare) echo "{\\"value\\":\\"$2\\"}" ;;
+  score) if [ "$2" = de-DE ]; then printf '%s\\n' '{"value":"0.9973\\tHallo Welt"}'; else printf '%s\\n' '{"value":"0.3531\\tHello Velt"}'; fi ;;
+esac`);
+  const a = create(o);
+  assert.deepEqual(await a.transcribe(Buffer.alloc(64, 1), ['en', 'de'], ['en', 'de']), { text: 'Hallo Welt', locale: 'de-DE', confidence: 0.9973 });
+});
+
+test('transcribe with several languages: an older helper without score falls back to the first language', async () => {
+  const o = fake(`case "$1" in
+  available) echo '{"value":"de-DE,en-US"}' ;;
+  prepare) echo "{\\"value\\":\\"$2\\"}" ;;
+  transcribe) echo '{"value":"Hello"}' ;;
+  *) echo usage >&2; exit 1 ;;
+esac`);
+  const a = create(o);
+  assert.deepEqual(await a.transcribe(Buffer.alloc(64, 1), ['en', 'de'], ['en', 'de']), { text: 'Hello', locale: 'en-US' });
 });
 
 test('transcribe: clear errors', async () => {

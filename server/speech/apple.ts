@@ -5,6 +5,7 @@
 //   available                 → {"value":"de-DE,en-US,…"}
 //   prepare <locale>          → {"value":"<resolved locale>"} (downloads Apple's model once; can take minutes)
 //   transcribe <locale> <wav> → {"value":"<text>"}
+//   score <locale> <wav>      → {"value":"<0…1>\t<text>"} (the text and Apple's confidence in it)
 // Exit codes: 0 ok, 2 unsupported locale, 3 unavailable (older macOS, no model here), anything else failed.
 // TASKDESK_APPLE_SPEECH_ANYOS=1 lets the tests run a fake helper on any OS.
 import { execFile } from 'node:child_process';
@@ -139,6 +140,45 @@ export async function appleSpeechTranscribe(wav: Buffer, locale: string): Promis
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+
+/** The text of a WAV in the one of `locales` (several) Apple is most confident in: Apple cannot tell the language
+ *  itself, so each runs on the recording at once (at most 3). Falls back to the first locale with a helper that has no
+ *  `score` yet. Same rule as electron/applespeech.cjs. */
+export async function appleSpeechDetect(wav: Buffer, locales: string[]): Promise<{ text: string; locale: string }> {
+  const bin = appleSpeechHelper();
+  if (!bin) throw new Error(PREPARE_ERRORS.unavailable);
+  const ready: string[] = [];
+  for (const l of [...new Set(locales)].slice(0, 3)) {
+    const r = await appleSpeechPrepare(l);
+    if (r.ok) ready.push(r.locale);
+  }
+  if (!ready.length) throw new Error(PREPARE_ERRORS['unsupported-locale']);
+  if (ready.length > 1) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-applespeech-'));
+    const file = path.join(dir, 'audio.wav');
+    try {
+      fs.writeFileSync(file, wav, { mode: 0o600 });
+      const runs = await Promise.all(ready.map((l) => run(bin, ['score', l, file], TRANSCRIBE_TIMEOUT)));
+      const best = bestScore(runs.map((r, i) => (r.code === 0 ? scoreOf(r.value ?? '', ready[i]) : null)));
+      if (best) return { text: best.text, locale: best.locale };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+  return { text: await appleSpeechTranscribe(wav, ready[0]), locale: ready[0] };
+}
+
+type Scored = { confidence: number; text: string; locale: string };
+/** The helper's `score` answer "<confidence>\t<text>"; null when it is not one. */
+export function scoreOf(value: string, locale: string): Scored | null {
+  const tab = value.indexOf('\t');
+  const confidence = tab > 0 ? Number(value.slice(0, tab)) : NaN;
+  return Number.isFinite(confidence) ? { confidence, text: value.slice(tab + 1).trim(), locale } : null;
+}
+/** The most confident; on a tie the earlier one (the person's first language). */
+export function bestScore(results: (Scored | null)[]): Scored | null {
+  return results.reduce<Scored | null>((best, r) => (r && (!best || r.confidence > best.confidence) ? r : best), null);
 }
 
 const norm = (id: string) => id.trim().replace(/_/g, '-').toLowerCase();

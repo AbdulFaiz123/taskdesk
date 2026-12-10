@@ -167,7 +167,8 @@ export function VoiceBar({ voice }: { voice: Voice }) {
   );
 }
 
-function Bars({ levels }: { levels: number[] }) {
+/** The live waveform of a recording (the reply box's recording bar, Settings › Voice › Test). */
+export function Bars({ levels }: { levels: number[] }) {
   const shown = levels.slice(-72);
   return (
     <span className="voice-wave" aria-hidden="true">
