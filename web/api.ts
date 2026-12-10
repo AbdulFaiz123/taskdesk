@@ -220,6 +220,10 @@ export type Model = { provider: string; id: string; label: string; options?: Opt
 /** What an agent engine can do: the same shape as server/engines.ts `EngineCaps`. */
 export type EngineCaps = { label: string; rewind: boolean; forkSession: boolean; compact: boolean; liveMessages: boolean; incognito: boolean; elsewhere: boolean; sharedServer: boolean; contextSize: boolean };
 export type ProviderKind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'acp' | 'ollama' | 'lmstudio' | 'anthropic';
+/** One hit of a channel's own search of the whole mailbox (server/routes/inbox.ts `search`); `known`: the Inbox has it. */
+export type InboxRemoteHit = { source: string; ext: string; subject: string; from: string; at: number; snippet: string; url: string; count?: number; unread?: boolean; starred?: boolean; inbox?: boolean; known?: string };
+export type InboxSearchResult = { q: string; local: string[]; remote: InboxRemoteHit[]; errors: { source: string; error: string }[] };
+
 /** Drafts on their own (server/routes/inbox.ts) and the model they really run on. */
 export type InboxAuto = AutoDraft & { resolved?: { provider: string; model: string } | null };
 
@@ -611,6 +615,9 @@ const rawApi = {
   inboxSlack: (threadId: string, fresh = false) => call<import('../kit/lib/slackview.mjs').SlackView>('GET', `/api/inbox/threads/${threadId}/slack${fresh ? '?fresh=1' : ''}`),
   inboxSent: (threadId: string, result: { messageId?: string; url?: string } | { error: string }) => call<InboxThread>('POST', `/api/inbox/threads/${threadId}/sent`, result),
   inboxRemoveThread: (threadId: string) => call<{ ok: boolean }>('DELETE', `/api/inbox/threads/${threadId}`),
+  // The Inbox's search (docs/inbox.md "Search"): known threads over whole threads, and each Gmail and Slack channel's own search.
+  inboxSearch: (q: string) => call<InboxSearchResult>('GET', `/api/inbox/search?q=${encodeURIComponent(q)}`),
+  inboxOpen: (source: string, ext: string) => call<InboxThread>('POST', '/api/inbox/open', { source, ext }),
   /** `cards`: also my done cards' to-dos (they are issues too; older phone apps leave them out). */
   todos: (cards = false) => call<{ todos: OwnTodo[]; groups: TodoGroup[] }>('GET', cards ? '/api/todos?cards=1' : '/api/todos'),
   addTodo: (fields: TodoFields & { text: string }) => call<OwnTodo>('POST', '/api/todos', fields),

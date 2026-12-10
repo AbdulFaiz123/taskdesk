@@ -139,10 +139,11 @@ const AUTO_LABELS = ['CATEGORY_UPDATES', 'CATEGORY_FORUMS']
 const AUTO_FROM = /(^|[.+_-])(no-?reply|do-?not-?reply|notifications?|mailer-daemon|bounce|alerts?)([.+_-]|@)/i
 
 /** One Gmail thread (threads.get, format full) → the Inbox's thread, or null when it is not for the Inbox. */
-export function gmailThread(th, me) {
+export function gmailThread(th, me, { any = false } = {}) {
   const msgs = th?.messages ?? []
   if (!msgs.length) return null
-  if (!msgs.some(m => (m.labelIds ?? []).includes('INBOX'))) return null
+  // `any`: a thread the person opened from a search of the whole mailbox (fetchThread), also when it is not in the inbox.
+  if (!any && !msgs.some(m => (m.labelIds ?? []).includes('INBOX'))) return null
   const mine = m => (m.labelIds ?? []).includes('SENT') || parseAddress(header(m.payload, 'From')).email === me
   // The Inbox mirrors the Gmail inbox: also a thread the person wrote last (`mine`: it waits on the others), and the
   // Promotions and Social tabs (automatic mail, sorted like any other).
@@ -160,6 +161,11 @@ export function gmailThread(th, me) {
       at: Number(m.internalDate) || Date.now(),
       text: clip(stripQuoted(bodyOf(m.payload)) || tidyText(decodeEntities(m.snippet ?? ''))),
       to: header(m.payload, 'To').slice(0, 400) || undefined,
+      // Attachment names (the Inbox's search: has:attachment), only when there are some.
+      ...(() => {
+        const files = mailParts(m.payload).files.map(f => String(f.name).slice(0, 200)).slice(0, 20)
+        return files.length ? { files } : {}
+      })(),
     }
   })
   const people = [...new Set(msgs.filter(m => !mine(m)).map(m => parseAddress(header(m.payload, 'From')).name))].slice(0, 10)
@@ -993,6 +999,113 @@ export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
   }
 }
 
+// ---- search: the whole mailbox (the Inbox's search, docs/inbox.md "Search") ----
+
+/** Results one search gives per channel, at most. */
+export const SEARCH_MAX = 20
+/** Gmail units one search may spend: threads.list (10) + a metadata read per thread (10 each). */
+const SEARCH_UNITS = 10 + SEARCH_MAX * 10
+
+/** Runs `fn` over `items`, `n` at a time, in order. */
+async function inBatches(items, n, fn) {
+  const out = []
+  for (let i = 0; i < items.length; i += n) out.push(...(await Promise.all(items.slice(i, i + n).map(fn))))
+  return out
+}
+
+/** One Gmail thread read as metadata (format=metadata) → a search result. Pure. */
+export function gmailHit(th, me) {
+  const msgs = th?.messages ?? []
+  if (!msgs.length) return null
+  const last = msgs.at(-1)
+  const labels = new Set(msgs.flatMap(m => m.labelIds ?? []))
+  const people = [...new Set(msgs.map(m => parseAddress(header(m.payload, 'From'))).filter(f => f.email !== me).map(f => f.name || f.email))].slice(0, 5)
+  const from = parseAddress(header(last.payload, 'From'))
+  return {
+    ext: th.id,
+    subject: header(msgs[0].payload, 'Subject') || '(no subject)',
+    from: people.join(', ') || from.name || from.email || '',
+    at: Number(last.internalDate) || 0,
+    snippet: tidyText(decodeEntities(last.snippet ?? '')).slice(0, 300),
+    url: `https://mail.google.com/mail/?authuser=${encodeURIComponent(me)}#all/${th.id}`,
+    count: msgs.length,
+    ...(labels.has('UNREAD') ? { unread: true } : {}),
+    ...(labels.has('STARRED') ? { starred: true } : {}),
+    ...(labels.has('INBOX') ? { inbox: true } : {}),
+  }
+}
+
+/** One Slack search hit → a search result (its conversation key, where, who, the text, the permalink). Pure. */
+export function slackHit(m) {
+  const ch = m.channel ?? {}
+  const who = m.username || m.user || ''
+  const where = ch.is_im ? `${who} (DM)` : ch.is_mpim ? 'Group DM' : `#${ch.name ?? ch.id}`
+  return { ext: slackKey(m), subject: where, from: who, at: Math.round(Number(m.ts) * 1000), snippet: slackText(m.text).replace(/\s+/g, ' ').trim().slice(0, 300), url: m.permalink || '' }
+}
+
+/** The whole mailbox, searched with the channel's own search: Gmail's threads.list with the query as typed (Gmail's
+ *  operators work) and a light metadata read of each thread; Slack's search.messages. Read only.
+ *  {channel, connector, account, q} → {ok, hits: [{ext, subject, from, at, snippet, url, count?, unread?, starred?, inbox?}]} */
+export async function searchMail(a, { fetcher = fetch, dir = CONFIG_DIR, clock = Date.now, sleep } = {}) {
+  const c = a?.connector ? connectorsOf(dir)[a.connector] : null
+  const kind = adapterOf(a ?? {}, c)
+  const q = String(a?.q ?? '').trim().slice(0, 500)
+  if (!kind) return { ok: false, unsupported: true }
+  if (!q) return { ok: true, hits: [] }
+  try {
+    if (kind === 'gmail') {
+      const token = await googleToken(c, fetcher, dir)
+      // The same pacing as the sync (Gmail's quota per minute): one search spends at most SEARCH_UNITS, within 20 s.
+      const pacer = gmailPacer({ clock, sleep, budget: SEARCH_UNITS + GMAIL_COST.profile, deadline: clock() + 20_000 })
+      const get = (p, cost) => gmailCall(fetcher, token, pacer, p, cost)
+      const me = String(a.account ?? '').toLowerCase()
+      const l = await get(`/threads?maxResults=${SEARCH_MAX}&q=${encodeURIComponent(q)}`, GMAIL_COST.list)
+      const ids = (l.threads ?? []).map(t => t.id).filter(Boolean).slice(0, SEARCH_MAX)
+      const meta = '&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date'
+      const hits = await inBatches(ids, 5, async id => {
+        try {
+          return gmailHit(await get(`/threads/${encodeURIComponent(id)}?format=metadata${meta}`, GMAIL_COST.thread), me)
+        } catch (e) {
+          if (e.status === 404 || e.limited) return null
+          throw e
+        }
+      })
+      return { ok: true, hits: hits.filter(Boolean) }
+    }
+    const token = slackToken(c)
+    const r = await slackCall(fetcher, token, 'search.messages', { query: q, sort: 'timestamp', sort_dir: 'desc', count: SEARCH_MAX })
+    const seen = new Map()
+    for (const m of r.messages?.matches ?? []) {
+      if (!m?.ts || !m.channel?.id) continue
+      const h = slackHit(m)
+      if (!seen.has(h.ext)) seen.set(h.ext, h)
+    }
+    return { ok: true, hits: [...seen.values()] }
+  } catch (e) {
+    return { ok: false, error: String(e.message ?? e).slice(0, 300) }
+  }
+}
+
+/** One Gmail thread read whole, also when it is not in the inbox (a search result the person opens): the Inbox's
+ *  thread plus `inbox` / `unread` from its labels. {channel, connector, account, ext} */
+export async function fetchThread(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
+  const c = a?.connector ? connectorsOf(dir)[a.connector] : null
+  if (adapterOf(a ?? {}, c) !== 'gmail') return { ok: false, unsupported: true }
+  if (!a.ext) return { ok: false, error: 'no mail thread' }
+  try {
+    const token = await googleToken(c, fetcher, dir)
+    const profile = await getJson(fetcher, `${GMAIL}/profile`, token)
+    const me = String(profile.emailAddress ?? a.account ?? '').toLowerCase()
+    const th = await getJson(fetcher, `${GMAIL}/threads/${encodeURIComponent(a.ext)}?format=full`, token)
+    const t = gmailThread(th, me, { any: true })
+    if (!t) return { ok: false, error: 'This mail thread is empty.' }
+    const labels = new Set((th.messages ?? []).flatMap(m => m.labelIds ?? []))
+    return { ok: true, thread: { ...t, inbox: labels.has('INBOX'), unread: labels.has('UNREAD') } }
+  } catch (e) {
+    return { ok: false, error: String(e.message ?? e).slice(0, 300) }
+  }
+}
+
 export async function runSync(input, { fetcher = fetch, dir = CONFIG_DIR, now = Date.now(), clock = Date.now, sleep } = {}) {
   if (input?.list) return readable({ fetcher, dir })
   if (input?.send) return sendReply(input.send, { fetcher, dir })
@@ -1001,6 +1114,8 @@ export async function runSync(input, { fetcher = fetch, dir = CONFIG_DIR, now = 
   if (input?.gmail) return gmailAction(input.gmail, { fetcher, dir })
   // The Slack thread view and the person's own Slack actions (kit/lib/slackview.mjs).
   if (input?.slack) return (await import('./slackview.mjs')).slackView(input.slack, { fetcher, dir })
+  if (input?.search) return searchMail(input.search, { fetcher, dir, clock, sleep })
+  if (input?.fetch) return fetchThread(input.fetch, { fetcher, dir })
   const conns = connectorsOf(dir)
   const results = []
   // One deadline for the whole run, so several Gmail accounts together stay within the server's time for the kit.

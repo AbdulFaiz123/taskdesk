@@ -58,6 +58,15 @@ Each conversation's agent decides where it belongs, every time it works on it: N
 - The list: one thin line per conversation (channel logo, sender, a pill only when something is going on, subject, the summary in gray, time; ✓ and snooze on hover), grouped Needs you, Drafts ready, Handled by the agent, FYI. A conversation whose session you wrote to also shows that session's mark before the subject, the same as in the task lists: the wave while its agent works on your message, "?" when it is your turn again.
 - A conversation: the subject big on top, the messages as one stack like Superhuman (`foldThread` in `web/inbox-rules.ts`: the newest message and the ones not answered yet open, older ones one line each, a long run folded into "N more messages"; chats show every message), and the draft right under it as the reply (To, the text, Send ⌘↵, Shorter, More formal, Other changes).
 
+## Search
+
+Like Superhuman's: `/` in the list (or the search button in its header) opens a search bar at the top; Esc closes it and the list is back as it was.
+
+- Instantly, while typing: every conversation the Inbox knows, in every view (Inbox, Archive, Later), newest first (`web/inboxsearch.ts`, tests `web/inboxsearch.test.ts`). It looks at the subject, the people, the summary, the messages' text, senders and attachment names. Plain words must all match, in any order; upper and lower case and accents do not count (`é` = `e`). Operators: `"a phrase"`, `-word`, `from:` (`from:me`), `to:` / `cc:`, `subject:`, `is:unread` / `is:read`, `is:starred`, `has:attachment`, `in:inbox`, `in:done` (`in:archive`), `in:later`; a value may be quoted (`from:"Jane Weber"`). The rows mark the found words and show the message text around them.
+- Then the whole mailbox, about 350 ms after the last key (or at once with Enter): `GET /api/inbox/search?q=` (read only; agents may call it too). The service matches the known threads again over their whole history (the page has only each thread's newest message) and asks each Gmail and Slack channel's own search, as the person, in code (`searchMail` in `kit/lib/inboxsync.mjs`, through `kit()` like the sync): Gmail `threads.list` with the query as typed (Gmail's own operators work, `after:`, `label:`, …; `in:done` becomes `-in:inbox`), at most 20 threads, each read as metadata (From, Subject, Date, snippet, labels), paced like the sync (its quota helpers); Slack `search.messages` with the plain words and phrases. A hit the Inbox already has shows once, among the conversations (also when only Gmail knew it matched, e.g. `is:starred`); the others come under "In your mailbox", with "Searching your mailbox…" while it runs. The same query again within a minute is answered from memory.
+- Opening a hit from the mailbox: a Gmail thread comes into the Inbox and opens (`POST /api/inbox/open {source, ext}`: `fetchThread` reads it whole, also outside the Gmail inbox; it goes to the Archive unless Gmail has it in the inbox, and no session starts for it). A Slack hit opens in Slack (its permalink).
+- Keys: J/K or ↑/↓ move over the results (the conversations first, then the mailbox's), ↵ opens, E and H act on a conversation as in the list (the row stays and shows its new state), `/` goes back to the field, Esc closes. In the field ↑/↓ move too and Enter runs the mailbox search at once and hands the keys to the results. The search stays as it was when you open a result and come back.
+
 ## Reading mail
 
 Mail looks like in Superhuman and Gmail (`web/MailBody.tsx`, pure rules in `web/mailview.ts`, tests `web/mailview.test.ts`):
@@ -103,4 +112,4 @@ People write differently in mail and in Slack, so every channel (channel + accou
 
 ## Keys
 
-J/K move, ↵ opens; in a thread ⌘↵ sends, R replies to the sender, ↵ or ⇧R replies to all, F forwards (mail), U marks it unread and goes back, A asks the conversation's agent (focuses its reply box), E done, H snooze (1–4), Esc back.
+J/K move, ↵ opens, `/` searches (see Search); in a thread ⌘↵ sends, R replies to the sender, ↵ or ⇧R replies to all, F forwards (mail), U marks it unread and goes back, A asks the conversation's agent (focuses its reply box), E done, H snooze (1–4), Esc back.

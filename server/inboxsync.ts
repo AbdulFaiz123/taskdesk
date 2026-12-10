@@ -5,7 +5,7 @@
 // run reads only what is new. A new message from someone else starts that conversation's session (research in
 // routes/inbox.ts), as before; automatic mail (notifications, newsletters that reach the inbox) comes as FYI and
 // starts nothing. TASKDESK_INBOX_SYNC=off turns it off; TASKDESK_INBOX_SYNC_MS sets the interval (default 2 minutes).
-import { gmailAction, mirrorAction, readable, readMail, runSync, sendReply, type GmailLabel, type MailMessage, type MailInput, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
+import { fetchThread, gmailAction, mirrorAction, readable, readMail, runSync, searchMail, sendReply, type FetchedThread, type GmailLabel, type SearchHit, type MailMessage, type MailInput, type MirrorAction, type MirrorInput, type Readable, type SendInput, type SendResult, type SyncResult, type SyncSource } from '../kit/lib/inboxsync.mjs';
 import { slackReplyTarget, type InboxThread } from '../web/inbox-rules.ts';
 import { answeredToDone, applyMirror, autoOf, markMirrored, readInbox, retireAgent, rulesOf, setSourceSync, upsertThread } from './inbox.ts';
 import { getTask } from './store.ts';
@@ -52,6 +52,8 @@ async function kit(person: string | null, input: Record<string, unknown>): Promi
   if (input.mail) return readMail(input.mail as MailInput);
   if (input.gmail) return gmailAction(input.gmail as Parameters<typeof gmailAction>[0]);
   if (input.slack) return slackView(input.slack as SlackViewInput);
+  if (input.search) return searchMail(input.search as Parameters<typeof searchMail>[0]);
+  if (input.fetch) return fetchThread(input.fetch as MailInput);
   return input.list ? readable() : runSync(input as { sources: SyncSource[] });
 }
 
@@ -162,6 +164,37 @@ export async function gmailLabels(person: string | null, s: InboxSource, fresh =
     const r = (await kit(person, { gmail: { connector: s.connector, account: s.account, op: 'list' } })) as { ok: boolean; labels?: GmailLabel[]; error?: string };
     if (r.ok && r.labels) labelCache.set(key, { at: Date.now(), v: r.labels });
     return r;
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/** The whole mailbox of one channel, searched with its own search (Gmail's threads.list q, Slack's search.messages),
+ *  as the person, read only (docs/inbox.md "Search"). The same query again within a minute is answered from memory. */
+const searchCache = new Map<string, { at: number; v: { ok: boolean; hits?: SearchHit[]; error?: string } }>();
+export async function searchInCode(person: string | null, s: InboxSource, q: string): Promise<{ ok: boolean; hits?: SearchHit[]; error?: string }> {
+  if (!sendsInCode(s) || !q.trim()) return { ok: true, hits: [] };
+  const key = `${person ?? ''}|${s.id}|${q}`;
+  const hit = searchCache.get(key);
+  if (hit && Date.now() - hit.at < 60_000) return hit.v;
+  let v: { ok: boolean; hits?: SearchHit[]; error?: string };
+  try {
+    v = (await kit(person, { search: { channel: s.channel, connector: s.connector, account: s.account, q } })) as typeof v;
+  } catch (e) {
+    v = { ok: false, error: (e as Error).message };
+  }
+  if (v.ok) {
+    searchCache.set(key, { at: Date.now(), v });
+    while (searchCache.size > 50) searchCache.delete(searchCache.keys().next().value as string);
+  }
+  return v;
+}
+
+/** One Gmail thread read whole, also outside the inbox (a search result the person opens). */
+export async function fetchInCode(person: string | null, s: InboxSource, ext: string): Promise<{ ok: boolean; thread?: FetchedThread; error?: string }> {
+  if (s.channel !== 'email' || !sendsInCode(s)) return { ok: false, error: 'Works for mail read through a Gmail connector.' };
+  try {
+    return (await kit(person, { fetch: { channel: s.channel, connector: s.connector, account: s.account, ext } })) as { ok: boolean; thread?: FetchedThread; error?: string };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
