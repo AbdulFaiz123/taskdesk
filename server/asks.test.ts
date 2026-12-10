@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ChatEvent } from './store.ts';
-import { afterCardCommand, answerNote, closedNote, commandsLeft, leftNote, sudoCardError, usesSudo } from './asks.ts';
+import { afterCardCommand, answerNote, cardBeforeAnswer, closedNote, commandsLeft, leftNote, sudoCardError, usesSudo } from './asks.ts';
 
 const ask = (over: Partial<Extract<ChatEvent, { kind: 'ask' }>> = {}): ChatEvent => ({
   id: 'a1',
@@ -100,4 +100,22 @@ test('sudoCardError: names the sudo commands for the terminal and the way out; M
   assert.equal(sudoCardError([{ command: 'sudo true', where: 'mac' }], 'Alex'), null);
   assert.equal(sudoCardError([{ command: 'systemctl --user start x' }, { command: 'ls', where: 'server' }], 'Alex'), null);
   assert.equal(sudoCardError([], 'Alex'), null);
+});
+
+test('cardBeforeAnswer: a card right after the person’s question, without an answer in the chat', () => {
+  const user = { id: 'u1', at: 1, kind: 'user', text: 'What is in the CLAUDE.md?', by: 'person', mode: 'continue' } as ChatEvent;
+  const tool = { id: 't1', at: 2, kind: 'tool', name: 'Bash', summary: 'awk', input: '{}' } as ChatEvent;
+  const said = (text: string, id = 's1') => ({ id, at: 3, kind: 'assistant', text }) as ChatEvent;
+  // Only a tool call, then the card: refused (the 2026-12-10 case).
+  assert.equal(cardBeforeAnswer([user, tool], ['u1']), true);
+  // Nothing at all after the question.
+  assert.equal(cardBeforeAnswer([user], ['u1']), true);
+  // Narration, then work, then the card: still no answer.
+  assert.equal(cardBeforeAnswer([user, said('Looking.'), tool], ['u1']), true);
+  // The answer right before the card: fine.
+  assert.equal(cardBeforeAnswer([user, tool, said('It holds the Files section …')], ['u1']), false);
+  // A rewound answer does not count.
+  assert.equal(cardBeforeAnswer([user, tool, { ...said('x'), hidden: 'rewound' } as ChatEvent], ['u1']), true);
+  // Message not found: no rule.
+  assert.equal(cardBeforeAnswer([tool], ['u1']), false);
 });

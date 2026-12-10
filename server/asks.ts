@@ -68,7 +68,7 @@ export function closedNote(ask: Pick<AskEv, 'question' | 'options'>, text: strin
   const t = text.trim();
   const picked = ask.options.some((o) => o.kind !== 'remind' && [o.reply, o.label].some((r) => r && (t === r.trim() || t.startsWith(`${r.trim()}\n`))));
   if (picked) return `\n\n[Taskdesk: ${who} answered your card "${ask.question}" with this pick; that card is closed now.]`;
-  return `\n\n[Taskdesk: ${who} wrote this while your card "${ask.question}" was open. The card is closed now and off the screen; nothing is open for ${who} to click. Decide yourself: when this message settles the card, act on it; when it is a side question or about something else, answer it first, and only if you still need the card's answer, put the card up again with ask_user (updated by what ${who} wrote). Never write that the card is still open.]`;
+  return `\n\n[Taskdesk: ${who} wrote this while your card "${ask.question}" was open. The card is closed now and off the screen; nothing is open for ${who} to click. Decide yourself: when this message settles the card, act on it; when it is a side question or about something else, answer it first in plain chat text, in full (not in a card's context), and only if you still need the card's answer, put the card up again with ask_user (updated by what ${who} wrote). Never write that the card is still open.]`;
 }
 
 /** Added to an answer to a card whose commands did not all run: the agent learns what ran and what did not. */
@@ -115,6 +115,28 @@ export function stateBefore(before: State): State {
   if (before.status === 'working') return { status: 'input', pending: 'reply' };
   return { status: before.status, pending: before.pending };
 }
+
+/**
+ * The person asked something and the agent puts up a card with no answer in the chat right before it: it put the
+ * answer into the card's context, or only re-asked the card a side question closed (seen 2026-12-10: "What is in the
+ * CLAUDE.md?" got the same card again). True when no agent text came after the person's message and after the
+ * agent's last tool call; `askedIds` are the events of the person's message that started the turn.
+ */
+export function cardBeforeAnswer(events: ChatEvent[], askedIds: string[]): boolean {
+  const from = events.findLastIndex((e) => askedIds.includes(e.id));
+  if (from < 0) return false;
+  for (let i = events.length - 1; i > from; i--) {
+    const e = events[i];
+    if (e.hidden) continue;
+    if (e.kind === 'assistant') return !e.text.trim();
+    if (e.kind === 'tool' || e.kind === 'ask' || e.kind === 'user') return true;
+  }
+  return true;
+}
+
+/** ask_user's answer when `cardBeforeAnswer` holds (once per turn). */
+export const answerFirst = (who: string) =>
+  `No card was shown. ${who} asked a question in their last message and has no answer in the chat yet. Answer it first in plain chat text, in full (the card's context holds only the choice, not the answer). Then, only if you still need ${who}'s decision, call ask_user again.`;
 
 /** A question mark outside code and links: the message asks something. Shared with the clients (web/dock.ts). */
 export { asksSomething } from '../web/dock.ts';

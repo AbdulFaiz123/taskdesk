@@ -28,7 +28,7 @@ import { afterRun, doneBackToWorkflows, gateDecision, gateFailure, isFailedEnd, 
 import { jobLast } from './worklist.ts';
 import { uploadCopyName, uploadPaths } from './uploadpaths.ts';
 import { isAgentCommand, shownCommands, type SessionCommand } from '../web/slash.ts';
-import { type AskEv, answerNote, closedNote, asksSomething, leftNote, stateBefore } from './asks.ts';
+import { type AskEv, answerNote, cardBeforeAnswer, closedNote, asksSomething, leftNote, stateBefore } from './asks.ts';
 import { asPerson, currentPerson, getSettings, useMacOf, userName } from './settings.ts';
 import { RANK_MAX, RANK_SYSTEM, rankPatches, rankPrompt, readRank } from './rank.ts';
 import { viewOf } from '../web/view.ts';
@@ -738,6 +738,8 @@ type Run = {
   asked?: boolean;
   /** The chat events of the person's message that started this turn: marked `asks` when the turn only answered it. */
   askedIds?: string[];
+  /** ask_user refused a card once in this turn because the person's question had no answer yet (`askBeforeAnswer`). */
+  answerFirst?: boolean;
   /** A scheduled run: the task's state before it (a quiet run keeps a reply or done card that still waits). */
   prior?: { status: Task['status']; pending: Task['pending'] };
   /** The Claude Code session (cancel a queued message). */
@@ -4216,6 +4218,16 @@ async function sendNowOne(taskId: string, eventId: string) {
 
 export function isRunning(taskId: string) {
   return running.has(taskId);
+}
+
+/** ask_user: the turn's person's question has no answer in the chat yet (asks.ts cardBeforeAnswer). True once per
+ *  turn, so a card the agent really needs goes up on its second try. */
+export function askBeforeAnswer(taskId: string): boolean {
+  const run = running.get(taskId);
+  if (!run?.asked || run.answerFirst || !run.askedIds?.length) return false;
+  if (!cardBeforeAnswer(getEvents(taskId), run.askedIds)) return false;
+  run.answerFirst = true;
+  return true;
 }
 
 // ---- Service stop (server mode): end sessions at a safe point, go on after the restart ----

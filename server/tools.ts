@@ -23,11 +23,11 @@ import { isMultiplayer, getPerson } from './people.ts';
 import { asPerson, getSettings, userName } from './settings.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
-import { type AskEv, sudoCardError } from './asks.ts';
+import { type AskEv, answerFirst, sudoCardError } from './asks.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval } from './approval.ts';
-import { closableAsks, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
+import { askBeforeAnswer, closableAsks, closeAsk, openAsks, orchestrate, placeMedia, send } from './runner.ts';
 import { jobConnectors } from './schedgate.ts';
 import { addJob, checkCron } from './addjob.ts';
 import { workText } from './worklist.ts';
@@ -344,6 +344,8 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         // On a server sudo cannot work in the terminal: a sudo card could only fail at the click.
         const sudoErr = sudoBlocked() ? sudoCardError((args.commands ?? []) as { command: string; where?: string }[], n) : null;
         if (sudoErr) return text(sudoErr, true);
+        // The person asked something: the answer goes into the chat first, not into a card's context.
+        if (askBeforeAnswer(taskId)) return text(answerFirst(n), true);
         const media = await cardMedia(taskId, args.media ?? []);
         if (typeof media === 'string') return text(`${media} Call ask_user again.`, true);
         const want = isServer() && typeof (args as { browser?: unknown }).browser === 'string' ? (args as { browser: string }).browser : '';
