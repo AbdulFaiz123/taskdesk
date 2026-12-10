@@ -281,6 +281,13 @@ export const I = {
       <path d="m5 12 5 5 9-10" />
     </Svg>
   ),
+  /** A filled circle with a check cut out (done, like Claude Code's CheckCircleFilled). */
+  checkCircle: () => (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="7" fill="currentColor" />
+      <path d="m5 8.2 2 2 4-4.4" fill="none" stroke="var(--surface)" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  ),
   arrowUp: () => (
     <Svg>
       <path d="M12 19V5M6 11l6-6 6 6" />

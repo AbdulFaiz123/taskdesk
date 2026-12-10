@@ -318,8 +318,11 @@ export const DE_CHAT: Record<string, string> = {
   // Steps (Steps.tsx)
   'Hide the steps': 'Schritte ausblenden',
   'Show all steps': 'Alle Schritte zeigen',
-  'Step {n} of {of}': 'Schritt {n} von {of}',
-  '{n} done': '{n} erledigt',
+  'In progress': 'In Arbeit',
+  'Not started': 'Nicht gestartet',
+  'Show or hide the steps': 'Schritte zeigen oder ausblenden',
+  "The agent's step list above the reply box": 'Die Schrittliste des Agenten über dem Antwortfeld',
+  "Show or hide the agent's steps above the reply box": 'Schritte des Agenten über dem Antwortfeld zeigen oder ausblenden',
   'Steps': 'Schritte',
   '{done} of {of} done': '{done} von {of} erledigt',
 

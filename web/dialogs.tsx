@@ -113,6 +113,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['X', 'Stop the agent, or resume it when it stopped'],
     ['S', 'Start now on this server (a task waiting for room)'],
     ['⇧R', 'Rewind: code, conversation or both'],
+    ['⌃T', 'Show or hide the agent\'s steps above the reply box'],
     ['⇧K', 'Context window of this task: 400k or 1M'],
     ['⇧X', 'Priority on or off: pinned at the top, its questions pop up over other tasks'],
     ['I', 'Pin or unpin the task: pinned tasks stay on top of the list'],

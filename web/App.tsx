@@ -3309,6 +3309,15 @@ export function App() {
         run: () => task && void startNow(task),
       },
       {
+        id: "steps",
+        label: tr("Show or hide the steps"),
+        group: "This task",
+        keys: "⌃ T",
+        hint: tr("The agent's step list above the reply box"),
+        when: !!task?.busy,
+        run: () => window.dispatchEvent(new Event("taskdesk:steps")),
+      },
+      {
         id: "rewind",
         label: tr("Rewind…"),
         group: "This task",
