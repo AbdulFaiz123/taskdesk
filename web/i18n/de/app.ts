@@ -2,6 +2,16 @@
 // web/App.tsx (toasts, the ⌘K palette, Settings sections drawn there, sidebar, footer), web/settingssearch.ts (row labels),
 // web/main.tsx, surface.tsx, ui.tsx, Page.tsx, KeyHint.tsx, Dividers.tsx, RowMenu.tsx, AllowMac.tsx.
 export const DE_APP: Record<string, string> = {
+  'Hid {name} in the sidebar': '{name} in der Seitenleiste ausgeblendet',
+  'Showed {name} in the sidebar': '{name} in der Seitenleiste eingeblendet',
+  '{name} hidden from the sidebar. ⌘K › Sidebar: show {name} brings it back.': '{name} ist aus der Seitenleiste ausgeblendet. ⌘K › Seitenleiste: {name} zeigen holt es zurück.',
+  '{name} is back in the sidebar.': '{name} ist wieder in der Seitenleiste.',
+  'Sidebar: show {name}': 'Seitenleiste: {name} zeigen',
+  'Sidebar: hide {name}': 'Seitenleiste: {name} ausblenden',
+  'Brings the row back into the sidebar': 'Holt die Zeile zurück in die Seitenleiste',
+  'Its page still opens with its keys': 'Die Seite öffnet sich weiter mit ihren Tasten',
+  'Hide {name} in the sidebar': '{name} in der Seitenleiste ausblenden',
+  'Hide in the sidebar · ⌘K brings it back': 'In der Seitenleiste ausblenden · ⌘K holt es zurück',
   'Taskdesk is up to date here': 'Taskdesk ist hier auf dem neuesten Stand',
   'This copy does not update itself: use the AppImage, or the .deb or .rpm': 'Diese Kopie aktualisiert sich nicht selbst: nutze das AppImage oder das .deb oder .rpm',
   'This copy does not update itself: install Taskdesk with TaskdeskSetup.exe': 'Diese Kopie aktualisiert sich nicht selbst: installiere Taskdesk mit TaskdeskSetup.exe',

@@ -9,6 +9,7 @@ import { uiLocale, t, useT, useTN, whenAt } from "./i18n.ts";
 import { api, type BotStats, type Task } from "./api.ts";
 import { quiet, record } from "./undo.ts";
 import { I } from "./icons.tsx";
+import { SideHide } from "./SideHide.tsx";
 import { Avatar } from "./Team.tsx";
 import { Badge, Button, Card, Chip, Dot, InfoTip, Progress, Segmented, Select } from "./ui.tsx";
 import { Page } from "./Page.tsx";
@@ -154,7 +155,7 @@ function useGroupFold(prefix: string): [(name: string) => boolean, (name: string
 }
 
 /** The sidebar section: "Bots" (opens All Bots), + (Hire), then one compact row per Bot. */
-export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, needMe }: { bots: BotStats[]; selected: string | null; board: boolean; onBoard: () => void; onOpen: (id: string) => void; onHire: () => void; needMe: (b: BotStats) => boolean }) {
+export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, needMe, onHide }: { bots: BotStats[]; selected: string | null; board: boolean; onBoard: () => void; onOpen: (id: string) => void; onHire: () => void; needMe: (b: BotStats) => boolean; onHide?: () => void }) {
   // A short list: face and name only, to open a Bot. What a Bot needs is in Needs you; the details are on All Bots.
   const tr = useT();
   const bots = all;
@@ -189,6 +190,7 @@ export function BotsSide({ bots: all, selected, board, onBoard, onOpen, onHire, 
             <I.chevron />
           </span>
         </button>
+        {onHide && <SideHide name={tr("Bots")} onHide={onHide} className="beside-fold" />}
         <button type="button" className="bots-hire" onClick={onHire} data-tip={tr("Hire a Bot · ⇧N")} aria-label={tr("Hire a Bot")}>
           <I.plus />
         </button>

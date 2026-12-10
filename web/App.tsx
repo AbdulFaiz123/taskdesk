@@ -126,6 +126,8 @@ import { catalogEntries, searchSettings, settingsRows } from "./settingssearch.t
 import { BrowserNotify, WebPushRow, LinkWhere, NameField, Settings, SetGroup, SetRow, SetSwitch, SetTitle, type SettingsId, type SettingsSection } from "./Settings.tsx";
 import { MemoryPage } from "./Memory.tsx";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
+import { SideHide } from "./SideHide.tsx";
+import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, type SideRow } from "./sidehide.ts";
 import { canResume, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { stepFromLeft, upNext } from "./inbox.ts";
 
@@ -677,6 +679,8 @@ export function App() {
   const [bringToFront, setBringToFront] = useState(false);
   const [voiceOn, setVoiceOn] = useState(true);
   const [showBots, setShowBots] = useState(true);
+  // Sidebar rows hidden on this device (web/sidehide.ts): the eye button on a row's hover, ⌘K "Sidebar: hide …".
+  const [sideHidden, setSideHidden] = useState<SideRow[]>(() => readHidden(store.get(SIDE_HIDDEN_KEY)));
   const who: Who = onlyMine ? "mine" : whoPick;
   // ⇧A in multiplayer: the team's Claude accounts; "Other providers" opens the old dialog.
   const providers = settings === "providers";
@@ -1652,6 +1656,20 @@ export function App() {
         flash((e as Error).message);
       });
   }, [showBots, flash]);
+
+  const hideSideRow = useCallback((row: SideRow, hide = true) => {
+    const name = tr(SIDE_ROW_NAME[row]);
+    setSideHidden((was) => {
+      const next = setHidden(was, row, hide);
+      store.set(SIDE_HIDDEN_KEY, JSON.stringify(next));
+      return next;
+    });
+    record(tr(hide ? "Hid {name} in the sidebar" : "Showed {name} in the sidebar", { name }), () => hideSideRowRef.current(row, !hide));
+    if (!isMuted()) flash(hide ? tr("{name} hidden from the sidebar. ⌘K › Sidebar: show {name} brings it back.", { name }) : tr("{name} is back in the sidebar.", { name }), { undo: true });
+  }, [flash]);
+  const hideSideRowRef = useRef(hideSideRow);
+  hideSideRowRef.current = hideSideRow;
+  const sideShown = (row: SideRow) => !sideHidden.includes(row);
 
   togglesRef.current = { toggleAwake, toggleOnlyMine, toggleAutoNext, toggleKeyHints, toggleSound, toggleBugOffers, toggleSameTask, toggleQuietFyi, toggleBringToFront, toggleVoice, toggleShowBots, toggleWorkingTab };
   const startNow = useCallback(
@@ -3894,6 +3912,18 @@ export function App() {
         hint: tr("Low-impact reports of workflows and Bots stay out of Needs you"),
         run: toggleQuietFyi,
       },
+      // One command per sidebar row: hide it, or show it again (web/sidehide.ts).
+      ...SIDE_ROWS.map((row) => {
+        const hidden = sideHidden.includes(row);
+        const name = tr(SIDE_ROW_NAME[row]);
+        return {
+          id: `side-${row}`,
+          label: hidden ? tr("Sidebar: show {name}", { name }) : tr("Sidebar: hide {name}", { name }),
+          group: "Taskdesk",
+          hint: hidden ? tr("Brings the row back into the sidebar") : tr("Its page still opens with its keys"),
+          run: () => hideSideRow(row, !hidden),
+        };
+      }),
       {
         id: "show-bots",
         label: showBots ? tr("Bots: off") : tr("Bots: on"),
@@ -4257,6 +4287,8 @@ export function App() {
     bringToFront,
     toggleShowBots,
     showBots,
+    sideHidden,
+    hideSideRow,
     server,
     sys,
     fixSystem,
@@ -5549,11 +5581,13 @@ export function App() {
             // Later and Workflows show only when they hold a task (or are open); G R / G F reach them always.
             const rows = !phone && t.id === "workflows" ? flowTasks : byTab[t.id];
             if (!t.icon || (rows.length === 0 && tab !== t.id && route.page !== VIEW_PAGE[t.id])) return null;
+            const row: SideRow = t.id === "workflows" ? "scheduled" : "later";
+            if (!phone && !sideShown(row)) return null;
             const Icon = I[t.icon];
             return (
+              <div className="side-row" key={t.id}>
               <button
                 type="button"
-                key={t.id}
                 className={`side-item ${(phone ? tab === t.id : route.page === VIEW_PAGE[t.id]) && !creating ? "sel" : ""}`}
                 onClick={() => {
                   setCreating(false);
@@ -5572,23 +5606,29 @@ export function App() {
                   </span>
                 )}
               </button>
+              {!phone && <SideHide name={tr(TAB_NAME[t.id])} onHide={() => hideSideRow(row)} />}
+              </div>
             );
           })}
-          {inboxOn && <button type="button" className={`side-item${inboxPage && !creating ? " sel" : ""}`} onClick={showInbox} data-tip={tr("Inbox: mail and chats · G M")}>
+          {inboxOn && sideShown("inbox") && <div className="side-row"><button type="button" className={`side-item${inboxPage && !creating ? " sel" : ""}`} onClick={showInbox} data-tip={tr("Inbox: mail and chats · G M")}>
             <I.tray />
             <span>{tr("Inbox")}</span>
             {!!inbox && inboxNeeds(inbox.threads, now) > 0 && <span className="count strong">{inboxNeeds(inbox.threads, now)}</span>}
-          </button>}
-          <YourTodos
+          </button>
+          {!phone && <SideHide name={tr("Inbox")} onHide={() => hideSideRow("inbox")} />}
+          </div>}
+          {(phone || sideShown("todos")) && <YourTodos
             {...todoProps}
             mode={phone && phoneTab === "todos" ? "list" : "side"}
             onPage={showTodos}
             sel={todosPage && !creating}
             listen={(!todosPage || (phone && phoneTab === "todos")) && !sideSplit}
-          />
+            onHide={phone ? undefined : () => hideSideRow("todos")}
+          />}
         </div>
-        {!phone && botsShown && (
+        {!phone && botsShown && sideShown("bots") && (
           <BotsSide
+            onHide={() => hideSideRow("bots")}
             bots={myBots}
             selected={selected}
             board={botsBoard && !creating}

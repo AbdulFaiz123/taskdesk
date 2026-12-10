@@ -11,6 +11,7 @@ import { useT } from "./i18n.ts";
 import { undoable } from "./undo.ts";
 import { api, type OwnTodo, type Task, type TodoFields, type TodoGroup } from "./api.ts";
 import { I } from "./icons.tsx";
+import { SideHide } from "./SideHide.tsx";
 import { getCaps } from "./caps.ts";
 import { BUCKETS, GROUP_COLORS, REMIND_STEPS, bucketOf, byDue, dueLabel, hasTime, remindLabel, type Bucket } from "./todos.ts";
 import { CloseButton, Surface } from "./surface.tsx";
@@ -75,7 +76,7 @@ type TodosProps = { tasks: Task[]; /** every task shown, to find the one an agen
  * `side`: the sidebar's row (counts, + new to-do), a click opens the page. `list`: the whole list (the page, the
  * phone's To-dos tab). `listen`: this one opens the editor on ⇧T (only one mounted copy may).
  */
-export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, sel, listen = true }: TodosProps & { mode: "side" | "list"; onPage?: () => void; sel?: boolean; listen?: boolean }) {
+export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, sel, listen = true, onHide }: TodosProps & { mode: "side" | "list"; onPage?: () => void; sel?: boolean; listen?: boolean; onHide?: () => void }) {
   const tr = useT();
   const open = mode === "list";
   const [showDone, setShowDone] = useState(false);
@@ -241,6 +242,7 @@ export function YourTodos({ tasks, all, onOpen, onTick, onError, mode, onPage, s
             )}
             {allOpen.length > 0 && <span className="count">{allOpen.length}</span>}
           </button>
+          {onHide && <SideHide name={tr("To-dos")} onHide={onHide} className="beside-add" />}
           <IconButton size="sm" className="todos-add" tip={tr("New to-do · ⇧T")} label={tr("New to-do")} onClick={() => setEditing("new")}>
             <I.plus />
           </IconButton>
