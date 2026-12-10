@@ -119,6 +119,15 @@ export function usesOf(v: unknown): { everyday: boolean; dev: boolean } | null {
   return u && (u.everyday || u.dev) ? u : null;
 }
 
+/** The tour's answer to "How will you use Taskdesk?" as Settings › Features › Developer: true or false when the 'use'
+ *  step was answered (done with a readable value), undefined when it was skipped or is still open. settings.ts reads it
+ *  when the person's settings have no Developer switch yet, so the setup task never asks the same question again. */
+export function tourDeveloper(t: Tour): boolean | undefined {
+  const m = t.marks.use;
+  if (m?.state !== 'done') return undefined;
+  return usesOf(m.value)?.dev;
+}
+
 /** What GET /api/onboarding answers. */
 export function view(t: Tour, steps: StepId[], finished: boolean) {
   return {

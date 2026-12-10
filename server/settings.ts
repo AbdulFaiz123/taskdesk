@@ -17,6 +17,7 @@ import { routeModeOf, type RouteMode } from './modelroute.ts';
 import { fallbackOf, type FallbackSettings } from './fallback.ts';
 import { botsOn } from './bots.ts';
 import { careReportsOf, type CareReports } from './care.ts';
+import { loadTour, tourDeveloper } from './onboarding.ts';
 
 /** A folder (and everything below it) and the connectors (MCP servers) its sessions get. */
 export type McpRule = { folder: string; servers: string[] };
@@ -173,7 +174,15 @@ export function getSettings(person: string | null = currentPerson()): Settings {
     // first start
   }
   const name = (person && getPerson(person)?.name) || saved.name?.trim() || guessName();
-  const s: Settings = { name, onboardedAt: saved.onboardedAt ?? null, use: saved.use ?? null, mcp: cleanMcp(saved.mcp), keepAwake: saved.keepAwake !== false, awakeServer: saved.awakeServer !== false, awakeComputerUse: saved.awakeComputerUse !== false, place: typeof saved.place === 'string' && saved.place !== 'mac' ? saved.place : null, onlyMine: saved.onlyMine === true, macAuto: saved.macAuto === true, sameTask: saved.sameTask === true, quietFyi: saved.quietFyi !== false, workingChip: saved.workingChip === true, bringToFront: saved.bringToFront === true, routeMode: routeModeOf(saved.routeMode), bots: saved.bots !== false, githubStar: saved.githubStar === 'dismissed' || saved.githubStar === 'starred' ? saved.githubStar : null, appsBoxClosed: saved.appsBoxClosed === true, voice: saved.voice !== false, bugOffers: saved.bugOffers !== false, useMac: useMacOf(saved.useMac), memory: memoryModeOf(saved.memory), careRepair: saved.careRepair !== false, careReports: careReportsOf(saved.careReports), language: languageOf(saved.language), namesInAppLanguage: saved.namesInAppLanguage === true, fullContext: saved.fullContext === true, sidebar: sidebarOf(saved.sidebar), features: featuresOf(saved.features), gitSeen: saved.gitSeen === true, smartOrder: saved.smartOrder === true, fallback: fallbackOf(saved.fallback), favorites: favoritesOf(saved.favorites) };
+  // The welcome tour's "How will you use Taskdesk?" is the Developer switch. Its step saves the switch here too
+  // (routes/setup.ts); a person whose answer is only in onboarding.json (an older server, a move from the computer)
+  // gets it from there, and the next save keeps it in this file.
+  const features = featuresOf(saved.features);
+  if (typeof features.developer !== 'boolean') {
+    const dev = tourDeveloper(loadTour(person));
+    if (dev !== undefined) features.developer = dev;
+  }
+  const s: Settings = { name, onboardedAt: saved.onboardedAt ?? null, use: saved.use ?? null, mcp: cleanMcp(saved.mcp), keepAwake: saved.keepAwake !== false, awakeServer: saved.awakeServer !== false, awakeComputerUse: saved.awakeComputerUse !== false, place: typeof saved.place === 'string' && saved.place !== 'mac' ? saved.place : null, onlyMine: saved.onlyMine === true, macAuto: saved.macAuto === true, sameTask: saved.sameTask === true, quietFyi: saved.quietFyi !== false, workingChip: saved.workingChip === true, bringToFront: saved.bringToFront === true, routeMode: routeModeOf(saved.routeMode), bots: saved.bots !== false, githubStar: saved.githubStar === 'dismissed' || saved.githubStar === 'starred' ? saved.githubStar : null, appsBoxClosed: saved.appsBoxClosed === true, voice: saved.voice !== false, bugOffers: saved.bugOffers !== false, useMac: useMacOf(saved.useMac), memory: memoryModeOf(saved.memory), careRepair: saved.careRepair !== false, careReports: careReportsOf(saved.careReports), language: languageOf(saved.language), namesInAppLanguage: saved.namesInAppLanguage === true, fullContext: saved.fullContext === true, sidebar: sidebarOf(saved.sidebar), features, gitSeen: saved.gitSeen === true, smartOrder: saved.smartOrder === true, fallback: fallbackOf(saved.fallback), favorites: favoritesOf(saved.favorites) };
   cache.set(key, s);
   return s;
 }
