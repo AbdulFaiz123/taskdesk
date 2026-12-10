@@ -90,13 +90,13 @@ targets:
     sources:
       - TaskdeskNotify
       - Taskdesk/PushSeal.swift
-      - Taskdesk/I18n.swift  # tr(): the app's language, read from the App Group (L10n.groupDefaults)
+      - Taskdesk/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
       - path: Taskdesk/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
         buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ${TASKDESK_BUNDLE_ID}.notify
-        CODE_SIGN_ENTITLEMENTS: ${TASKDESK_NOTIFY_ENTITLEMENTS}  # the Keychain group and App Group shared with the app; set with TASKDESK_ENTITLEMENTS
+        CODE_SIGN_ENTITLEMENTS: ${TASKDESK_NOTIFY_ENTITLEMENTS}  # the Keychain group shared with the app; set with TASKDESK_ENTITLEMENTS
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Taskdesk
@@ -105,7 +105,6 @@ targets:
       properties:
         CFBundleDisplayName: Taskdesk
         TDPushKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PUSH_GROUP)
-        TDShareGroup: $(TASKDESK_SHARE_GROUP)  # I18n.swift: the App Group where the app saves its language
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
@@ -118,13 +117,13 @@ targets:
       - Taskdesk/Sealing.swift
       - Taskdesk/PasswordShared.swift
       - Taskdesk/Passkeys.swift
-      - Taskdesk/I18n.swift  # tr(): the app's language, read from the App Group (L10n.groupDefaults)
+      - Taskdesk/I18n.swift  # tr(): the app's language, without the App Group: the phone's own language (L10n)
       - path: Taskdesk/i18n  # the German (i18n-de-*.json), copied flat into the extension's bundle like the app's
         buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: ${TASKDESK_BUNDLE_ID}.autofill
-        CODE_SIGN_ENTITLEMENTS: ${TASKDESK_AUTOFILL_ENTITLEMENTS}  # the AutoFill capability, the Keychain group and App Group shared with the app
+        CODE_SIGN_ENTITLEMENTS: ${TASKDESK_AUTOFILL_ENTITLEMENTS}  # the AutoFill capability and the Keychain group shared with the app
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Taskdesk
@@ -134,7 +133,6 @@ targets:
       properties:
         CFBundleDisplayName: Taskdesk
         TDPasswordsKeychainGroup: $(AppIdentifierPrefix)$(TASKDESK_PW_GROUP)
-        TDShareGroup: $(TASKDESK_SHARE_GROUP)  # I18n.swift: the App Group where the app saves its language
         NSFaceIDUsageDescription: Face ID opens the login you picked before Taskdesk fills it.
         NSExtension:
           NSExtensionPointIdentifier: com.apple.authentication-services-credential-provider-ui

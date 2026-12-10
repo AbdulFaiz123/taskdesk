@@ -19,15 +19,18 @@ final class L10n: ObservableObject {
     private init() {
         let shared = L10n.groupDefaults?.string(forKey: L10n.key)
         let own = UserDefaults.standard.string(forKey: L10n.key)
-        lang = Lang(rawValue: shared ?? own ?? "") ?? .en
+        // Nothing saved (the notification and AutoFill extensions have no App Group, a fresh install before /api/me):
+        // the phone's own language.
+        lang = Lang(rawValue: shared ?? own ?? "") ?? (Locale.preferredLanguages.first?.hasPrefix("de") == true ? .de : .en)
         // A language saved before the App Group had it (an older build): copy it over, so the extensions see it too.
         if shared == nil, let own { L10n.groupDefaults?.set(own, forKey: L10n.key) }
         german = L10n.loadGerman()
     }
 
     /// The App Group the app shares with its extensions (`TDShareGroup` in each target's Info.plist, the entitlement
-    /// `com.apple.security.application-groups`, as ShareInbox.swift): the language is saved there too, so the
-    /// notification, AutoFill and share extensions speak it. nil in a build without the App Group.
+    /// `com.apple.security.application-groups`, as ShareInbox.swift): the language is saved there too, so the share
+    /// extension speaks it. The notification and AutoFill extensions have no App Group (their App IDs lack the
+    /// capability, and CI signing cannot add it): they follow the phone's language. nil without the App Group.
     static var groupDefaults: UserDefaults? {
         guard let group = Bundle.main.object(forInfoDictionaryKey: "TDShareGroup") as? String, !group.isEmpty, !group.contains("$(") else { return nil }
         return UserDefaults(suiteName: group)
