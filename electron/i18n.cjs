@@ -100,6 +100,13 @@ const DE = {
   'Dictation key 🎤 (Logitech)': 'Diktiertaste 🎤 (Logitech)',
   'Set Key… (press it)': 'Taste festlegen … (drück sie)',
   Microphone: 'Mikrofon',
+  // The dictation bar when the microphone does not start (dictation.cjs micText; the same German as web/i18n/de/voice.ts)
+  'No microphone found. Connect one and try again.': 'Kein Mikrofon gefunden. Schließ eines an und versuch es noch einmal.',
+  'The microphone is in use or not working. Close other apps that use it and try again.': 'Das Mikrofon ist belegt oder funktioniert nicht. Schließ andere Apps, die es nutzen, und versuch es noch einmal.',
+  'The microphone did not start. Check that it is connected and try again.': 'Das Mikrofon startet nicht. Prüf, ob es angeschlossen ist, und versuch es noch einmal.',
+  'The microphone is blocked. Turn it on in Windows Settings › Privacy & security › Microphone.': 'Das Mikrofon ist blockiert. Schalte es in den Windows-Einstellungen › Datenschutz und Sicherheit › Mikrofon ein.',
+  'The microphone is blocked. Allow Taskdesk in System Settings › Privacy & Security › Microphone.': 'Das Mikrofon ist blockiert. Erlaube Taskdesk in Systemeinstellungen › Datenschutz & Sicherheit › Mikrofon.',
+  "The microphone is blocked. Check your system's privacy and sound settings.": 'Das Mikrofon ist blockiert. Prüf die Datenschutz- und Toneinstellungen deines Systems.',
   'Automatic (built-in, not AirPods)': 'Automatisch (eingebautes, nicht AirPods)',
   'System Default': 'Systemstandard',
   '(not connected)': '(nicht verbunden)',

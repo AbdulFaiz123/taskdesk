@@ -11,6 +11,7 @@ const { execFile } = require('node:child_process');
 const { PASTE_SCRIPT, powershellArgs } = require('./platform.cjs');
 const { t: L } = require('./i18n.cjs');
 const { quietLevel, peakIn, findCut, wantPartial, joinText } = require('./dictsegments.cjs');
+const { micProblem } = require('./micpick.cjs');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -23,6 +24,18 @@ const TICK_MS = 100; // how often a finished piece or a pause is looked for (dic
 const SHOW_AFTER_MS = 200;
 const END_WAIT_MS = 250; // after release: wait at most this long for the last audio chunk // the bar shows after this; a shortcut (⌥ + L, fn + ←) cancels before it appears
 const CONFIG = path.join(os.homedir(), '.taskdesk', 'dictation.json');
+
+/** The dictation bar's sentence when the microphone does not start (the overlay's getUserMedia error name): what to do,
+ *  never the browser's own text ("Requested device not found"). The page's voice messages say the same (web/voice.ts). */
+function micText(name, platform = process.platform) {
+  const p = micProblem(name);
+  if (p === 'none') return L('No microphone found. Connect one and try again.');
+  if (p === 'busy') return L('The microphone is in use or not working. Close other apps that use it and try again.');
+  if (p === 'other') return L('The microphone did not start. Check that it is connected and try again.');
+  if (platform === 'win32') return L('The microphone is blocked. Turn it on in Windows Settings › Privacy & security › Microphone.');
+  if (platform === 'darwin') return L('The microphone is blocked. Allow Taskdesk in System Settings › Privacy & Security › Microphone.');
+  return L("The microphone is blocked. Check your system's privacy and sound settings.");
+}
 
 // Keys that can start dictation. fn works on keyboards that report it (on by default, off in View › Dictation);
 // the extra key is for keyboards whose fn never reaches macOS (Logitech MX Keys and most other non-Apple keyboards).
@@ -393,6 +406,19 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     setTimeout(() => !rec && overlay?.hide(), 500);
   }
 
+  // The microphone did not start: end the recording like Esc, but the bar says why for a moment instead of "Cancelled".
+  function failMic(message) {
+    if (!rec) return;
+    const r = rec;
+    finish(r);
+    pageState('idle');
+    if (r.target === 'taskdesk') pageLive('cancel', '', r.id);
+    send('dict:stop');
+    send('dict:state', { state: 'error', message });
+    overlay?.showInactive();
+    setTimeout(() => !rec && overlay?.hide(), 4500);
+  }
+
   async function stop() {
     // Once: a press while it already finishes (the last audio, the request) must not deliver it again.
     if (!rec || rec.stopping) return;
@@ -582,10 +608,10 @@ function setup({ serviceUrl, serviceHeaders = () => ({}), getMainWindow, helperP
     mics = next;
     onChange();
   });
-  ipcMain.on('dict:mic-error', (e, message) => {
+  ipcMain.on('dict:mic-error', (e, name) => {
     if (overlay && e.sender === overlay.webContents) {
-      log('mic error', message);
-      cancel();
+      log('mic error', name);
+      failMic(micText(name));
     }
   });
 

@@ -18,3 +18,23 @@ test('"Transcribe again" means the newest failed or empty voice message', () => 
   // Still uploading (no id yet) or still transcribing: nothing to do.
   assert.equal(retryableVoice([ev('a', 'user', 'failed', 'local'), ev('b', 'user', 'pending')]), undefined);
 });
+
+test('a microphone that does not start: a plain sentence, never the browser text (#1180)', async () => {
+  const { micErrorText, micProblem } = await import('./voice.ts');
+  const err = (name: string, message = 'Requested device not found') => Object.assign(new Error(message), { name });
+  const t = (s: string) => s;
+  assert.equal(micProblem(err('NotFoundError')), 'none');
+  assert.equal(micProblem(err('OverconstrainedError')), 'none');
+  assert.equal(micProblem(err('NotAllowedError')), 'blocked');
+  assert.equal(micProblem(err('NotReadableError')), 'busy');
+  assert.equal(micProblem(err('TypeError')), 'other');
+  assert.equal(micProblem(null), 'other');
+  assert.equal(micErrorText(err('NotFoundError'), t, 'windows', true), 'No microphone found. Connect one and try again.');
+  assert.match(micErrorText(err('NotAllowedError'), t, 'windows', true), /Windows Settings › Privacy & security › Microphone/);
+  assert.match(micErrorText(err('NotAllowedError'), t, 'mac', true), /System Settings › Privacy & Security › Microphone/);
+  assert.match(micErrorText(err('NotAllowedError'), t, 'linux', true), /system's privacy/);
+  assert.match(micErrorText(err('NotAllowedError'), t, 'windows', false), /browser's site settings/);
+  for (const name of ['NotFoundError', 'NotAllowedError', 'NotReadableError', 'Weird']) {
+    for (const os of ['mac', 'windows', 'linux', 'other']) assert.doesNotMatch(micErrorText(err(name), t, os, true), /Requested device/);
+  }
+});

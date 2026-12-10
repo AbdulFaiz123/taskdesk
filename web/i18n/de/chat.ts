@@ -375,7 +375,6 @@ export const DE_CHAT: Record<string, string> = {
   'area': 'Bereich',
 
   // Voice messages (Voice.tsx)
-  'Allow the microphone for Taskdesk.': 'Erlaube Taskdesk das Mikrofon.',
   'Voice message: talk, then send at once; Taskdesk writes it down · ⌃⌥R': 'Sprachnachricht: sprechen und gleich senden; Taskdesk schreibt sie auf · ⌃⌥R',
   'Record a voice message': 'Sprachnachricht aufnehmen',
   'Recording a voice message': 'Sprachnachricht wird aufgenommen',

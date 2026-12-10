@@ -607,6 +607,14 @@ ipcMain.handle('app:start-at-login', () => {
 });
 // The window asks for the update's progress after a reload (the service restarts during an update on a Mac).
 ipcMain.handle('update:progress', (e) => (fromTaskdesk(e) ? updProgress : null));
+// The app's own update, downloaded in the background (Windows, the Mac app, the Linux AppImage; updater.cjs): the page
+// shows that it is ready and is applied when the app restarts (web/App.tsx, #1180), as the File menu's "Restart to
+// Update" does. { version } while one waits, else null.
+function appUpdateState() {
+  if (upd?.state() !== 'ready') return null;
+  return { version: upd.shown?.() || upd.version() || null };
+}
+ipcMain.handle('update:app-state', (e) => (fromTaskdesk(e) ? appUpdateState() : null));
 
 ipcMain.handle('dictation:toggle', (e) => {
   if (!fromTaskdesk(e)) throw new Error('not allowed');
@@ -2414,6 +2422,7 @@ app.whenReady().then(async () => {
       onChange: (s, v) => {
         menu();
         windowsUpdateState(s, v);
+        win?.webContents.send('update:app-state', appUpdateState());
       },
       onProgress: ({ received, total }) => {
         if (updManual) sendUpdate({ where: 'windows', phase: 'downloading', version: upd?.shown?.() || upd?.version() || undefined, received, total });
@@ -2436,6 +2445,7 @@ app.whenReady().then(async () => {
       onChange: (s, v) => {
         menu();
         windowsUpdateState(s, v);
+        win?.webContents.send('update:app-state', appUpdateState());
       },
       onProgress: ({ received, total }) => {
         if (updManual) sendUpdate({ where: 'windows', phase: 'downloading', version: upd?.shown?.() || upd?.version() || undefined, received, total });

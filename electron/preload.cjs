@@ -55,6 +55,14 @@ const calls = {
   // will show a notice; Windows and Linux have it already and answer false).
   startAtLogin: () => ipcRenderer.invoke('app:start-at-login'),
   ...updateProgress,
+  // The app's own update, downloaded in the background and applied at the next start: { version } or null, and every
+  // change (main.cjs 'update:app-state'). The page shows it is ready; Update Now (⇧U) restarts into it.
+  appUpdate: () => ipcRenderer.invoke('update:app-state'),
+  onAppUpdate: (cb) => {
+    const on = (_e, u) => cb(u);
+    ipcRenderer.on('update:app-state', on);
+    return () => ipcRenderer.removeListener('update:app-state', on);
+  },
   // This app's version as a person reads it: { version, build, label } ("0.3.3 (build 195)", appversion.cjs).
   appVersion: () => ipcRenderer.invoke('app:version'),
   // The channel this app updates on (stable, beta, edge) and its switch. The page keeps it equal to the server's (web/App.tsx).

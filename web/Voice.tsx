@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type VoiceMeta } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button } from "./ui/parts.tsx";
-import { askSpeechAgain, clock, Recorder, type Recording } from "./voice.ts";
+import { askSpeechAgain, clock, micErrorHere, Recorder, type Recording } from "./voice.ts";
 import { getLang, translate, useT } from "./i18n.ts";
 
 let speech: Promise<boolean> | null = null;
@@ -93,7 +93,7 @@ export function useVoice(onToggleStop: (r: Recording | null) => void): Voice {
     } catch (e) {
       rec.current = null;
       r.cancel();
-      setError((e as Error).name === "NotAllowedError" ? translate(getLang(), "Allow the microphone for Taskdesk.") : (e as Error).message);
+      setError(micErrorHere(e, (s) => translate(getLang(), s)));
     }
   }, []);
   const stop = useCallback(async () => {

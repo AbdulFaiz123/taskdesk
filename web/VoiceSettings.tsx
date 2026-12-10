@@ -5,7 +5,7 @@
 // model of your main provider. Server side: server/routes/speech.ts; pure rules: web/speech.ts.
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, type SpeechCloudId, type SpeechPrefs, type SpeechStatus, type SpeechTestResult } from "./api.ts";
-import { Recorder } from "./voice.ts";
+import { micErrorHere, Recorder } from "./voice.ts";
 import { langLocale, useLang, useT } from "./i18n.ts";
 import { SetGroup, SetRow, SetSwitch, SetTitle } from "./Settings.tsx";
 import { Badge, Button, Dialog, IconButton, Notice, Select, Spinner, type SelectOption } from "./ui.tsx";
@@ -573,7 +573,7 @@ function TestRow({ onMac, cleanup }: { onMac: boolean; cleanup: boolean }) {
     try {
       await r.start();
     } catch (e) {
-      return setError((e as Error).message || tr("The microphone is not allowed."));
+      return setError(micErrorHere(e, tr));
     }
     rec.current = r;
     setStarted(Date.now());

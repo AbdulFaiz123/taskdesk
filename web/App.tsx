@@ -160,9 +160,16 @@ type DesktopUpdater = {
   onUpdateProgress?: (cb: (p: UpdateFeed | null) => void) => () => void;
   /** This app's version as a person reads it, "0.3.3 (build 195)" (electron/appversion.cjs). */
   appVersion?: () => Promise<{ version: string; build: number | null; label: string } | null>;
+  /** The app's own update, downloaded in the background and applied at the next start (electron/main.cjs
+   *  'update:app-state'): { version } while one waits, else null. */
+  appUpdate?: () => Promise<AppUpdate | null>;
+  onAppUpdate?: (cb: (u: AppUpdate | null) => void) => () => void;
 };
+type AppUpdate = { version: string | null };
 const desktopUpdater = () => (window as Window & { taskdeskApp?: DesktopUpdater }).taskdeskApp;
 const macUpdater = () => desktopUpdater()?.updateNow;
+// The desktop app's downloaded update whose banner the person closed (its version): it stays closed until a newer one.
+const APP_UPDATE_CLOSED_KEY = "app-update-closed";
 // When this browser asked the server for an update (ms), kept across a reload: the panel follows it to the end.
 const SRV_ASKED_KEY = "srv-update-asked";
 // The server's own state when it was asked (its clock, its running commit), kept with it: the panel compares against
@@ -1906,6 +1913,22 @@ export function App() {
   const placesShown = devOn && (amAdmin() || otherPlaces !== 0);
   const caps: Caps = { ...srvCaps, multiplayer: mp, server, electron: inElectron, updater: updateReady || !!macUpdater() || srvUpdater };
   const [updateIn, setUpdateIn] = useState(UPDATE_IDLE_MS / 1000);
+  // The desktop app downloaded its own new version in the background (Windows, the Mac app, the Linux AppImage): it is
+  // applied when the app restarts. A quiet banner says so until the person restarts (⇧U) or closes it for this version
+  // (#1180); Settings › General › Version keeps showing it.
+  const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
+  const [appUpdateClosed, setAppUpdateClosed] = useState<string | null>(() => sessionStorage.getItem(APP_UPDATE_CLOSED_KEY));
+  useEffect(() => {
+    const d = desktopUpdater();
+    if (!d?.onAppUpdate) return;
+    void d.appUpdate?.().then((u) => setAppUpdate(u ?? null)).catch(() => {});
+    return d.onAppUpdate((u) => setAppUpdate(u ?? null));
+  }, []);
+  const closeAppUpdate = useCallback(() => {
+    const v = appUpdate?.version ?? "";
+    sessionStorage.setItem(APP_UPDATE_CLOSED_KEY, v);
+    setAppUpdateClosed(v);
+  }, [appUpdate]);
   const lastInput = useRef(Date.now());
   useEffect(() => {
     let first: string | null = null;
@@ -3974,11 +3997,11 @@ export function App() {
       },
       {
         id: "update",
-        label: updateReady ? tr("Load the new version") : tr("Update Taskdesk"),
+        label: updateReady ? tr("Load the new version") : appUpdate ? tr("Restart to update") : tr("Update Taskdesk"),
         group: "Taskdesk",
         when: updateReady || !!macUpdater() || srvUpdater,
         keys: "⇧ U",
-        hint: updateReady ? tr("Ready to load") : undefined,
+        hint: updateReady ? tr("Ready to load") : appUpdate ? tr("The desktop app's new version is downloaded") : undefined,
         run: updateNow,
       },
       {
@@ -4452,6 +4475,7 @@ export function App() {
     keepAwake,
     toggleAwake,
     updateReady,
+    appUpdate,
     toggleOnlyMine,
     onlyMine,
     toggleSameTask,
@@ -5070,11 +5094,11 @@ export function App() {
                   />
                 </>
               )}
-              <SetRow label={tr("Version")} tip={updateReady ? tr("It also loads by itself when you step away") : macUpdater() ? (inMacApp ? tr("This computer updates by itself: it looks for a new version of its channel every 5 minutes") : tr("The app updates itself; a new version starts with the app")) : tr("Taskdesk loads a new version by itself")}>
-                {updateReady ? <Badge tone="now">{tr("New version ready")}</Badge> : updBusy ? <Badge tone="now">{tr("Updating…")}</Badge> : <Badge tone="ok">{tr("Up to date")}</Badge>}
-                {(updateReady || (macUpdater() && !(server && srvUpdate))) && (
-                  <Button size="sm" variant={updateReady ? "primary" : "outline"} onClick={updateNow} tip={updBusy ? tr("Show the update's progress · ⇧U") : tr("Update now · ⇧U")}>
-                    {updateReady ? tr("Load it now") : updBusy ? tr("Show progress") : tr("Update now")} <kbd>⇧U</kbd>
+              <SetRow label={tr("Version")} tip={updateReady ? tr("It also loads by itself when you step away") : appUpdate ? tr("The desktop app downloaded its new version; it is applied when the app restarts") : macUpdater() ? (inMacApp ? tr("This computer updates by itself: it looks for a new version of its channel every 5 minutes") : tr("The app updates itself; a new version starts with the app")) : tr("Taskdesk loads a new version by itself")}>
+                {updateReady ? <Badge tone="now">{tr("New version ready")}</Badge> : updBusy ? <Badge tone="now">{tr("Updating…")}</Badge> : appUpdate ? <Badge tone="now">{tr("Update ready")}</Badge> : <Badge tone="ok">{tr("Up to date")}</Badge>}
+                {(updateReady || appUpdate || (macUpdater() && !(server && srvUpdate))) && (
+                  <Button size="sm" variant={updateReady || (appUpdate && !updBusy) ? "primary" : "outline"} onClick={updateNow} tip={updBusy ? tr("Show the update's progress · ⇧U") : appUpdate && !updateReady ? tr("Restart the desktop app into the new version · ⇧U") : tr("Update now · ⇧U")}>
+                    {updateReady ? tr("Load it now") : updBusy ? tr("Show progress") : appUpdate ? tr("Restart to update") : tr("Update now")} <kbd>⇧U</kbd>
                   </Button>
                 )}
               </SetRow>
@@ -5255,8 +5279,11 @@ export function App() {
                     if (!running && !app) return null;
                     return (
                       <SetRow label={tr("Version")} tip={tr("The Taskdesk version: the same on the server, the desktop app and the phone apps; the build counts up per platform")}>
-                        {running && <code>{server ? tr("Server {version}", { version: running }) : tr("Taskdesk {version}", { version: running })}</code>}
-                        {app && <code>{tr("Desktop app {version}", { version: app })}</code>}
+                        {/* One line each (#1180): side by side the two read as one ("… fea3309 Desktop app 0.4.0"). */}
+                        <span className="set-versions">
+                          {running && <code>{server ? tr("Server {version}", { version: running }) : tr("Taskdesk {version}", { version: running })}</code>}
+                          {app && <code>{tr("Desktop app {version}", { version: app })}</code>}
+                        </span>
                       </SetRow>
                     );
                   })()}
@@ -6536,6 +6563,23 @@ export function App() {
             </span>
           </span>
         </button>
+      )}
+      {appUpdate && !updateReady && !(updFeed && !updHidden) && appUpdateClosed !== (appUpdate.version ?? "") && (
+        <div className="update-banner app-update" role="status">
+          <Dot tone="info" />
+          <span className="update-text">
+            <strong>{tr("Update ready")}</strong>
+            <span>{appUpdate.version ? tr("Taskdesk {version} is applied when the app restarts", { version: appUpdate.version }) : tr("It is applied when the app restarts")}</span>
+          </span>
+          <button type="button" /* design-lint: allow the banner's key button, the same look as the "New version ready" banner's */ className="update-now" onClick={updateNow} data-tip={tr("Restart the desktop app into the new version · ⇧U")}>
+            {tr("Restart now")}
+            <span className="update-keys" aria-label={tr("Shift U")}>
+              <kbd>⇧</kbd>
+              <kbd>U</kbd>
+            </span>
+          </button>
+          <CloseX label={tr("Not now")} tip={tr("Not now · it is applied at the next start")} onClick={closeAppUpdate} />
+        </div>
       )}
       {/* Last in the DOM on purpose: Electron applies drag regions in DOM order, not by z-index, so the
          sidebar's and the heads' drag strips (later in the page) would swallow these buttons' clicks. */}
