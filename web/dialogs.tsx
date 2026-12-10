@@ -11,7 +11,7 @@ import { AUTO_PICK, modelName, refreshModels, setCachedUse, useModels } from './
 import { here, isServerMode, linkTarget } from './mode.ts';
 import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
-import { at, DAY, nextWeekday, suggestWhen } from './when.ts';
+import { at, DAY, nextWeekday, suggestWhen, tomorrowAt } from './when.ts';
 import { CloseButton, Surface, keyAway } from './surface.tsx';
 import { has, helpRowShown, serverCaps, type Caps } from './caps.ts';
 import { NO_PROVIDER, VENDORS, byVendor, providerLimit, providerWins, vendorOf, vendorOrder, type Win } from './vendors.ts';
@@ -1101,8 +1101,8 @@ function presets(nowMs: number): { label: string; at: number }[] {
   return [
     { label: 'In 1 hour', at: nowMs + 3600_000 }, // i18n-ignore: tr() at render
     { label: 'In 3 hours', at: nowMs + 3 * 3600_000 }, // i18n-ignore: tr() at render
-    late ? { label: 'Tomorrow evening', at: evening.getTime() + DAY } : { label: 'This evening', at: evening.getTime() }, // i18n-ignore: tr() at render
-    { label: 'Tomorrow morning', at: at(new Date(nowMs + DAY), 9).getTime() }, // i18n-ignore: tr() at render
+    late ? { label: 'Tomorrow evening', at: tomorrowAt(now, 18).getTime() } : { label: 'This evening', at: evening.getTime() }, // i18n-ignore: tr() at render
+    { label: 'Tomorrow morning', at: tomorrowAt(now, 9).getTime() }, // i18n-ignore: tr() at render
     { label: 'Monday morning', at: at(nextWeekday(now, 1), 9).getTime() }, // i18n-ignore: tr() at render
     { label: 'In one week', at: nowMs + 7 * DAY }, // i18n-ignore: tr() at render
   ];
