@@ -1960,7 +1960,7 @@ export function App() {
     const connect = () => {
       if (retry) clearTimeout(retry);
       retry = null;
-      ws = new WebSocket(wsUrl("/ws"));
+      ws = new WebSocket(wsUrl("/ws?batch=1"));
       ws.onopen = () => {
         attempt = 0;
         since = null;
@@ -1980,7 +1980,12 @@ export function App() {
       ws.onclose = lost;
       ws.onmessage = (e) => {
         lastMsg = Date.now();
-        const msg = JSON.parse(e.data);
+        // `?batch=1` (server/index.ts): the messages of a few dozen ms come as one array, handled in order in one go.
+        const data = JSON.parse(e.data);
+        for (const msg of Array.isArray(data) ? data : [data]) onMessage(msg);
+      };
+      // A live message as the service sends it (JSON.parse gave `any` here before, too).
+      const onMessage = (msg: any) => {
         if (msg.type === "hb") {
           heartbeats = true;
           return;

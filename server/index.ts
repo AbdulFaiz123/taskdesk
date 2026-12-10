@@ -375,8 +375,35 @@ onChange((msg) => {
   const privateTo = isHiddenTask(hidden) ? (hidden?.owner ?? null) : undefined;
   if (!clients.size) return;
   const data = JSON.stringify(liveTask(msg));
-  for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) c.send(data);
+  for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) sendLive(c, data);
 });
+
+/** Windows that take their live messages in batches (`/ws?batch=1`, web/App.tsx): while agents work the service sends
+ *  hundreds of messages a second (each streamed piece of text, each tool call and Now line), and one frame each was a
+ *  write per window and message and a render per message in the window. A batch is a JSON array of the messages of
+ *  BATCH_MS, in order. Windows of an older app get one message per frame as before. */
+const batches = new Map<import('ws').WebSocket, string[]>();
+const BATCH_MS = 40;
+let batchTimer: NodeJS.Timeout | null = null;
+function sendLive(c: import('ws').WebSocket, data: string) {
+  const queue = batches.get(c);
+  if (!queue) return void c.send(data);
+  queue.push(data);
+  if (queue.length >= 500) flushLive(c, queue);
+  batchTimer ??= setTimeout(flushBatches, BATCH_MS);
+}
+function flushLive(c: import('ws').WebSocket, queue: string[]) {
+  if (!queue.length) return;
+  const frame = queue.length === 1 ? queue[0] : `[${queue.join(',')}]`;
+  queue.length = 0;
+  try {
+    c.send(frame);
+  } catch {}
+}
+function flushBatches() {
+  batchTimer = null;
+  for (const [c, queue] of batches) flushLive(c, queue);
+}
 
 const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Duplex, head: Buffer) => {
   const url = requestUrl(req);
@@ -440,11 +467,13 @@ const onUpgrade = (req: http.IncomingMessage, socket: import('node:stream').Dupl
     if (url.pathname === '/ws') {
       clients.set(ws, ctx);
       noteWindow(ws, ctx.person, req.headers['user-agent']);
+      if (url.searchParams.get('batch') === '1') batches.set(ws, []);
       alive.add(ws);
       ws.on('pong', () => alive.add(ws));
       ws.on('close', () => {
         clients.delete(ws);
         dropWindow(ws);
+        batches.delete(ws);
         alive.delete(ws);
       });
     } else if (url.pathname.startsWith('/pty/')) {
