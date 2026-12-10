@@ -55,8 +55,19 @@ import { claimVoice, joinVoice, voiceOf, voiceResult, voiceTask } from '../voice
 import { claudeCodeReply } from '../movedsignin.ts';
 
 /** What a request to /api/tasks/<id>/<action> does, for authz.ts. */
-/** A reminder time for an activity row: "Mon 21 Nov, 09:00" (the server's time zone). */
-const remindLabel = (at: number) => new Date(at).toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+/** A reminder time for an activity row: "Mon 21 Nov, 09:00", in the time zone of the app that set it (`tz`), else
+ *  the server's. */
+export function remindLabel(at: number, tz?: unknown): string {
+  const opts: Intl.DateTimeFormatOptions = { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
+  if (typeof tz === 'string' && tz) {
+    try {
+      return new Date(at).toLocaleString('en-GB', { ...opts, timeZone: tz });
+    } catch {
+      // Not a time zone this server knows: the server's own below.
+    }
+  }
+  return new Date(at).toLocaleString('en-GB', opts);
+}
 
 /**
  * When a reminder fires and what it does then, from a request: `until` (ms), or `at` (text, remindAtOf), with an
@@ -86,7 +97,12 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
     title = opt.title?.trim() ?? '';
     askId = ask.id;
   }
-  const until = typeof at === 'string' && !/^\d+$/.test(at.trim()) ? remindAtOf(at, now) : Number(at);
+  // Words ("tomorrow 9:00", "mon 9am") are a wall-clock time of the person who clicks: the app reads them in its own
+  // time zone and sends that `until`, so keep it; the server's zone is only the fallback for a click without one.
+  // Relative and ISO times mean the same everywhere and count from the click, so the server reads those itself.
+  const clicked = Number(body.until);
+  const words = typeof at === 'string' && !/^\d+$/.test(at.trim()) && !/^\+|^\d{4}-\d{2}-\d{2}T/.test(at.trim());
+  const until = words && body.until !== undefined && Number.isFinite(clicked) ? clicked : typeof at === 'string' && !/^\d+$/.test(at.trim()) ? remindAtOf(at, now) : Number(at);
   if (until === null || !Number.isFinite(until) || until <= now) return { error: 'Pick a time in the future.' };
   return { until, then: reply ? { reply, ...(askId ? { askId } : {}) } : null, ...(title ? { title: title.slice(0, 90) } : {}) };
 }
@@ -96,10 +112,10 @@ export function resolveRemind(task: Task, body: Record<string, unknown>, now = D
  * becomes why the task waits (the reminder's `title`, else laterTitle writes one), so Later reads as a list of reasons.
  * A workflow task stays clean: a reminder with follow-up work goes into a task of its own (splitReminder).
  */
-async function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remindThen'], title?: string): Promise<{ newTaskId?: string; error?: string }> {
-  if (task.workflow?.jobs?.length && then?.reply) return splitReminder(ctx, task, until, then, title);
+async function remindTask(ctx: Ctx, task: Task, until: number, then: Task['remindThen'], title?: string, tz?: unknown): Promise<{ newTaskId?: string; error?: string }> {
+  if (task.workflow?.jobs?.length && then?.reply) return splitReminder(ctx, task, until, then, title, tz);
   updateTask(task.id, { remindAt: until, remindThen: then ?? null, status: task.status === 'archived' ? 'input' : task.status });
-  activity(task.id, 'remind', `Reminder set for ${remindLabel(until)}${then ? ', then the agent goes on' : ''}`, { by: byOf(ctx, task.id) });
+  activity(task.id, 'remind', `Reminder set for ${remindLabel(until, tz)}${then ? ', then the agent goes on' : ''}`, { by: byOf(ctx, task.id) });
   if (title) renameForLater(task.id, title);
   else void laterTitle(task.id, then?.reply);
   return {};
@@ -163,7 +179,7 @@ export function reminderPrompt(from: Pick<Task, 'id' | 'title' | 'brief'>, reply
  * same person, that waits in Later until `until` and then starts with the follow-up as its first message. The
  * workflow task goes on with its runs and is not hidden; a remind option of one of its cards counts as answered.
  */
-async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNullable<Task['remindThen']>, title?: string): Promise<{ newTaskId?: string; error?: string }> {
+async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNullable<Task['remindThen']>, title?: string, tz?: unknown): Promise<{ newTaskId?: string; error?: string }> {
   if (!fs.existsSync(task.cwd)) return { error: 'The folder of this task does not exist any more.' };
   const m = await sameModel(task);
   if ('error' in m) return m;
@@ -173,8 +189,8 @@ async function splitReminder(ctx: Ctx, task: Task, until: number, then: NonNulla
   // No turn now: it waits in Later, and when it is due its first message starts the session (fireReminders).
   updateTask(next.id, { status: 'input', pending: null, remindAt: until, remindThen: { reply: prompt } });
   if (then.askId) patchEvent(task.id, then.askId, { answered: true });
-  activity(next.id, 'remind', `Reminder set for ${remindLabel(until)}, then the agent starts`, { by: byOf(ctx, task.id) });
-  activity(task.id, 'split', `Reminder for ${remindLabel(until)} split off`, { ref: refOf(next.id) });
+  activity(next.id, 'remind', `Reminder set for ${remindLabel(until, tz)}, then the agent starts`, { by: byOf(ctx, task.id) });
+  activity(task.id, 'split', `Reminder for ${remindLabel(until, tz)} split off`, { ref: refOf(next.id) });
   activity(next.id, 'split', 'Split off from', { ref: refOf(task.id) });
   if (!title) void laterTitle(next.id, then.reply);
   return { newTaskId: next.id };
@@ -1259,7 +1275,7 @@ export function register(router: Router) {
         if (action === 'remind') {
           const r = resolveRemind(task, body);
           if ('error' in r) return json(res, 400, { error: r.error });
-          const done2 = await remindTask(ctx, task, r.until, r.then, r.title);
+          const done2 = await remindTask(ctx, task, r.until, r.then, r.title, body.tz);
           if (done2.error) return json(res, 400, { error: done2.error });
           return json(res, 200, { ok: true, until: r.until, ...(done2.newTaskId ? { newTaskId: done2.newTaskId } : {}) });
         }

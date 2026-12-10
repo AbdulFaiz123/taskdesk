@@ -568,7 +568,8 @@ const rawApi = {
    *  nothing is picked and the card keeps its buttons. */
   explain: (id: string, cardId: string, index: number) => call('POST', `/api/tasks/${id}/explain`, { cardId, index }),
   account: () => call<AccountInfo>('GET', '/api/account'),
-  remind: (id: string, until: number, from?: RemindFrom) => call('POST', `/api/tasks/${id}/remind`, { until, ...from }),
+  // `tz`: the activity row names the time in the zone the person saw it in (routes/tasks.ts remindLabel).
+  remind: (id: string, until: number, from?: RemindFrom) => call('POST', `/api/tasks/${id}/remind`, { until, ...from, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }),
   restore: (id: string, s: { status: Status; pending: Pending; remindAt?: number | null; resume?: boolean }) =>
     call('POST', `/api/tasks/${id}/restore`, s),
   action: (id: string, action: 'archive' | 'unarchive' | 'stop' | 'resume' | 'delete' | 'unremind' | 'unschedule') => call('POST', `/api/tasks/${id}/${action}`, {}),
