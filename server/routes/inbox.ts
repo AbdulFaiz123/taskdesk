@@ -201,7 +201,7 @@ export async function search(person: string | null, q: string): Promise<{ q: str
   return { q, local, remote, errors };
 }
 
-/** A search result the person opens: the thread the Inbox has, else (Gmail) the thread read whole and added. It was
+/** A search result the person opens: the thread the Inbox has, else (Gmail, Slack) the thread read whole and added. It was
  *  found outside the Inbox, so it goes to the Archive unless Gmail has it in the inbox; no session starts for it. */
 export async function openResult(person: string | null, body: Record<string, unknown>): Promise<{ thread: InboxThread } | { status: number; error: string }> {
   const sourceId = typeof body.source === 'string' ? body.source : '';
@@ -211,7 +211,7 @@ export async function openResult(person: string | null, body: Record<string, unk
   if (!s || !ext) return { status: 404, error: 'No such channel or conversation' };
   const have = d.threads.find((t) => t.source === s.id && t.ext === ext);
   if (have) return { thread: have };
-  if (s.channel !== 'email' || !sendsInCode(s)) return { status: 400, error: 'Only mail read through a Gmail connector opens here; open it in the channel itself.' };
+  if (!sendsInCode(s)) return { status: 400, error: 'Only Gmail and Slack read through a connector open here; open it in the channel itself.' };
   const r = await fetchInCode(person, s, ext);
   if (!r.ok || !r.thread) return { status: 400, error: r.error ?? 'Could not read the mail thread' };
   const t = r.thread;

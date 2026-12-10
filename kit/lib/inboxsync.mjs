@@ -576,20 +576,29 @@ export async function syncSlack(src, c, { fetcher = fetch, now = Date.now() } = 
   const catchup = !src.cursor || !complete || all.length > MAX_THREADS
   const convs = all.slice(0, MAX_THREADS)
   const raw = []
-  for (const cv of convs) {
-    const r = cv.thread
-      ? await slackCall(fetcher, token, 'conversations.replies', { channel: cv.channel.id, ts: cv.thread, limit: 50 })
-      : await slackCall(fetcher, token, 'conversations.history', { channel: cv.channel.id, limit: 20 })
-    const msgs = (r.messages ?? []).filter(m => m.ts && (m.text || m.files || m.attachments?.length))
-    // A DM: the sub-thread replies of its newest messages too (Slack's history leaves them out), so an answer given in
-    // a thread shows under its message and the DM counts as answered.
-    if (!cv.thread)
-      for (const root of msgs.filter(m => Number(m.reply_count) > 0).sort((a, b) => Number(b.ts) - Number(a.ts)).slice(0, DM_THREADS)) {
-        const rr = await slackCall(fetcher, token, 'conversations.replies', { channel: cv.channel.id, ts: root.ts, limit: 50 })
-        for (const m of rr.messages ?? []) if (m.ts && m.ts !== root.ts && (m.text || m.files || m.attachments?.length) && !msgs.some(x => x.ts === m.ts)) msgs.push(m)
-      }
-    raw.push({ cv, msgs })
-  }
+  for (const cv of convs) raw.push({ cv, msgs: await slackMessages(fetcher, token, cv) })
+  return { cursor, threads: await slackThreads(fetcher, token, auth, raw), ...(catchup ? { catchup: true } : {}) }
+}
+
+/** One conversation's messages as the sync reads them: a thread's replies, or a DM's newest messages with the
+ *  sub-thread replies of its newest messages (Slack's history leaves them out), so an answer given in a thread shows
+ *  under its message and the DM counts as answered. */
+async function slackMessages(fetcher, token, cv) {
+  const r = cv.thread
+    ? await slackCall(fetcher, token, 'conversations.replies', { channel: cv.channel.id, ts: cv.thread, limit: 50 })
+    : await slackCall(fetcher, token, 'conversations.history', { channel: cv.channel.id, limit: 20 })
+  const msgs = (r.messages ?? []).filter(m => m.ts && (m.text || m.files || m.attachments?.length))
+  if (!cv.thread)
+    for (const root of msgs.filter(m => Number(m.reply_count) > 0).sort((a, b) => Number(b.ts) - Number(a.ts)).slice(0, DM_THREADS)) {
+      const rr = await slackCall(fetcher, token, 'conversations.replies', { channel: cv.channel.id, ts: root.ts, limit: 50 })
+      for (const m of rr.messages ?? []) if (m.ts && m.ts !== root.ts && (m.text || m.files || m.attachments?.length) && !msgs.some(x => x.ts === m.ts)) msgs.push(m)
+    }
+  return msgs
+}
+
+/** Read conversations → the Inbox's threads (the names of everyone in them read once). */
+async function slackThreads(fetcher, token, auth, raw) {
+  const me = auth.user_id
   const ids = new Set([me])
   for (const { cv, msgs } of raw) {
     for (const m of msgs) {
@@ -599,8 +608,32 @@ export async function syncSlack(src, c, { fetcher = fetch, now = Date.now() } = 
     if (cv.channel.is_im && cv.channel.user) ids.add(cv.channel.user)
   }
   const names = await slackNames(fetcher, token, auth.team_id ?? 'team', [...ids])
-  const threads = raw.map(({ cv, msgs }) => slackThread(cv, msgs, me, names, auth.url))
-  return { cursor, threads, ...(catchup ? { catchup: true } : {}) }
+  return raw.map(({ cv, msgs }) => slackThread(cv, msgs, me, names, auth.url))
+}
+
+/** A Slack conversation key (a search hit's `ext`: channel:ts or a DM's channel) → its channel and thread, or null.
+ *  Pure. */
+export function slackExt(ext) {
+  const m = /^([CDG][A-Z0-9]{1,30})(?::(\d{6,12}\.\d{1,8}))?$/.exec(String(ext ?? ''))
+  return m ? { channel: m[1], ts: m[2] ?? null } : null
+}
+
+/** One Slack conversation read whole by its key, also when the Inbox does not have it (a search result the person
+ *  opens): the Inbox's thread, read like the sync. */
+async function fetchSlack(a, c, fetcher) {
+  const k = slackExt(a.ext)
+  if (!k) return { ok: false, error: 'not a Slack conversation' }
+  const token = slackToken(c)
+  const auth = await slackCall(fetcher, token, 'auth.test')
+  const channel = (await slackCall(fetcher, token, 'conversations.info', { channel: k.channel })).channel ?? { id: k.channel }
+  const dm = Boolean(channel.is_im || channel.is_mpim)
+  // A DM's own key is its channel; a message in a DM's sub-thread or a channel opens its thread.
+  if (!k.ts && !dm) return { ok: false, error: 'not a Slack conversation' }
+  const cv = { ext: a.ext, channel, thread: k.ts, permalink: '' }
+  const msgs = await slackMessages(fetcher, token, cv)
+  if (!msgs.length) return { ok: false, error: 'This Slack conversation is empty.' }
+  const [t] = await slackThreads(fetcher, token, auth, [{ cv, msgs }])
+  return { ok: true, thread: { ...t, inbox: false, unread: false } }
 }
 
 /** One Slack conversation → the Inbox's thread. Thread replies carry `reply` = the thread's root ts. */
@@ -1041,7 +1074,7 @@ export function slackHit(m) {
   const ch = m.channel ?? {}
   const who = m.username || m.user || ''
   const where = ch.is_im ? `${who} (DM)` : ch.is_mpim ? 'Group DM' : `#${ch.name ?? ch.id}`
-  return { ext: slackKey(m), subject: where, from: who, at: Math.round(Number(m.ts) * 1000), snippet: slackText(m.text).replace(/\s+/g, ' ').trim().slice(0, 300), url: m.permalink || '' }
+  return { ext: slackKey(m), subject: where, from: who, at: Math.round(Number(m.ts) * 1000), snippet: slackPlain(slackText(m.text)).replace(/\s+/g, ' ').trim().slice(0, 300), url: m.permalink || '' }
 }
 
 /** The whole mailbox, searched with the channel's own search: Gmail's threads.list with the query as typed (Gmail's
@@ -1087,13 +1120,16 @@ export async function searchMail(a, { fetcher = fetch, dir = CONFIG_DIR, clock =
   }
 }
 
-/** One Gmail thread read whole, also when it is not in the inbox (a search result the person opens): the Inbox's
- *  thread plus `inbox` / `unread` from its labels. {channel, connector, account, ext} */
+/** One Gmail thread or Slack conversation read whole, also when it is not in the inbox (a search result the person
+ *  opens): the Inbox's thread plus `inbox` / `unread` (Gmail: from its labels; Slack: neither). {channel, connector,
+ *  account, ext} */
 export async function fetchThread(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
   const c = a?.connector ? connectorsOf(dir)[a.connector] : null
-  if (adapterOf(a ?? {}, c) !== 'gmail') return { ok: false, unsupported: true }
+  const kind = adapterOf(a ?? {}, c)
+  if (!kind) return { ok: false, unsupported: true }
   if (!a.ext) return { ok: false, error: 'no mail thread' }
   try {
+    if (kind === 'slack') return await fetchSlack(a, c, fetcher)
     const token = await googleToken(c, fetcher, dir)
     const profile = await getJson(fetcher, `${GMAIL}/profile`, token)
     const me = String(profile.emailAddress ?? a.account ?? '').toLowerCase()

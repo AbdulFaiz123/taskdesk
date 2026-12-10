@@ -613,3 +613,31 @@ test('searchMail: Gmail threads.list with the query as typed plus a metadata rea
   assert.deepEqual([f.thread.ext, f.thread.inbox, f.thread.unread, f.thread.messages[0].files], ['a1', false, true, ['contract.pdf']])
   assert.equal(s.gmailThread({ id: 'a1', messages: [msg('x', 'Jane <jane@example.com>', 'x', [])] }, 'me@example.com'), null, 'the sync still reads only the inbox')
 })
+
+test('fetchThread opens a Slack search hit as a conversation: a channel thread by channel:ts, a DM by its channel', async () => {
+  fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: { 'slack-acme': { recipe: 'slack', type: 'stdio', env: { SLACK_MCP_XOXP_TOKEN: 'xoxp-test' } } } }))
+  assert.deepEqual(s.slackExt('C1:1796690000.000100'), { channel: 'C1', ts: '1796690000.000100' })
+  assert.deepEqual(s.slackExt('D1'), { channel: 'D1', ts: null })
+  for (const bad of ['', 'C1:abc', 'x1', 'C1:1.2;rm', '../C1']) assert.equal(s.slackExt(bad), null, bad)
+  const asked = []
+  const fetcher = async url => {
+    const u = new URL(url)
+    const m = u.pathname.slice('/api/'.length)
+    asked.push(m)
+    const ok = j => new Response(JSON.stringify({ ok: true, ...j }), { status: 200 })
+    if (m === 'auth.test') return ok({ user_id: 'UME', team_id: 'T9', url: 'https://x.slack.com/' })
+    if (m === 'conversations.info') return ok({ channel: u.searchParams.get('channel') === 'D1' ? { id: 'D1', is_im: true, user: 'U1' } : { id: 'C1', name: 'deals' } })
+    if (m === 'conversations.replies') return ok({ messages: [{ ts: '1796690000.000100', user: 'U1', text: 'the *old* contract', reply_count: 1 }, { ts: '1796690100.000100', user: 'UME', text: 'found it', thread_ts: '1796690000.000100' }] })
+    if (m === 'conversations.history') return ok({ messages: [{ ts: '1796680000.000100', user: 'U1', text: 'contract?' }] })
+    if (m === 'users.info') return ok({ user: { id: u.searchParams.get('user'), profile: { real_name: u.searchParams.get('user') === 'U1' ? 'Jane Weber' : 'Me' } } })
+    return new Response('{}', { status: 404 })
+  }
+  const t = await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'C1:1796690000.000100' } }, { fetcher, dir })
+  assert.equal(t.ok, true, t.error)
+  assert.deepEqual([t.thread.ext, t.thread.subject, t.thread.inbox, t.thread.unread, t.thread.messages.length, t.thread.messages[1].fromMe, t.thread.url], ['C1:1796690000.000100', '#deals: the old contract', false, false, 2, true, 'https://x.slack.com/archives/C1'])
+  const d = await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'D1' } }, { fetcher, dir })
+  assert.deepEqual([d.ok, d.thread.subject, d.thread.messages[0].text], [true, 'Jane Weber (DM)', 'contract?'])
+  assert.ok(asked.includes('conversations.history'), 'a DM reads its history')
+  assert.equal((await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'C1' } }, { fetcher, dir })).ok, false, 'a channel needs its message')
+  assert.equal((await s.runSync({ fetch: { channel: 'slack', connector: 'slack-acme', ext: 'nope' } }, { fetcher, dir })).ok, false)
+})

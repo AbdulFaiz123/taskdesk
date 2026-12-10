@@ -207,9 +207,9 @@ export async function searchInCode(person: string | null, s: InboxSource, q: str
   return v;
 }
 
-/** One Gmail thread read whole, also outside the inbox (a search result the person opens). */
+/** One Gmail thread or Slack conversation read whole, also outside the inbox (a search result the person opens). */
 export async function fetchInCode(person: string | null, s: InboxSource, ext: string): Promise<{ ok: boolean; thread?: FetchedThread; error?: string }> {
-  if (s.channel !== 'email' || !sendsInCode(s)) return { ok: false, error: 'Works for mail read through a Gmail connector.' };
+  if (!sendsInCode(s)) return { ok: false, error: 'Works for Gmail and Slack read through a connector.' };
   try {
     return (await kit(person, { fetch: { channel: s.channel, connector: s.connector, account: s.account, ext } })) as { ok: boolean; thread?: FetchedThread; error?: string };
   } catch (e) {

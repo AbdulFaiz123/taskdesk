@@ -237,6 +237,8 @@ let keptQuery: string | null = null;
 let keptScur: string | null = null;
 /** The mailbox's own search waits this long after the last key (Enter asks at once). */
 const REMOTE_AFTER_MS = 350;
+/** A search hit of this channel comes into the Inbox (read in code with its connector), not out to the app. */
+const opensHere = (s?: { channel: string; connector?: string }) => !!s?.connector && (s.channel === "email" || s.channel === "slack");
 const farKey = (h: Pick<InboxRemoteHit, "source" | "ext">) => `far:${h.source}:${h.ext}`;
 
 export function InboxList(props: {
@@ -390,11 +392,12 @@ export function InboxList(props: {
   );
 
   const sources_ = data?.sources;
-  /** A hit of the mailbox's own search: a Gmail thread comes into the Inbox (Archive) and opens; Slack opens in Slack. */
+  /** A hit of the mailbox's own search: a Gmail thread or Slack conversation comes into the Inbox (Archive) and opens;
+   *  a channel the Inbox does not read in code opens in its own app. */
   const openFar = useCallback(
     (h: InboxRemoteHit) => {
       const s = sources_?.find((x) => x.id === h.source);
-      if (s?.channel !== "email") {
+      if (!opensHere(s)) {
         if (h.url) window.open(h.url, "_blank", "noopener");
         return;
       }
@@ -537,7 +540,7 @@ export function InboxList(props: {
   const farRow = (h: InboxRemoteHit) => {
     const key = farKey(h);
     const s = byId.get(h.source);
-    const slack = s?.channel === "slack";
+    const outside = !opensHere(s);
     const sel = scurKey === key;
     return (
       <div key={key} className="ib-row-wrap">
@@ -548,20 +551,20 @@ export function InboxList(props: {
           className={`ib-row ib-far ${sel ? "sel" : ""} ${h.unread ? "unread" : ""}`}
           onClick={() => openFar(h)}
           onMouseMove={() => !sel && setScur(key)}
-          data-tip={slack ? tr("Open in Slack · ↵") : tr("Bring it into the Inbox and open it · ↵")}
+          data-tip={outside ? tr("Open in Slack · ↵") : tr("Bring it into the Inbox and open it · ↵")}
         >
           <SrcBadge s={s} small />
           <span className="ib-who">
             <Hi text={h.from || tr("Unknown")} marks={marks} />
           </span>
           <span className="ib-line">
-            {opening === key ? <span className="ib-tag work">{tr("Opening…")}</span> : slack ? <span className="ib-tag fyi">{tr("Open in Slack")} ↗</span> : null}
+            {opening === key ? <span className="ib-tag work">{tr("Opening…")}</span> : outside ? <span className="ib-tag fyi">{tr("Open in Slack")} ↗</span> : null}
             <span className="ib-subj">
               <Hi text={h.subject} marks={marks} />
             </span>
             {h.snippet && (
               <span className="ib-pv">
-                — <Hi text={h.snippet} marks={marks} />
+                — <Hi text={s?.channel === "slack" ? emojify(h.snippet, slackEmoji) : h.snippet} marks={marks} />
               </span>
             )}
           </span>

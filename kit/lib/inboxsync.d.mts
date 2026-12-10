@@ -37,4 +37,6 @@ export function searchMail(a: SearchInput, opts?: { fetcher?: typeof fetch; dir?
 export function gmailHit(th: unknown, me: string): SearchHit | null;
 export function slackHit(m: unknown): SearchHit;
 export type FetchedThread = SyncThread & { inbox: boolean; unread: boolean };
+/** A Slack conversation key → its channel and thread ts (null: a DM's own key), or null. */
+export function slackExt(ext: string): { channel: string; ts: string | null } | null;
 export function fetchThread(a: MailInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<{ ok: boolean; thread?: FetchedThread; error?: string; unsupported?: boolean }>;
