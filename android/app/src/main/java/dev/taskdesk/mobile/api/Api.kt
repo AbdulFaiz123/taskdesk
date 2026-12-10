@@ -306,6 +306,8 @@ class Api(private val pairing: Pairing) {
     suspend fun setVoice(on: Boolean): Boolean = json.decodeFromString(Switch.serializer(), send("/api/settings/voice", "POST", mapOf("on" to on))).on
     /** The UI language, the person's own setting on the server (settings.ts), the same one the web uses. */
     suspend fun setLanguage(code: String) { send("/api/settings/language", "POST", mapOf("language" to code)) }
+    /** The person's time zone (server/cronzone.ts, #1200): their scheduled jobs run on its wall clock, as with the web app. */
+    suspend fun setTimeZone(zone: String) { send("/api/settings/time-zone", "POST", mapOf("timeZone" to zone)) }
 
     /** Bug reports to the Taskdesk team (docs/bug-reports.md). */
     suspend fun bugReports(): BugReportsPage = json.decodeFromString(BugReportsPage.serializer(), send("/api/bug-reports"))

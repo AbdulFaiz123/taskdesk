@@ -66,6 +66,8 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** The server has a browser with a profile of mine (GET /api/browser): the Browser tab and the chat's globe show. */
     val hasBrowser = MutableStateFlow(false)
     private var browserChecked = false
+    /** The time zone this app last reported to this Taskdesk (#1200); null after a start or another Taskdesk: report once. */
+    private var sentZone: String? = null
     val models = MutableStateFlow<List<Model>>(emptyList())
     val todos = MutableStateFlow(TodosPage())
     /** The issue tracker (GET /api/issues); null: this Taskdesk has none for the phone (404/403), so no Issues tab. */
@@ -310,6 +312,12 @@ class Store(app: Application) : AndroidViewModel(app) {
             if (offline.value) error.value = null
             offline.value = false
             if (me.value == null) runCatching { me.value = api.me(); readTeam(api); todos.value = api.todos() }
+            // The person's time zone for their scheduled jobs, as the web app reports it (server/cronzone.ts, #1200): once
+            // per start and again after the phone's zone changed (each poll compares; nothing is sent while it is the same).
+            if (!p.isDemo) SettingsRules.zoneToReport(java.util.TimeZone.getDefault().id, sentZone)?.let { zone ->
+                sentZone = zone // like the web: one try, an error is not retried until the zone changes or the app starts again
+                runCatching { api.setTimeZone(zone) }
+            }
             if (!browserChecked) runCatching { hasBrowser.value = api.hasBrowser() || me.value?.multiplayer == true; browserChecked = true }
             // The Issues tab: checked once, then read with every poll while it is open.
             if (!issuesChecked || tab.value == Tab.ISSUES) readIssues(api)
@@ -953,7 +961,7 @@ class Store(app: Application) : AndroidViewModel(app) {
      *  (`me = nil`). The demo's person, error line and chat must not follow the phone to a real server (#1106). */
     private fun resetList() {
         error.value = null; readError = null
-        me.value = null; people.value = emptyMap(); brokenLogins.value = 0
+        me.value = null; people.value = emptyMap(); brokenLogins.value = 0; sentZone = null
         events.value = emptyList(); todos.value = TodosPage(); bots.value = emptyList()
         starting.clear(); startedAt.clear(); keptNewTask = null
         listEtag = null

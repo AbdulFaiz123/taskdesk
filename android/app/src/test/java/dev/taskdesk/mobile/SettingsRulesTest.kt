@@ -17,6 +17,15 @@ class SettingsRulesTest {
         assertEquals("Next task · Chat full width", SettingsRules.behaviorSummary(true, false, false, false, chatFullWidth = true))
     }
 
+    @Test fun zoneToReport() {
+        // The phone reports the person's time zone like the web app (#1200); iOS TimeZoneReportTests checks the same.
+        assertEquals("Europe/Berlin", SettingsRules.zoneToReport("Europe/Berlin", null))
+        assertNull(SettingsRules.zoneToReport("Europe/Berlin", "Europe/Berlin"))
+        assertEquals("Asia/Kolkata", SettingsRules.zoneToReport("Asia/Kolkata", "Europe/Berlin"))
+        assertNull(SettingsRules.zoneToReport("", null))
+        assertNull(SettingsRules.zoneToReport("  ", "Europe/Berlin"))
+    }
+
     @Test fun quickLink() {
         assertNull(SettingsRules.quickLink(""))
         assertNull(SettingsRules.quickLink("   "))

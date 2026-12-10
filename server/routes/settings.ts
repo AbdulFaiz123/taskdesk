@@ -13,6 +13,20 @@ import { isMultiplayer } from '../people.ts';
 import { applyMode } from '../memory.ts';
 import { replanJobs, zoneOrNull } from '../cronzone.ts';
 import { STAR_REPO, isStarred, starRepo } from '../githubstar.ts';
+import type { Ctx } from '../ctx.ts';
+
+/** The person's time zone, as their own app reports it on start: the web's `POST /api/settings {timeZone}` and the
+ *  phone apps' `POST /api/settings/time-zone` (mobile.ts allows only that one, #1200). Scheduled jobs without a zone
+ *  of their own run on its wall clock (cronzone.ts, #1170); a change re-plans them. Only the person's app, never an agent. */
+function setTimeZone(ctx: Ctx, raw: unknown): { status: 200; settings: ReturnType<typeof saveSettings> } | { status: 400 | 403; error: string } {
+  if (ctx.actor.kind === 'agent' || ctx.via) return { status: 403, error: 'Only the person\'s app sets their time zone.' };
+  const tz = zoneOrNull(raw);
+  if (!tz) return { status: 400, error: 'timeZone must be a time zone name like America/Los_Angeles' };
+  const was = getSettings().timeZone;
+  const settings = saveSettings({ timeZone: tz });
+  if (was !== tz) replanJobs(ctx.person);
+  return { status: 200, settings };
+}
 
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
@@ -34,6 +48,11 @@ export function register(router: Router) {
       const body = await readBody(req);
       if (body.language !== 'en' && body.language !== 'de') return json(res, 400, { error: 'language must be en or de' });
       return json(res, 200, { language: saveSettings({ language: languageOf(body.language) }).language });
+    }
+    // The person's time zone from the phone apps (mobile.ts allows it, #1200); the web sends it to /api/settings below.
+    if (parts[1] === 'settings' && parts[2] === 'time-zone' && parts.length === 3 && method === 'POST') {
+      const r = setTimeZone(ctx, (await readBody(req)).timeZone);
+      return r.status === 200 ? json(res, 200, { timeZone: r.settings.timeZone }) : json(res, r.status, { error: r.error });
     }
     // The person's favorite models (the model picker's stars): the whole list in their order. The person and their own
     // agents may set it.
@@ -78,13 +97,8 @@ export function register(router: Router) {
         // The person's time zone, as their app reports it on start (web/App.tsx): scheduled jobs without a zone of their
         // own run on its wall clock (cronzone.ts, #1170). Only the person's app, never an agent.
         if (body.timeZone !== undefined && Object.keys(body).length === 1) {
-          if (ctx.actor.kind === 'agent' || ctx.via) return json(res, 403, { error: 'Only the person\'s app sets their time zone.' });
-          const tz = zoneOrNull(body.timeZone);
-          if (!tz) return json(res, 400, { error: 'timeZone must be a time zone name like America/Los_Angeles' });
-          const was = getSettings().timeZone;
-          const saved = saveSettings({ timeZone: tz });
-          if (was !== tz) replanJobs(ctx.person);
-          return json(res, 200, saved);
+          const r = setTimeZone(ctx, body.timeZone);
+          return r.status === 200 ? json(res, 200, r.settings) : json(res, r.status, { error: r.error });
         }
         // "Only my tasks" is each person's own too.
         if (typeof body.onlyMine === 'boolean' && Object.keys(body).length === 1) return json(res, 200, saveSettings({ onlyMine: body.onlyMine }));

@@ -22,6 +22,12 @@ object SettingsRules {
         return if (on.isEmpty()) tr("Default") else on.joinToString(" · ")
     }
 
+    /** The time zone to report for scheduled jobs (#1200), or null: no zone, or the one already sent. iOS: Store.zoneToReport. */
+    fun zoneToReport(current: String, sent: String?): String? {
+        val zone = current.trim()
+        return if (zone.isEmpty() || zone == sent) null else zone
+    }
+
     /** The Quick link as a web address (https:// added when it has no scheme); null: no button. */
     fun quickLink(s: String): String? {
         val t = s.trim()

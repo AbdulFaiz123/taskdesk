@@ -178,7 +178,7 @@ final class Store: ObservableObject {
         p.save()
         pairing = p
         server = []; local = [:]; tasks = []; resetList(); listAt = nil; ListCache.clear()
-        me = nil; people = [:]
+        me = nil; people = [:]; sentZone = nil
         loaded = false
         fetched = false
         Task { await loadMe(); await refresh(); if !p.isDemo { await Push.shared.send() } }
@@ -227,9 +227,27 @@ final class Store: ObservableObject {
             if m.multiplayer { await loadLogins() }
             if let b = try? await api.serverBrowser() { serverBrowser = b.enabled && !b.profiles.isEmpty }
             withAnimation(.snappy) { publish() }
+            await reportZone(api)
         } catch {
             // offline: try again on the next open
         }
+    }
+
+    /// The time zone this app last reported to this Taskdesk; nil after a start or a new pairing: report once.
+    private var sentZone: String?
+
+    /// The person's time zone for their scheduled jobs, as web/App.tsx reports it (server/cronzone.ts, #1200): once
+    /// per start and again on the next open after it changed (loadMe runs on every open). Not the demo's.
+    private func reportZone(_ api: API) async {
+        guard pairing?.isDemo != true, let zone = Store.zoneToReport(TimeZone.autoupdatingCurrent.identifier, sent: sentZone) else { return }
+        sentZone = zone // like the web: one try, an error is not retried until the zone changes or the app starts again
+        try? await api.setTimeZone(zone)
+    }
+
+    /// The zone to send, or nil: no zone, or the one already sent.
+    nonisolated static func zoneToReport(_ current: String, sent: String?) -> String? {
+        let zone = current.trimmingCharacters(in: .whitespaces)
+        return zone.isEmpty || zone == sent ? nil : zone
     }
 
     /// A person's name by id (the id itself when the server does not list them).

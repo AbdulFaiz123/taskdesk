@@ -105,6 +105,15 @@ test("a job keeps the app's zone; without one it follows the person's current zo
   assert.equal(store.getTask(t.id)!.workflow!.jobs[0].nextRunAt, before);
   assert.equal(replanJobs(null), 0, 'nothing more to move');
   assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings', { timeZone: 'Mars/Base' })).status, 400);
+  // The phone apps report it on /api/settings/time-zone (#1200), with the same checks.
+  const phone = await callApi(LOCAL_CTX, 'POST', '/api/settings/time-zone', { timeZone: 'Europe/Berlin' });
+  assert.equal(phone.status, 200);
+  assert.deepEqual(phone.body, { timeZone: 'Europe/Berlin' });
+  assert.equal(getSettings().timeZone, 'Europe/Berlin');
+  assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings/time-zone', { timeZone: 'Mars/Base' })).status, 400);
+  assert.equal((await callApi({ ...LOCAL_CTX, via: t.id }, 'POST', '/api/settings/time-zone', { timeZone: 'Asia/Kolkata' })).status, 403);
+  assert.equal(getSettings().timeZone, 'Europe/Berlin');
+  assert.equal((await callApi(LOCAL_CTX, 'POST', '/api/settings', { timeZone: LA })).status, 200);
 
   // A job an agent makes now (no app zone in the request) keeps the person's current zone.
   const agent = store.createTask({ prompt: 'z', cwd: dir, model: 'opus' });

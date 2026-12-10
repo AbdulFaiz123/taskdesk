@@ -1078,6 +1078,10 @@ struct API {
     func setLanguage(_ lang: String) async throws {
         _ = try await send("/api/settings/language", method: "POST", body: ["language": lang], timeout: 15)
     }
+    /// The person's time zone (server/cronzone.ts, #1200): their scheduled jobs run on its wall clock, as with the web app.
+    func setTimeZone(_ zone: String) async throws {
+        _ = try await send("/api/settings/time-zone", method: "POST", body: ["timeZone": zone], timeout: 15)
+    }
     func places(fresh: Bool = false) async throws -> [PlaceItem] { try JSONDecoder().decode([PlaceItem].self, from: await send(fresh ? "/api/places?fresh=1" : "/api/places", timeout: 20)) }
     /// Add an SSH place (an admin; the server checks it at once and answers with its status).
     func addPlace(name: String, ssh: String) async throws -> PlaceItem {

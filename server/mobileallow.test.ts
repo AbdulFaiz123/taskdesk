@@ -45,6 +45,8 @@ test('the phone may set its own Working chip, no other setting', () => {
   assert.equal(ok('POST', '/api/settings/working-chip'), true);
   assert.equal(ok('GET', '/api/settings/working-chip'), false);
   assert.equal(ok('POST', '/api/settings/language'), true);
+  assert.equal(ok('POST', '/api/settings/time-zone'), true, 'the phone reports its time zone (#1200)');
+  assert.equal(ok('GET', '/api/settings/time-zone'), false);
   assert.equal(ok('POST', '/api/settings'), false);
   assert.equal(ok('POST', '/api/settings'), false);
   assert.equal(ok('POST', '/api/settings/other'), false);
