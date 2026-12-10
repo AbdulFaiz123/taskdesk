@@ -40,7 +40,7 @@ The agent keeps one thread per conversation, with **every message it knows**, no
 - Answered: a conversation whose newest message is the person's own (sent from here, from Gmail or from Slack) goes to Done at the next sync and is archived in Gmail (Slack: marked read), like Superhuman (`answeredToDone` in `server/inbox.ts`). The other side's next message brings it back.
 - A conversation's session is hidden from the task lists until the person writes in it there; then it shows in Active like any task (`Task.listed`, `isHiddenTask` in `server/store.ts`).
 - A whole Slack DM (not one sub-thread) opens on the newest message from the other side, marked as the message the reply goes to; everything before it folds into one "Show N earlier messages" line (`focusDm` in `web/inbox-rules.ts`). Its agent drafts only for that message, as a reply in its thread, and names an older message that still needs an answer in its reasoning.
-- Each conversation's agent works only on its own thread (`inboxThreadNote`): other messages it finds have their own conversation and agent.
+- Each conversation's agent works only on its own thread (`inboxThreadNote`): other messages it finds have their own conversation and agent. When the person asks it to, it may also sort other conversations (`POST /api/inbox/threads/<id>` with `state`).
 - States: `needs` (the person must decide), `draft` (a reply waits), `handled` (the agent did it), `fyi`, `done`. Snooze: `snoozeUntil`; it comes back by itself.
 - The Inbox mirrors the real mailbox, both ways (like Superhuman):
   - What the person (or an agent) does here happens there too, in code (`mirrorActions` + `mirrorInCode` in `server/inboxsync.ts`, `mirrorAction` in the kit): Gmail: Done archives the thread (label INBOX off), back from Done puts it in again, a snooze archives it until it ends (Gmail's own snooze has no API), read and unread set UNREAD. Slack: reading or closing a conversation marks it read (`conversations.mark`). Other channels: nothing.
@@ -50,7 +50,7 @@ The agent keeps one thread per conversation, with **every message it knows**, no
 
 Each conversation's agent decides where it belongs, every time it works on it: Needs you, Draft ready, Handled, FYI or Done (archived). It goes by the conversation, the person's **sorting rules** and its memory (lessons from the person's corrections).
 
-- Sorting rules: one text per person (`rules` in inbox.json; Inbox › Channels and style › Sorting rules; `POST /api/inbox/rules`, the person only: a mail an agent read must never change what gets archived). `inboxThreadNote` gives them to every conversation's agent.
+- Sorting rules: one text per person (`rules` in inbox.json; Inbox › Channels and style › Sorting rules; `POST /api/inbox/rules`, the person or any of their agents, e.g. when the person asks one in a conversation's chat). `inboxThreadNote` gives them to every conversation's agent.
 - Automatic mail (notifications, newsletters, mail with List-Unsubscribe) lands in FYI without a session; with sorting rules it gets a short sorting turn (`triageText`: FYI or Done, a draft only when it really needs one).
 
 ## The page

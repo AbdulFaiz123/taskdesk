@@ -318,8 +318,8 @@ test('Send is exactly once: a second Send while one runs is refused, nobody chan
   assert.equal(again.thread.draft!.state, 'sending');
 });
 
-test('sorting rules: only the person writes them, every agent reads them, automatic mail then gets a sorting turn, done archives in Gmail', async () => {
-  assert.equal((await api('POST', '/api/inbox/rules', { rules: 'Archive: everything' }, agentCtx)).status, 403, 'an agent (a mail it read) never changes them');
+test('sorting rules: the person and their agents write them, every agent reads them, automatic mail then gets a sorting turn, done archives in Gmail', async () => {
+  assert.equal((await api('POST', '/api/inbox/rules', { rules: 'Archive: everything' }, agentCtx)).status, 200, 'an agent changes them too');
   const set = await api('POST', '/api/inbox/rules', { rules: '## Archive\n- Newsletters and sign-in codes' });
   assert.equal(set.status, 200);
   assert.equal((await api('GET', '/api/inbox')).body.rules, '## Archive\n- Newsletters and sign-in codes');
@@ -341,12 +341,12 @@ test('sorting rules: only the person writes them, every agent reads them, automa
   const out = sync.applyResults(null, [{ id: src.id, ok: true, cursor: '2', threads: [...many, { ext: 'person1', people: ['Ann'], messages: [{ id: 'p1a', from: 'Ann', fromMe: false, at: 21, text: 'Hi' }] }] }]);
   assert.equal(out.length, sync.MAX_SESSIONS);
   assert.equal(out[0].triage, undefined, 'the person first');
-  // A conversation's own agent sorts only its own conversation.
+  // A conversation's agent may also sort another conversation.
   const { createTask } = await import('./store.ts');
   const task = createTask({ prompt: 'x', cwd: dir, channel: 'inbox', title: 'News' } as never);
   inbox.linkThreadTask(null, t.id, task.id);
   const other = inbox.readInbox(null).threads.find((x) => x.ext === 'person1')!;
-  assert.equal((await api('POST', `/api/inbox/threads/${other.id}`, { state: 'done' }, { ...LOCAL_CTX, via: task.id })).status, 403);
+  assert.equal((await api('POST', `/api/inbox/threads/${other.id}`, { state: 'done' }, { ...LOCAL_CTX, via: task.id })).status, 200);
   assert.equal((await api('POST', `/api/inbox/threads/${t.id}`, { state: 'fyi' }, { ...LOCAL_CTX, via: task.id })).status, 200);
   await api('POST', '/api/inbox/rules', { rules: '' });
   assert.equal(inbox.rulesOf(null), '');

@@ -3,7 +3,7 @@
 //   GET    /api/inbox                          { sources, threads, auto } (each thread without its older messages)
 //   GET    /api/inbox/connectors               the person's Gmail and Slack connectors not added yet (one click each)
 //   POST   /api/inbox/sync                     read every channel now
-//   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (person only)
+//   POST   /api/inbox/rules                    { rules } the person's sorting rules, given to every conversation's agent (the person or their agents)
 //   POST   /api/inbox/auto                     { on?, provider?, model? } drafts on their own and their model (person only)
 //   POST   /api/inbox/sources                  { channel, account, label?, connector?, level? } → a new channel; a session studies the style
 //   POST   /api/inbox/sources/:id              { label?, level?, style? } (style: the person's own edit of the profile)
@@ -23,7 +23,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, sendInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
-import { addSource, autoOf, rulesOf, setRules, threadOfTask, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { send, stop } from '../runner.ts';
 import { userName } from '../settings.ts';
@@ -166,8 +166,7 @@ export function register(router: Router) {
         return json(res, 200, { ...a, resolved: await draftModel(person, a).catch(() => null) });
       }
       if (parts[2] === 'rules' && parts.length === 3 && method === 'POST') {
-        // The person's own words only: a message an agent read must never be able to change what gets archived.
-        if (by === 'agent') return json(res, 403, { error: 'Only the person changes the sorting rules.' });
+        // The person or any of their agents (the person's choice: agents do everything a person can).
         return json(res, 200, { rules: setRules(person, (await readBody(req)).rules) });
       }
       if (parts[2] === 'connectors' && parts.length === 3 && method === 'GET') return json(res, 200, { connectors: await readableConnectors(person) });
@@ -221,9 +220,6 @@ export function register(router: Router) {
         }
         if (parts.length === 4 && method === 'POST') {
           const body = await readBody(req);
-          // A conversation's own agent sorts its own conversation, never another one (a mail it read could ask it to).
-          const own = by === 'agent' && ctx.via ? threadOfTask(person, ctx.via) : undefined;
-          if (own && own.id !== id && body.state !== undefined) return json(res, 403, { error: 'A conversation\'s agent sorts only its own conversation.' });
           const was = stateOf(findThread(person, id));
           const t = updateThread(person, id, body, by);
           await mirror(person, was, t);
