@@ -1086,7 +1086,7 @@ export type SetupInfo = {
   kit: boolean;
   walkthrough: boolean;
   root: string;
-  /** 'server' (TASKDESK_MODE=server on Linux): no keep awake, no Chrome next to the app, no Electron. */
+  /** 'server' (TASKDESK_MODE=server on Linux): no keep awake, no Electron. */
   mode?: 'mac' | 'server';
   /** "This Mac", or the server's hostname. */
   hub?: string;

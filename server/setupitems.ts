@@ -137,7 +137,7 @@ export const SETUP_ITEMS: SetupItem[] = [
     id: 'desktop',
     title: 'Desktop app',
     optional: true,
-    about: 'The Taskdesk desktop app for Mac, Windows and Linux: its own window, keys and Chrome next to it. Recommended over the browser tab.',
+    about: 'The Taskdesk desktop app for Mac, Windows and Linux: its own window and keys. Recommended over the browser tab.',
     manual: {
       label: 'Show steps',
       steps: [

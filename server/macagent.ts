@@ -442,6 +442,8 @@ export function installChromeExtension(
     fs.writeFileSync(target, content, { mode });
     fs.chmodSync(target, mode);
   }
+  // Chrome by name on purpose: this installs the Taskdesk Chrome extension (Your Chrome, server/chromebridge.ts), which
+  // only Chrome loads (chrome://extensions). Without Chrome it only writes the files and says so (hasChrome false).
   const hasChrome = process.platform === 'darwin' && fs.existsSync('/Applications/Google Chrome.app');
   let openedChrome = false;
   if (openChrome && process.platform === 'darwin') {

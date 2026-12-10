@@ -544,7 +544,7 @@ export function App() {
   const [keepAwake, setKeepAwake] = useState(true);
   // Below keep awake: also for the server's sessions here, and for computer use (a lease, server/awakelease.ts).
   const [awakeFor, setAwakeFor] = useState({ awakeServer: true, awakeComputerUse: true });
-  // Server mode (TASKDESK_MODE=server on Linux): no keep awake, no Chrome next to the app, no Electron menu.
+  // Server mode (TASKDESK_MODE=server on Linux): no keep awake, no Electron menu.
   const [server, setServer] = useState(false);
   // Private sessions (the Mac's own Taskdesk while a server is set up): nothing here goes to the server.
   const [privateSide, setPrivateSide] = useState(false);
