@@ -12,6 +12,7 @@ const chromeSession = require('./chrome-session.cjs');
 const connect = require('./connect.cjs');
 const netcheck = require('./netcheck.cjs');
 const dictation = require('./dictation.cjs');
+const lifecycle = require('./lifecycle.cjs');
 const server = require('./server.cjs');
 const { mainWindowOptions } = require('./window.cjs');
 const approval = require('./approval.cjs');
@@ -1013,7 +1014,9 @@ function keepDockIcon() {
   setInterval(fix, 30_000).unref?.();
 }
 
+let mainOpened = false; // the main window was opened in this run (lifecycle.afterAllClosed)
 function createWindow() {
+  mainOpened = true;
   win = new BrowserWindow(mainWindowOptions(startBounds(), path.join(__dirname, 'preload.cjs')));
   taskbarDetails(win);
   win.once('ready-to-show', () => {
@@ -1104,10 +1107,19 @@ function createWindow() {
   win.on('closed', () => {
     win = null;
     createFlow?.leave(); // the provider token lives only as long as the window
+    // Windows and Linux: no tray, no Dock, and the hidden dictation overlay holds back window-all-closed, so the app
+    // would run on invisibly (#1164). Closing the window quits it there (lifecycle.cjs); the Mac keeps its Dock.
+    if (lifecycle.afterMainClosed({ platform: process.platform, quitting: quitting() }) === 'quit') app.quit();
   });
   // Show "Connecting…" at once (the window would stay hidden while a slow first try runs), then connect.
   showOffline(connect.pageState({ url: URL, reason: { kind: 'connecting' }, mac: MAC, selfService: SELF_SERVICE, mesh: MESH }));
   load();
+  // A link that came while there was no window (before the first one, or after it closed on the Mac): open it now.
+  if (pendingLink) {
+    const l = pendingLink;
+    pendingLink = null;
+    setTimeout(() => void openProtocol(l), 1500);
+  }
 }
 
 // The private window: the Mac's own Taskdesk service (server/private.ts). Its tasks, chats, memory and connectors stay
@@ -1654,11 +1666,19 @@ function menu() {
 }
 
 if (!app.requestSingleInstanceLock()) app.quit();
-app.on('second-instance', (_e, argv) => {
-  if (win) {
-    if (win.isMinimized()) win.restore();
+// A second start always shows a window: the one there, or a new one when it was closed (the Mac keeps running without
+// one; #1164 had a Windows app that ran on with none and could not be brought back).
+function reopen() {
+  const act = lifecycle.onReopen({ ready: app.isReady(), hasWindow: !!win, minimized: !!win?.isMinimized(), blocked: !!installWin, quitting: quitting() });
+  if (act === 'create') createWindow();
+  else if (act === 'restore' || act === 'show') {
+    if (act === 'restore') win.restore();
+    win.show();
     win.focus();
-  }
+  } else if (installWin) installWin.focus();
+}
+app.on('second-instance', (_e, argv) => {
+  reopen();
   // Windows and Linux hand a taskdesk:// link to the running app as an argument; the Mac through open-url.
   if (!MAC) openProtocol(linux.protocolUrl(argv));
 });
@@ -2342,11 +2362,6 @@ app.whenReady().then(async () => {
   const joinCode = process.env.TASKDESK_JOIN;
   delete process.env.TASKDESK_JOIN;
   if (joinCode) setTimeout(() => void joinServer(joinCode), 500);
-  if (pendingLink) {
-    const l = pendingLink;
-    pendingLink = null;
-    setTimeout(() => void openProtocol(l), 1500);
-  }
   try {
     startComputer();
   } catch (err) {
@@ -2465,5 +2480,11 @@ app.whenReady().then(() =>
   ),
 );
 app.on('activate', () => {
-  if (!win && !installWin) createWindow();
+  if (lifecycle.onReopen({ ready: app.isReady(), hasWindow: !!win, blocked: !!installWin, quitting: quitting() }) === 'create') createWindow();
+});
+// Every window closed (with the dictation overlay this only comes after it closed too): the same rule as the main
+// window's close; the Mac's "Install Taskdesk" window closed before any main window still quits, as before. Without
+// this listener Electron would quit on the Mac as well, against its Dock behaviour.
+app.on('window-all-closed', () => {
+  if (lifecycle.afterAllClosed({ platform: process.platform, quitting: quitting(), hadMain: mainOpened }) === 'quit') app.quit();
 });
