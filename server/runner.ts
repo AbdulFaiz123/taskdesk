@@ -763,6 +763,8 @@ type Run = {
   promptBlocked?: PromptBlock | null;
   /** Chat events of messages already sent again once after a drop (no second try). */
   resent?: Set<string>;
+  /** Messages Taskdesk itself is taking back from the CLI (Send now, Delete): their "cancelled" end is no drop. */
+  cancelling?: Set<string>;
   /** Tool call ids → their chat events (kept by a detach, so a result after the restart finds its row). */
   toolEvents?: Map<string, string>;
   /** "Send now" interrupted the turn: its end is not an error, the queued messages start the next turn at once. */
@@ -2765,10 +2767,13 @@ export function commandEnded(m: unknown): string | null {
  * answer (Taskdesk's own, during a restart) goes in once more; one a hook blocked, or a second drop, is left out with a
  * note in the chat. Returns true when the inbox changed.
  */
-export function promptDropped(taskId: string, run: Pick<Run, 'inbox' | 'promptBlocked' | 'resent'>, uuid: string): boolean {
+export function promptDropped(taskId: string, run: Pick<Run, 'inbox' | 'promptBlocked' | 'resent' | 'cancelling'>, uuid: string): boolean {
   const block = run.promptBlocked;
   // A message the CLI read is acknowledged before it ends; only one it dropped is still unread here.
   if (!run.inbox.unread.has(uuid)) return false;
+  // Taskdesk took it back itself (Send now, Delete): the CLI ends it as cancelled, often before the cancel's answer
+  // comes. That is no drop; the caller of the cancel decides what happens to it.
+  if (run.cancelling?.has(uuid)) return false;
   run.promptBlocked = null;
   const p = run.inbox.dropped(uuid);
   if (!p) return false;
@@ -4094,7 +4099,7 @@ export async function cancelQueued(taskId: string, eventId: string) {
     } else if (ev.uuid && run.inbox.unpush(ev.uuid)) ok = true;
     else if (ev.uuid && run.inbox.unread.has(ev.uuid) && run.q) {
       const q = run.q as unknown as { cancelAsyncMessage(uuid: string): Promise<boolean> };
-      ok = await q.cancelAsyncMessage(ev.uuid).catch(() => false);
+      ok = await cancelOwn(run, q, ev.uuid);
       if (ok) run.inbox.unread.delete(ev.uuid);
     }
     // The turn may have waited only for this message: it can end now.
@@ -4166,7 +4171,7 @@ const SEND_NOW_CANCEL_MS = Number(process.env.TASKDESK_SEND_NOW_CANCEL_MS ?? 2_5
  *  "came back" (after the wait) pushes it again, so it is never lost. */
 async function takeBack(taskId: string, run: Run, q: { cancelAsyncMessage(uuid: string): Promise<boolean> }, uuid: string, p: Pushed): Promise<boolean> {
   if (run.inbox.unpush(uuid)) return true;
-  const cancel = q.cancelAsyncMessage(uuid).catch(() => false);
+  const cancel = cancelOwn(run, q, uuid);
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), SEND_NOW_CANCEL_MS)));
   const ok = await Promise.race([cancel, late]);
@@ -4179,6 +4184,16 @@ async function takeBack(taskId: string, run: Run, q: { cancelAsyncMessage(uuid: 
     else run.inbox.push(p.text, p.evIds);
   });
   return false;
+}
+
+/** Asks the CLI to give a message back. While it asks, the message's "cancelled" end is not read as a drop
+ *  (promptDropped); once the answer is in, the caller has handled it. */
+function cancelOwn(run: Pick<Run, 'cancelling'>, q: { cancelAsyncMessage(uuid: string): Promise<boolean> }, uuid: string): Promise<boolean> {
+  (run.cancelling ??= new Set()).add(uuid);
+  return q
+    .cancelAsyncMessage(uuid)
+    .catch(() => false)
+    .finally(() => run.cancelling?.delete(uuid));
 }
 
 /** A message the CLI has taken but not acknowledged yet (it reads it after its current step or compaction): no longer
