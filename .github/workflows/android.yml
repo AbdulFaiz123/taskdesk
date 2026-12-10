@@ -4,7 +4,9 @@ name: Android
 # and web/quote.cases.json) when it or what it shares with the server changes. The debug APK is the run's artifact: it
 # installs on a phone without the Play Store, and runs without push unless the build had the Firebase values.
 on:
-  pull_request:
+  # Only after the merge (and by hand): PR merges wait only for the core checks (ci.yml).
+  push:
+    branches: [master]
     paths:
       - 'android/**'
       - 'mesh/**'
@@ -14,22 +16,7 @@ on:
       - 'server/fcm.ts'
       - 'server/mobile.ts'
       - 'server/pwstore.ts'
-      - 'server/pwstore.cases.json'
-      - 'server/vaultops.cjs'
       - 'scripts/onepassword-sdk-*.sh'
-      - 'web/view.cases.json'
-      - 'web/plan.cases.json'
-      - 'web/quote.cases.json'
-      - 'web/serverinfo.cases.json'
-      - 'web/care.cases.json'
-      - '.github/workflows/android.yml'
-  push:
-    branches: [master]
-    paths:
-      - 'android/**'
-      - 'mesh/**'
-      - 'scripts/mesh-android.sh'
-      - 'scripts/mesh-go.sh'
       - 'web/view.cases.json'
       - 'web/plan.cases.json'
       - 'web/quote.cases.json'
@@ -45,7 +32,9 @@ permissions:
 
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: true
+  # A PR: a new push replaces the run. master: every run finishes (a newer one waits), so the jobs that run only
+  # after the merge always report.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:

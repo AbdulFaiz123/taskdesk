@@ -2,8 +2,10 @@
 // taskdesk merge-needs-green: a PreToolUse hook that stops a PR merge while its checks fail or still run.
 // Branch protection needs a paid GitHub plan for private repos; this guards every agent's merge for free.
 // Checked: `gh pr merge [<number|url|branch>] [-R owner/repo]` as a command, and the GitHub MCP tools
-// `mcp__github*__merge_pull_request` (owner, repo, pullNumber). It asks `gh pr checks --json name,bucket`:
-// a check in "fail" or "cancel" blocks, one in "pending" blocks (wait with `gh pr checks <n> --watch`).
+// `mcp__github*__merge_pull_request` (owner, repo, pullNumber). It asks `gh pr checks --json name,bucket`, only the
+// required checks when the branch has any (`--required`; in taskdeskdev/taskdesk the CI core, while iOS, Android,
+// the design audit and the desktop builds run after the merge), else all of them:
+// a check in "fail" or "cancel" blocks, one in "pending" blocks (wait with `gh pr checks <n> --watch --required`).
 // No checks, or gh cannot answer: the merge may run (the hook never blocks on its own error).
 // A Mac build stands in for a slow macOS CI check that still runs: after the agent built and tested the PR's head commit
 // on the person's Mac, it sets a commit status `mac-build/<check name>` = success on that commit (`MAC_BUILD` below).
@@ -83,9 +85,15 @@ if (isMain) {
   const t = mergeTarget(call)
   if (!t) process.exit(0)
   const args = ['pr', 'checks', ...(t.target ? [t.target] : []), ...(t.repo ? ['--repo', t.repo] : []), '--json', 'name,bucket']
-  const r = spawnSync('gh', args, { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 25_000 })
-  let checks = []
-  try { checks = JSON.parse(r.stdout || '[]') } catch { process.exit(0) }
+  const ask = (extra) => {
+    const r = spawnSync('gh', [...args, ...extra], { cwd: call.cwd || process.cwd(), encoding: 'utf8', timeout: 25_000 })
+    try { const v = JSON.parse(r.stdout || '[]'); return Array.isArray(v) ? v : [] } catch { return null }
+  }
+  // The required checks when the branch has any (only the core blocks; the slow ones run after the merge),
+  // else every check.
+  const required = ask(['--required'])
+  let checks = required && required.length ? required : ask([])
+  if (!checks) process.exit(0)
   const why = Array.isArray(checks) ? verdict(checks) : null
   if (why) {
     process.stderr.write(`Blocked by taskdesk (merge-needs-green): PR ${t.target || '(current branch)'}: ${why}\n`)
