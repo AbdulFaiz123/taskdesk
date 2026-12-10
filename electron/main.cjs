@@ -55,8 +55,19 @@ const LINUX_KIND = LINUX ? linux.installKind() : null;
 // The AppImage's runtime sets these for the app; they must not reach what the app starts (Chrome, the commands of
 // "Run on your computer"): a program started from there would take itself for this AppImage.
 const APPIMAGE = LINUX_KIND === 'appimage' ? process.env.APPIMAGE : null;
-// Every restart of the app goes through here: an AppImage starts again from its file, not its mount (linux.cjs).
-const relaunch = (opts) => app.relaunch(linux.relaunchOptions(APPIMAGE, opts));
+// Every restart of the app goes through here (a join, Change Server, a new port, the Allow panel's restart). Linux: a
+// waiter of its own starts the app (an AppImage from its file, not its mount) once this process is gone, and the app
+// quits the normal way (linux.cjs restartApp, #1110). Mac and Windows: Electron's relaunch, then exit.
+let restarting = false;
+function restart(opts) {
+  if (restarting) return;
+  restarting = true;
+  if (!LINUX) {
+    app.relaunch(opts);
+    return void app.exit(0);
+  }
+  linux.restartApp({ app, plan: linux.restartPlan({ appImage: APPIMAGE, args: opts?.args }), log: (t) => console.log('[restart]', t) });
+}
 if (LINUX) for (const k of ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD']) delete process.env[k];
 
 // The Windows installer (Squirrel) starts the app with --squirrel-install / -updated / -uninstall: make or remove the
@@ -457,10 +468,7 @@ function onAllowEvent(ev, { name, cua }) {
   // Screen Recording counts only for a process started after the switch: "Restart …" in the panel.
   if (ev.event === 'restart') {
     if (cua) execFile(cua, ['stop'], { timeout: 15_000 }, () => {}); // the next session starts Cua Driver again
-    else {
-      relaunch();
-      app.exit(0);
-    }
+    else restart();
   }
 }
 
@@ -523,8 +531,7 @@ ipcMain.handle('server:join', (e, code) => {
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
-  relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
-  app.exit(0);
+  restart({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
   return { ok: true };
 });
 // The same tour screen's "Set up a new server": the setup page (File › Set Up a New Server…).
@@ -775,8 +782,7 @@ function ensureMesh() {
       if (port !== MESH.port) {
         server.writeMesh(SERVER_FILE, { ...MESH, port });
         console.log('[mesh] port taken, starting again on', port);
-        relaunch();
-        app.exit(0);
+        restart();
         return;
       }
       const node = await mesh.start({
@@ -900,8 +906,7 @@ async function joinServer(code) {
     console.log(`[smoke] joined ${mesh.serverName(j.target)}`);
     return void app.exit(0);
   }
-  relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=') && !/^taskdesk:\/\//i.test(a)) });
-  app.exit(0);
+  restart({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=') && !/^taskdesk:\/\//i.test(a)) });
 }
 
 async function load() {
@@ -989,8 +994,7 @@ function setServer(url) {
     showOffline({ ...state, body: String(err?.message || err), server: value });
     return;
   }
-  relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
-  app.exit(0);
+  restart({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
 }
 
 // Taskdesk is a normal app with a Dock icon and the menu bar. Should anything turn it into a UIElement (Electron does
@@ -2412,6 +2416,7 @@ app.whenReady().then(async () => {
       shell,
       kind: LINUX_KIND,
       appImage: APPIMAGE,
+      restart: () => restart(), // Update Now: the waiter starts the new AppImage (linux.cjs restartApp)
       log: (...a) => console.log('[update]', ...a),
       onChange: (s, v) => {
         menu();
@@ -2434,7 +2439,7 @@ app.whenReady().then(async () => {
   }
 });
 app.on('before-quit', () => (quitGuard.begin('quit'), stopOauthWait(), dict?.quit(), cua?.stop(), computer?.stop(), stopMesh(), local?.stop(), allowProc?.kill('SIGTERM')));
-// app.exit() (every restart: a join, Change Server, a new port) skips before-quit: the helper gets its SIGTERM here, so
+// app.exit() (a restart on the Mac and Windows: a join, Change Server, a new port; Linux's fallback) skips before-quit: the helper gets its SIGTERM here, so
 // it never outlives the app holding its port and node (the app that starts again needs both).
 process.on('exit', () => {
   quitGuard.begin('exit');

@@ -185,6 +185,13 @@ test('setupLinux: the AppImage downloads and is ready; a .deb only hears of it',
   assert.equal(fs.readFileSync(app, 'utf8'), 'v2');
   assert.equal(relaunched[0].execPath, app);
   assert.equal(relaunched[1], 'exit');
+  // The app's own restart (main.cjs: linux.cjs restartApp) wins over Electron's relaunch.
+  fs.writeFileSync(app, 'old');
+  const restarted = [];
+  const own = setupLinux({ app: fakeApp, net, shell: {}, kind: 'appimage', appImage: app, api: 'api', every: 0, channel: () => 'edge', restart: () => restarted.push('restart') });
+  assert.equal(await own.now(), 'restarting');
+  assert.deepEqual(restarted, ['restart']);
+  assert.equal(relaunched.length, 2, 'no relaunch + exit of its own');
 
   const opened = [];
   const told = [];

@@ -599,7 +599,7 @@ async function swapAppImage({ fetch, url, want, digest, appImage, fsx = fs, onPr
  * 'restarting', 'downloading', 'notice' (a .deb/.rpm: the download page opened), 'latest', 'error' or 'off'.
  * `api`: the releases list (GitHub's by default; the install check of CI points it at a local one).
  */
-function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, log = () => {}, onChange = () => {}, onProgress = () => {}, notify = () => {}, repo = REPO, api = `https://api.github.com/repos/${repo}/releases?per_page=30`, every = EVERY, firstAfter = 60_000, channel = null }) {
+function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, restart: restartApp = null, log = () => {}, onChange = () => {}, onProgress = () => {}, notify = () => {}, repo = REPO, api = `https://api.github.com/repos/${repo}/releases?per_page=30`, every = EVERY, firstAfter = 60_000, channel = null }) {
   const asset = linuxAsset(kind);
   const on = !!asset && (kind !== 'appimage' || (!!appImage && fs.existsSync(appImage)));
   let state = on ? 'idle' : 'off';
@@ -616,7 +616,9 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   };
   const fetch = (u, o) => net.fetch(u, o);
   const restart = () => {
-    // The AppImage's own path (the mounted copy goes away with this process), with the same arguments.
+    // main.cjs passes the app's one restart (linux.cjs restartApp: a waiter starts the AppImage's file once this
+    // process is gone, #1110). Without it: the AppImage's own path (the mounted copy goes away with this process).
+    if (restartApp) return void restartApp();
     app.relaunch({ execPath: appImage, args: process.argv.slice(1) });
     app.exit(0);
   };
