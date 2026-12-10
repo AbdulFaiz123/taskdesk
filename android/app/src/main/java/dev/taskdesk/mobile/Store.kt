@@ -243,7 +243,9 @@ class Store(app: Application) : AndroidViewModel(app) {
 
     fun open(id: String?) {
         openTask.value = id
-        id?.let { i -> tasks.value.firstOrNull { it.id == i }?.let { markSeen(it, false) } }
+        // A task this phone is still starting is not on the server yet: its "seen" would be a 404 (#1106); it is
+        // marked once its create answered (newTask).
+        id?.takeIf { it !in starting }?.let { i -> tasks.value.firstOrNull { it.id == i }?.let { markSeen(it, false) } }
         if (id != null && headsUp.value?.id == id) headsUp.value = null
         events.value = id?.let { cache.events(it) }.orEmpty()
         refresh()
@@ -298,7 +300,14 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
             loaded.value = true
             val list = tasks.value
-            openTask.value?.takeIf { it !in starting || list.any { t -> t.id == it } }?.let { id -> val ev = api.events(id); VoiceOutbox.settle(id, ev); if (openTask.value == id) { events.value = ev; cache.saveEvents(id, ev) } }
+            openTask.value?.takeIf { it !in starting || list.any { t -> t.id == it } }?.let { id ->
+                // A task this phone just started may not be on the server yet: its 404 waits for the next poll (#1106).
+                val ev = try { api.events(id) } catch (e: ApiException) { if (NewTaskRules.notYet(e.code, id, startedAt, System.currentTimeMillis())) null else throw e }
+                if (ev != null) { VoiceOutbox.settle(id, ev); if (openTask.value == id) { events.value = ev; cache.saveEvents(id, ev) } }
+            }
+            // The reads worked: an error line an earlier read left goes (it stayed until the app restarted, #1106).
+            error.value = NewTaskRules.afterGoodRead(error.value, readError)
+            readError = null
             if (offline.value) error.value = null
             offline.value = false
             if (me.value == null) runCatching { me.value = api.me(); readTeam(api); todos.value = api.todos() }
@@ -313,7 +322,7 @@ class Store(app: Application) : AndroidViewModel(app) {
             }
         } catch (e: ApiException) {
             // Code 0: no answer at all (Api.sendRaw); else the Taskdesk answered with an error.
-            if (e.code == 0) { offline.value = true; loaded.value = true } else error.value = e.message
+            if (e.code == 0) { offline.value = true; loaded.value = true } else { error.value = e.message; readError = e.message }
         } catch (e: Exception) {
             ErrorLog.add("Reading tasks failed", e)
             // Out of reach (no tailnet, the Taskdesk is down): view only with what the cache has.
@@ -916,6 +925,11 @@ class Store(app: Application) : AndroidViewModel(app) {
     var keptDraft: Shared? = null
     /** Tasks shown before Taskdesk has them (New task opens at once): they stay in the list until it answers. */
     private val starting = mutableMapOf<String, TaskItem>()
+    /** When this phone started each of its new tasks (ms): a 404 for one of them is "not there yet" for a while
+     *  (NewTaskRules.notYet). */
+    private val startedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    /** The error line's text when a read (refreshNow) put it there: the next read that works takes it away. */
+    private var readError: String? = null
 
     /** The archive's next page: the first when the Archive opens, then one each time its end scrolls into view. */
     fun loadArchive() {
@@ -938,7 +952,13 @@ class Store(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Another Taskdesk (paired, the demo, or none): nothing of the last one stays, like the iPhone's pair/unpair
+     *  (`me = nil`). The demo's person, error line and chat must not follow the phone to a real server (#1106). */
     private fun resetList() {
+        error.value = null; readError = null
+        me.value = null; people.value = emptyMap(); brokenLogins.value = 0
+        events.value = emptyList(); todos.value = TodosPage(); bots.value = emptyList()
+        starting.clear(); startedAt.clear(); keptNewTask = null
         listEtag = null
         archiveCursor = null
         archiveStarted = false
@@ -967,6 +987,7 @@ class Store(app: Application) : AndroidViewModel(app) {
         val id = keptNewTask?.takeIf { it.first == text && files.isEmpty() }?.second ?: NewTaskRules.newId()
         keptNewTask = null
         val now = System.currentTimeMillis().toDouble()
+        startedAt[id] = System.currentTimeMillis()
         starting[id] = TaskItem(id = id, title = NewTaskRules.title(text), cwd = if (cwd == "auto" || incognito) "~" else cwd, status = "working", busy = true, updatedAt = now, incognito = incognito.takeIf { it })
         tasks.value = withStarting(tasks.value)
         shared.value = null
@@ -980,9 +1001,10 @@ class Store(app: Application) : AndroidViewModel(app) {
                 api.newTask(Attachments.compose(text, paths), cwd, place, provider = provider, model = model, id = id, incognito = incognito)
                 starting.remove(id)
                 refreshNow()
+                seenStarted(id)
             } catch (e: Exception) {
                 // The answer may be what got lost: when the server knows the id, the task did start.
-                if (Api(p).taskExists(id) == true) { starting.remove(id); refreshNow(); return@launch }
+                if (Api(p).taskExists(id) == true) { starting.remove(id); refreshNow(); seenStarted(id); return@launch }
                 starting.remove(id)
                 tasks.value = tasks.value.filter { it.id != id }
                 if (openTask.value == id) open(null)
@@ -990,6 +1012,11 @@ class Store(app: Application) : AndroidViewModel(app) {
                 notStarted.value = NotStarted(tr("The task did not start: {error}", "error" to (e.message ?: tr("no answer."))), Shared(prompt, files))
             }
         }
+    }
+
+    /** A new task whose create answered: marked read when its chat is still open (open() left it out while starting). */
+    private fun seenStarted(id: String) {
+        if (openTask.value == id) tasks.value.firstOrNull { it.id == id }?.let { markSeen(it, false) }
     }
 
     // ---- The task list's swipes and pull to refresh, the chat's own actions, voice messages in the outbox ----
@@ -1066,6 +1093,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     private fun newVoiceTask(prompt: String, cwd: String, place: String?, provider: String?, model: String?, files: List<Uri>, voice: ByteArray, done: () -> Unit) {
         val p = pairing.value ?: return
         val id = "%08x".format(kotlin.random.Random.nextInt())
+        startedAt[id] = System.currentTimeMillis()
         sending.value = true
         viewModelScope.launch {
             val paths = try { val api = Api(p); files.map { upload(api, it) } } catch (e: Exception) {
