@@ -1981,7 +1981,17 @@ async function setupJoin(code) {
     if (setupModel) setupModel = { ...setupModel, joining: false };
     return renderSetup();
   }
-  if (!setupModel || !setupModel.view?.join || setupModel.view.join.code !== code) return;
+  if (!setupModel) return;
+  // The watcher went on while the dialog was open: the server hands out a fresh code before the last one runs out, so
+  // the yes may come for a code that is no longer the current one. The current code is for the same server (viewOf
+  // only accepts codes of the pinned network host, the one the dialog named): join with it. Without a code (it ran
+  // out), go back to the Join button instead of staying on "Joining…" for good.
+  const now = setupModel.view?.join;
+  if (!now) {
+    setupModel = { ...setupModel, joining: false };
+    return renderSetup();
+  }
+  code = now.code;
   watcher?.stop();
   watcher = null;
   // joinServer shows its own pages (joining, or why it failed: the start page offers the setup again).

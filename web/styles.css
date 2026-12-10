@@ -1783,7 +1783,6 @@ input.switch:disabled { opacity: 0.5; }
 .sc-sm { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; }
 .sc-mark svg { width: 11px; height: 11px; }
 .sc-mark.ok { background: color-mix(in srgb, var(--live) 16%, transparent); color: var(--live); }
-.sc-mark.ok.agent { background: var(--live); color: var(--on-action); }
 .sc-steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
 .sc-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
 .sc-actions kbd { margin-left: 4px; }

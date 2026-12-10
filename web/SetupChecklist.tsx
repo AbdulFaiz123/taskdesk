@@ -44,7 +44,8 @@ export function useSetupChecklist(pollMs: number): [Checklist | null, (c: Checkl
 function Mark({ i }: { i: SetupItemView }) {
   if (i.state === "done")
     return (
-      <span className={`sc-mark ok ${i.by === "agent" ? "agent" : ""}`}>
+      // One look for every done item, whoever ticked it: the line under the item says who did it.
+      <span className="sc-mark ok">
         <I.check />
       </span>
     );

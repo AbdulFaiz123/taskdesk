@@ -106,11 +106,13 @@ test('every provider has a name and a fix that names all three ports', () => {
   }
 });
 
+const STUN_FP = 'b32c370f';
 test('STUN: a binding request, and the mapped address of the answer', () => {
   const tx = Uint8Array.from({ length: 12 }, (_, i) => i + 1);
   const req = c.stunRequest(tx);
-  assert.equal(req.length, 20);
-  assert.deepEqual([...req.slice(0, 8)], [0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42]);
+  // Tailscale's form (Headscale's STUN answers nothing else): SOFTWARE "tailnode" + FINGERPRINT. The bytes are what
+  // tailscale.com/net/stun.Request makes for this transaction id.
+  assert.equal(Buffer.from(req).toString('hex'), '000100142112a442' + Buffer.from(tx).toString('hex') + '80220008' + Buffer.from('tailnode').toString('hex') + '80280004' + STUN_FP);
   // A success answer with XOR-MAPPED-ADDRESS 192.0.2.7:51000.
   const ans = new Uint8Array(32);
   const dv = new DataView(ans.buffer);

@@ -442,14 +442,40 @@
   // ---------- STUN (RFC 5389) for the desktop app's UDP check; the website uses RTCPeerConnection instead ----------
 
   const MAGIC = 0x2112a442;
-  /** A binding request with this 12-byte transaction id. */
+  // The server's STUN is Headscale's embedded DERP, which answers only Tailscale's own requests (tailscale.com/net/stun
+  // ParseBindingRequest): a SOFTWARE attribute "tailnode" and a FINGERPRINT as the last attribute. A plain 20-byte
+  // request gets no answer, so the check showed 3478/udp as closed on servers where it was open.
+  const SOFTWARE = [0x74, 0x61, 0x69, 0x6c, 0x6e, 0x6f, 0x64, 0x65]; // "tailnode"
+  let crcTable = null;
+  /** CRC-32 (IEEE), as RFC 5389's FINGERPRINT uses it. */
+  function crc32(b) {
+    if (!crcTable) {
+      crcTable = new Uint32Array(256);
+      for (let n = 0; n < 256; n++) {
+        let c = n;
+        for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+        crcTable[n] = c >>> 0;
+      }
+    }
+    let c = 0xffffffff;
+    for (let i = 0; i < b.length; i++) c = crcTable[(c ^ b[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+  /** A binding request with this 12-byte transaction id, in the form Tailscale's STUN server accepts. */
   function stunRequest(txid) {
-    const b = new Uint8Array(20);
+    const b = new Uint8Array(20 + 4 + SOFTWARE.length + 8);
     const v = new DataView(b.buffer);
     v.setUint16(0, 0x0001);
-    v.setUint16(2, 0);
+    v.setUint16(2, b.length - 20);
     v.setUint32(4, MAGIC);
     b.set(txid, 8);
+    v.setUint16(20, 0x8022); // SOFTWARE
+    v.setUint16(22, SOFTWARE.length);
+    b.set(SOFTWARE, 24);
+    const o = 24 + SOFTWARE.length;
+    v.setUint16(o, 0x8028); // FINGERPRINT: CRC-32 of everything before it, XOR "STUN"
+    v.setUint16(o + 2, 4);
+    v.setUint32(o + 4, (crc32(b.subarray(0, o)) ^ 0x5354554e) >>> 0);
     return b;
   }
   /** The mapped address of a binding success answer to `txid`, or null when the packet is not that. */
