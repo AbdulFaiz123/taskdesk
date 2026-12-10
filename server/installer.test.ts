@@ -163,3 +163,25 @@ test("waiting for Apple's installer: done once the tools are there, failed once 
   let t = 0;
   await assert.rejects(inst.waitForClt({ present: () => false, installerOpen: () => false, sleep, now: () => (t += 1000), timeoutMs: 5000 }), /has not finished yet/);
 });
+
+test('the Mac app installs Cua Driver for the tour: request file, then its result', async () => {
+  const d = fs.mkdtempSync(path.join(dir, 'cua-'));
+  const result = (r: object) => fs.writeFileSync(path.join(d, inst.CUA_RESULT), JSON.stringify(r));
+  const asked = () => JSON.parse(fs.readFileSync(path.join(d, inst.CUA_REQUEST), 'utf8')).at as number;
+  let t = 1000;
+  const now = () => t;
+  let step = 0;
+  const sleep = async () => {
+    t += 1000;
+    if (step === 0) result({ request: asked() - 1, state: 'done' }); // an older run's result does not count
+    if (step === 2) result({ request: asked(), state: 'running' });
+    if (step === 4) result({ request: asked(), state: 'done', version: '1.2.3' });
+    step++;
+  };
+  await inst.installCuaViaApp({ dir: d, now, sleep });
+  assert.equal(step, 5);
+  // Failed: its error comes through.
+  await assert.rejects(inst.installCuaViaApp({ dir: d, now, sleep: async () => { t += 1000; result({ request: asked(), state: 'failed', error: 'checksum' }); } }), /did not install: checksum/);
+  // No app picks it up: a clear error once the wait for its answer is over.
+  await assert.rejects(inst.installCuaViaApp({ dir: d, now, sleep: async () => { t += 5000; }, ackMs: 30_000 }), /Open the Taskdesk app/);
+});

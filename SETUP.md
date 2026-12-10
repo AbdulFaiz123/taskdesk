@@ -327,7 +327,20 @@ It carries the service and its own Node.js: on the first start it sets up the la
 `~/.taskdesk/service.log`) and opens the welcome tour, which asks where agents run and installs what Taskdesk needs when it is missing: Claude Code,
 the GitHub CLI and Cua Driver (`server/installer.ts`, no admin rights or Homebrew). Dictation is not part of it
 (whisper.cpp, llama.cpp and their models; the setup session sets it up, or a checkout's `install.sh`). It never touches
-a service `install.sh` set up: that one stays and the app shows it. The app updates itself from the releases
+a service `install.sh` set up: that one stays and the app shows it. With a server set (File › Change Server…), the
+app still starts this service at every start, in the background and without a window: it is the Mac's link to the
+server ("Connect your computer", `server/macagent.ts`) and the private side (⌥⌘P only opens its window). The app also
+keeps Cua Driver on the Mac (`electron/cuadriver.cjs`, with or without a server). It installs a missing one only after
+the person's yes to computer use (the welcome tour, or Settings › Features › Computer use; the tour's install on this
+app goes through the app too, `~/.taskdesk/cua-install-request.json`, so two installers never run at once) and then
+adds its connector; an installed one it keeps current without asking: a minute after it starts and then once
+a day, the newest stable release out for 3 days, its universal tarball checked against the release's `SHA256SUMS` and
+GitHub's digests, and its `CuaDriver.app` used only when `codesign` says it is Cua AI, Inc.'s (Developer ID, their
+signing team); it goes to `/Applications/CuaDriver.app` with `~/.local/bin/cua-driver` pointing into it (macOS keeps the
+two permissions for that app across updates; no script of trycua runs). No admin prompt: an admin account (the
+first account of a Mac) may write `/Applications`; a standard account may not, and then nothing is installed (the log
+says so). An app there that is not Cua AI's release, or that belongs to another account, is left alone, and so is a `~/.local/bin/cua-driver` of the person's own. A service on this Mac that is not the app's (a checkout's `install.sh`, one run by hand) keeps Cua Driver with `scripts/cua-maintain.sh` instead. `TASKDESK_CUA=0` turns it off,
+`TASKDESK_CUA_UPDATE=0` only the updates. The app updates itself from the releases
 (Squirrel.Mac, `RELEASES-darwin-<arch>.json`), and the service with it: `scripts/update-mac.sh` is not used there. Codex is not in
 this app (its CLI alone is about 400 MB); a checkout install has it.
 

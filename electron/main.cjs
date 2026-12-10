@@ -987,7 +987,10 @@ async function startPrivateTask(url) {
   const prompt = String(d.prompt || '').trim();
   if (!prompt) return;
   const cwd = server.privateCwd(String(d.cwd || 'auto'), os.homedir(), fs.existsSync);
-  const starting = BUNDLE && !local;
+  // The service starts with the app now (startLocalService), but may not answer yet (the first seconds, a restart):
+  // then wait for it in the private window, as before.
+  const up = await fetch(`${PRIVATE_URL}/api/version`, { headers: { 'x-taskdesk': '1' }, signal: AbortSignal.timeout(1500), redirect: 'error' }).then((r) => r.ok, () => false);
+  const starting = BUNDLE && !up;
   if (starting) {
     openPrivate();
     const until = Date.now() + 15_000;
@@ -1042,7 +1045,7 @@ async function loadPrivate(attempt = 0) {
 
 function openPrivate() {
   if (!PRIVATE_URL) return;
-  startLocalService(true);
+  startLocalService();
   if (privateWin) {
     if (privateWin.isMinimized()) privateWin.restore();
     privateWin.show();
@@ -1244,6 +1247,48 @@ async function confirmOnComputer({ task, command, kind, timeoutMs }) {
 // Cua Driver for the agents' computer use on this PC (cuadriver.cjs): installed and kept current on Windows, found on
 // Linux when the person installed it. Quiet; its steps go to the app's log.
 let cua = null;
+// The Mac app from the download (it carries the service, BUNDLE) keeps Cua Driver too, with or without a server: the
+// Mac's own tasks and the server's `cua_mac` both use it. It installs a missing one only after the person's yes to
+// computer use (the welcome tour, Settings › Features: this Mac's service or the server says `computerUse: true`),
+// keeps an installed one current, and serves the welcome tour's install (server/installer.ts asks through a file). A
+// Mac whose service is not the app's (install.sh's checkout, a service run by hand) keeps it with
+// scripts/cua-maintain.sh instead; the smoke test installs nothing.
+const LOCAL_URL = SELF_SERVICE ? URL : server.DEFAULT_URL;
+async function settingsAt(base, headers = {}) {
+  try {
+    const res = await fetch(`${base}/api/settings`, { headers: { 'x-taskdesk': '1', ...headers }, signal: AbortSignal.timeout(3000), redirect: 'error' });
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+function startCuaOnMac() {
+  if (!MAC || !BUNDLE || cua || !local || local.mode === 'install.sh' || process.env.TASKDESK_SMOKE === '1') return;
+  const kit = path.join(BUNDLE.bin, 'taskdesk');
+  cua = cuaDriver.createKeeper({
+    platform: 'mac',
+    stateFile: path.join(app.getPath('userData'), 'cua-driver.json'),
+    requestDir: path.join(os.homedir(), '.taskdesk'),
+    log: (...a) => console.log('[cua]', ...a),
+    consent: async () => cuaDriver.consented(await settingsAt(LOCAL_URL)) || (!SELF_SERVICE && cuaDriver.consented(await settingsAt(URL, meshHeaders()))),
+    // A service here that is not the app's (a checkout, a service run by hand) has its own installer.
+    skip: async () => {
+      try {
+        const res = await fetch(`${LOCAL_URL}/api/version`, { headers: { 'x-taskdesk': '1' }, signal: AbortSignal.timeout(3000), redirect: 'error' });
+        const v = res.ok ? await res.json() : null;
+        return v && !v.desktop ? 'the service on this Mac is not the app\'s (its install keeps Cua Driver)' : null;
+      } catch {
+        return null;
+      }
+    },
+    // A first install also adds its connector (the setup item counts it), as the welcome tour's install does.
+    onChange: (r) => {
+      if (r?.did !== 'installed') return;
+      execFile(kit, ['add', 'cua-driver'], { env: { ...process.env, PATH: [path.dirname(BUNDLE.node), BUNDLE.bin, process.env.PATH].join(':') }, timeout: 120_000 }, (err) => console.log('[cua]', err ? `connector not added: ${err.message}` : 'connector added'));
+    },
+  });
+  cua.start();
+}
 function startComputer() {
   if (!computerAgent.shouldRun({ url: URL, mesh: !!MESH })) return;
   const where = computerAgent.platformName();
@@ -1856,11 +1901,13 @@ function ejectInstallImage() {
   setTimeout(detach, 1000);
 }
 
-/** The app's own service (localservice.cjs): launchd on the Mac, a child of the app on Linux (and from a disk image). */
-function startLocalService(privateSide = false) {
-  if (!BUNDLE || local || (!SELF_SERVICE && !(MAC && privateSide))) return;
-  // The smoke test with a server (or none): no launchd job for the Mac's private side.
-  if (!SELF_SERVICE && process.env.TASKDESK_SMOKE === '1') return;
+/**
+ * The app's own service (localservice.cjs): launchd on the Mac, a child of the app on Linux (and from a disk image).
+ * Started at app start, also on a Mac that shows a server (`shouldStart`): in the background, no window opens, so the
+ * Mac's link to the server is up without the Private window.
+ */
+function startLocalService() {
+  if (local || !localService.shouldStart({ bundle: BUNDLE, selfService: SELF_SERVICE, privateUrl: PRIVATE_URL, smoke: process.env.TASKDESK_SMOKE === '1' })) return;
   const serviceUrl = SELF_SERVICE ? URL : server.DEFAULT_URL;
   local = localService.start({
     bundle: BUNDLE,
@@ -1900,6 +1947,7 @@ app.whenReady().then(async () => {
   if (await offerInstall()) return;
   ejectInstallImage();
   startLocalService();
+  startCuaOnMac();
   watchNetwork();
   keepServiceLoaded();
   setInterval(keepServiceLoaded, 60_000);

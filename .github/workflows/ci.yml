@@ -34,7 +34,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
-          DESKTOP: '^(electron/|assets/|mesh/|deploy/linux/|scripts/(build-desktop|desktop-|windows-|linux-|mesh-|install-headscale)|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.nvmrc$|\.github/workflows/ci\.yml$)'
+          DESKTOP: '^(electron/|assets/|mesh/|deploy/linux/|scripts/(build-desktop|desktop-|windows-|linux-|mac-|mesh-|install-headscale)|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.nvmrc$|\.github/workflows/ci\.yml$)'
           # The Mac's Swift helpers and what their self tests read.
           NATIVE: '^(native/|electron/allowpanel\.cases\.json$|\.github/workflows/ci\.yml$)'
         run: |
@@ -205,6 +205,30 @@ jobs:
             dist-desktop/a/Taskdesk-win32-x64.zip
             dist-desktop/a/installer/TaskdeskSetup.exe
           retention-days: 14
+
+  mac-cua:
+    name: Desktop app (Mac) Cua Driver
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    # GitHub's own macOS runner (free for a public repository): its account is an admin, as on a person's Mac, so the
+    # install into /Applications runs for real.
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+      - name: Cua Driver tests
+        run: node --test electron/cuadriver.test.cjs electron/localservice.test.cjs
+      # The real release: checksums, tarball listing, codesign requirement, ditto, lsregister, the link; updates and
+      # refusals; then the service's launchd job (scripts/mac-cua-check.mjs).
+      - name: Cua Driver installs for real, launchd job
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/mac-cua-check.mjs
 
   linux:
     # "Desktop app (Linux)" and "Desktop app (Linux, arm64)": builds the AppImage, .deb and .rpm, starts them,

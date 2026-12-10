@@ -18,7 +18,7 @@ import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { isAdmin } from '../authz.ts';
 import { publicPeople } from '../people.ts';
-import { isServer } from '../mode.ts';
+import { desktopService, isServer } from '../mode.ts';
 import { channelOf, computerChannel, readRequest, requestUpdate, serverUpdate, setComputerChannel } from '../serverupdate.ts';
 import { versionInfo } from '../serverversion.ts';
 import { dictationRequest, proposeDictation, requestDictation, serverDictation } from '../serverdictation.ts';
@@ -41,7 +41,8 @@ export function register(router: Router) {
     if (parts[1] === 'version' && parts.length === 2 && method === 'GET') {
       const channel = isServer() ? serverUpdate().channel : computerChannel();
       // A computer without a channel file (a checkout run by hand) follows the trunk, like edge.
-      return json(res, 200, { mode: isServer() ? 'server' : 'mac', ...(channel ? { channel } : {}), ...versionInfo(channel ?? (isServer() ? undefined : 'edge')) });
+      // `desktop`: the desktop app's own service (it keeps Cua Driver on a Mac, electron/cuadriver.cjs).
+      return json(res, 200, { mode: isServer() ? 'server' : 'mac', ...(desktopService() ? { desktop: true } : {}), ...(channel ? { channel } : {}), ...versionInfo(channel ?? (isServer() ? undefined : 'edge')) });
     }
     if (parts[1] === 'track' && parts.length === 2 && method === 'GET') {
       const server = (isServer() ? serverUpdate().channel : computerChannel()) ?? 'edge';

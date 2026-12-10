@@ -20,6 +20,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { TOOLS_DIR, cleanEnv } from './env.ts';
 import { resolveClaude } from './claudebin.ts';
+import { desktopService } from './mode.ts';
 import { cltPresent } from '../kit/lib/cltshim.mjs';
 
 export type InstallId = 'claude' | 'gh' | 'cua' | 'clt';
@@ -243,6 +244,40 @@ const cltInstallerOpen = () => {
   }
 };
 
+/** The files the desktop app's Cua Driver keeper reads and writes (electron/cuadriver.cjs REQUEST_FILE, RESULT_FILE). */
+export const CUA_REQUEST = 'cua-install-request.json';
+export const CUA_RESULT = 'cua-install-result.json';
+
+/**
+ * On the Mac app's own service: the app installs Cua Driver (electron/cuadriver.cjs: the pinned, checked release), so
+ * the tour asks it through a request file in ~/.taskdesk and waits for its result, instead of running trycua's script.
+ * One installer for /Applications/CuaDriver.app, never two at once. Fails when the app does not pick the request up
+ * (it is closed) within `ackMs`. Testable: the folder, clock and sleep are passed in.
+ */
+export async function installCuaViaApp(opts: { dir: string; now?: () => number; sleep?: (ms: number) => Promise<void>; ackMs?: number; timeoutMs?: number; everyMs?: number }): Promise<void> {
+  const now = opts.now ?? Date.now;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const at = now();
+  fs.mkdirSync(opts.dir, { recursive: true });
+  fs.writeFileSync(path.join(opts.dir, CUA_REQUEST), JSON.stringify({ at }));
+  const ackBy = at + (opts.ackMs ?? 30_000);
+  const end = at + (opts.timeoutMs ?? 15 * 60_000);
+  for (;;) {
+    let r: { request?: number; state?: string; error?: string } | null = null;
+    try {
+      r = JSON.parse(fs.readFileSync(path.join(opts.dir, CUA_RESULT), 'utf8'));
+    } catch {
+      r = null;
+    }
+    const mine = r && r.request === at ? r : null;
+    if (mine?.state === 'done') return;
+    if (mine?.state === 'failed') throw new Error(`Cua Driver did not install: ${mine.error || 'see the desktop app\'s log'}`);
+    if (!mine && now() >= ackBy) throw new Error('The desktop app did not pick up the install. Open the Taskdesk app on this Mac (it installs Cua Driver), then try again.');
+    if (now() >= end) throw new Error('The Cua Driver install has not finished yet. Try again in a few minutes.');
+    await sleep(opts.everyMs ?? 1000);
+  }
+}
+
 /**
  * Waits until Apple's Command Line Tools are there. Fails when Apple's installer window was open and closed again
  * without them (Cancel, or an error in it), or after `timeoutMs`. Each check `everyMs` apart. Testable: all I/O is
@@ -280,8 +315,14 @@ const steps: Record<InstallId, (kit: string) => Promise<void>> = {
     await installGh();
   },
   cua: async (kit) => {
-    const code = await runScript(CUA_INSTALL, { timeoutMs: 10 * 60_000 });
-    if (code !== 0 || !cuaPath()) throw new Error('The Cua Driver installer did not finish. Try again; computer use stays off until then.');
+    if (desktopService() && process.platform === 'darwin') {
+      // The Mac app installs it (its pinned, checked release); never a second installer next to it.
+      await installCuaViaApp({ dir: path.join(home(), '.taskdesk') });
+      if (!cuaPath()) throw new Error('Cua Driver is not where it should be after the install. Try again; computer use stays off until then.');
+    } else {
+      const code = await runScript(CUA_INSTALL, { timeoutMs: 10 * 60_000 });
+      if (code !== 0 || !cuaPath()) throw new Error('The Cua Driver installer did not finish. Try again; computer use stays off until then.');
+    }
     // The connector: a failure here is not the driver's (the setup checklist offers it again).
     await execArgv([kit, 'add', 'cua-driver']);
   },
