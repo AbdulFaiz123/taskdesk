@@ -149,4 +149,14 @@ function integrate({ kind, icon, env = process.env, home = os.homedir(), log = (
   }
 }
 
-module.exports = { DESKTOP_ID, LAUNCHER, installKind, execQuote, desktopEntry, autostartOff, autostartPlan, protocolUrl, launcher, xdg, integrate };
+/**
+ * app.relaunch's options for this install: an AppImage starts again from the .AppImage file (`appImage`, the APPIMAGE
+ * the app saw at its start). Electron's own default is the binary inside the AppImage's mount, which is gone once this
+ * process exits: the app would quit and not come back (a join, a port change, a restart from a panel). Pure.
+ */
+function relaunchOptions(appImage, opts, argv = process.argv) {
+  if (!appImage) return opts;
+  return { ...(opts || {}), execPath: appImage, args: opts?.args ?? argv.slice(1) };
+}
+
+module.exports = { DESKTOP_ID, LAUNCHER, relaunchOptions, installKind, execQuote, desktopEntry, autostartOff, autostartPlan, protocolUrl, launcher, xdg, integrate };

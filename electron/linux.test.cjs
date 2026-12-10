@@ -73,3 +73,18 @@ test('integrate writes the sign-in start and, for the AppImage, the menu entry a
   assert.equal(fs.existsSync(path.join(home2, '.local/share/applications')), false);
   linux.integrate({ kind: 'portable', env: {}, home: home2 });
 });
+
+test('relaunchOptions: an AppImage starts again from its file, not from its mount', () => {
+  const argv = ['/tmp/.mount_TaskdeXYZ/taskdesk/taskdesk', '--no-sandbox'];
+  assert.equal(linux.relaunchOptions(null, undefined, argv), undefined, 'not an AppImage: Electron\'s default');
+  assert.deepEqual(linux.relaunchOptions(null, { args: ['--x'] }, argv), { args: ['--x'] });
+  assert.deepEqual(linux.relaunchOptions('/home/a/Downloads/Taskdesk-x86_64.AppImage', undefined, argv), { execPath: '/home/a/Downloads/Taskdesk-x86_64.AppImage', args: ['--no-sandbox'] });
+  assert.deepEqual(linux.relaunchOptions('/h/T.AppImage', { args: [] }, argv), { execPath: '/h/T.AppImage', args: [] });
+});
+
+test('main.cjs restarts only through relaunch (the AppImage-safe one)', () => {
+  const src = fs.readFileSync(path.join(__dirname, 'main.cjs'), 'utf8');
+  const direct = src.split('\n').filter((l) => /app\.relaunch\(/.test(l));
+  assert.equal(direct.length, 1, direct.join('\n'));
+  assert.match(direct[0], /linux\.relaunchOptions\(APPIMAGE/);
+});

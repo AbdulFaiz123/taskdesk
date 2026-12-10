@@ -51,6 +51,8 @@ const LINUX_KIND = LINUX ? linux.installKind() : null;
 // The AppImage's runtime sets these for the app; they must not reach what the app starts (Chrome, the commands of
 // "Run on your computer"): a program started from there would take itself for this AppImage.
 const APPIMAGE = LINUX_KIND === 'appimage' ? process.env.APPIMAGE : null;
+// Every restart of the app goes through here: an AppImage starts again from its file, not its mount (linux.cjs).
+const relaunch = (opts) => app.relaunch(linux.relaunchOptions(APPIMAGE, opts));
 if (LINUX) for (const k of ['APPIMAGE', 'APPDIR', 'ARGV0', 'OWD']) delete process.env[k];
 
 // The Windows installer (Squirrel) starts the app with --squirrel-install / -updated / -uninstall: make or remove the
@@ -396,7 +398,7 @@ function onAllowEvent(ev, { name, cua }) {
   if (ev.event === 'restart') {
     if (cua) execFile(cua, ['stop'], { timeout: 15_000 }, () => {}); // the next session starts Cua Driver again
     else {
-      app.relaunch();
+      relaunch();
       app.exit(0);
     }
   }
@@ -461,7 +463,7 @@ ipcMain.handle('server:join', (e, code) => {
   } catch (err) {
     return { ok: false, error: String(err?.message || err) };
   }
-  app.relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
+  relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
   app.exit(0);
   return { ok: true };
 });
@@ -689,7 +691,7 @@ function ensureMesh() {
       if (port !== MESH.port) {
         server.writeMesh(SERVER_FILE, { ...MESH, port });
         console.log('[mesh] port taken, starting again on', port);
-        app.relaunch();
+        relaunch();
         app.exit(0);
         return;
       }
@@ -814,7 +816,7 @@ async function joinServer(code) {
     console.log(`[smoke] joined ${mesh.serverName(j.target)}`);
     return void app.exit(0);
   }
-  app.relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=') && !/^taskdesk:\/\//i.test(a)) });
+  relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=') && !/^taskdesk:\/\//i.test(a)) });
   app.exit(0);
 }
 
@@ -903,7 +905,7 @@ function setServer(url) {
     showOffline({ ...state, body: String(err?.message || err), server: value });
     return;
   }
-  app.relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
+  relaunch({ args: process.argv.slice(1).filter((a) => !a.startsWith('--server=')) });
   app.exit(0);
 }
 

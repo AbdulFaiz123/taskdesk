@@ -12,6 +12,7 @@ import { Mascot } from './Mascot.tsx';
 import { TourChoice } from './TourChoice.tsx';
 import { isTyping } from './typing.ts';
 import { serverText, useT, useTN } from './i18n.ts';
+import { pastedJoin } from './joinpaste.ts';
 
 /** Where Taskdesk Cloud will be announced (a plain link for now). */
 export const CLOUD_URL = 'https://taskdesk.dev/cloud';
@@ -46,7 +47,6 @@ export const setupApp = (): SetupApp | undefined => (inElectron ? (window as Win
 
 type Part = 'pick' | 'server' | 'provider' | 'watch';
 const plain = (e: KeyboardEvent) => !e.metaKey && !e.ctrlKey && !e.altKey;
-const JOIN_RE = /taskdesk:\/\/join\?\S+/i;
 const copy = (text: string) => navigator.clipboard?.writeText(text).catch(() => {});
 const ENDED = ['joined', 'gone', 'tampered', 'expired', 'noreport'];
 
@@ -185,12 +185,13 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
   // A join code pasted anywhere on these screens: on to Join with it.
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
-      const m = JOIN_RE.exec(e.clipboardData?.getData('text') ?? '');
-      if (!m || part === 'watch') return;
-      if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+      const pasted = pastedJoin(e.clipboardData?.getData('text'), part);
+      if (!pasted) return;
+      // Always ours, also in the join field: the browser's own paste would put the code in a second time after ours.
+      e.preventDefault();
       setPart('server');
       setOpt('join');
-      setCode(m[0]);
+      setCode(pasted);
       setJoinErr('');
     };
     window.addEventListener('paste', onPaste);

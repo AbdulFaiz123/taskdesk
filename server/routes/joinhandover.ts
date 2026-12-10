@@ -28,7 +28,7 @@ import { modelsReady } from '../modelready.ts';
 import { githubLoginSettled } from '../github.ts';
 import { claudeStatus, runKitAs } from '../computerimport.ts';
 import { serverSecurity, securityDone } from '../serversecurity.ts';
-import { BUNDLE_V, checkBundle, kitImport, mergedItems, mergedTour, movedEvents, movedNote, movedSettings, type Bundle, type MoveResult } from '../joinhandover.ts';
+import { BUNDLE_V, checkBundle, kitImport, mergedItems, mergedTour, movedEvents, movedNote, movedSettings, tourDoneThere, type Bundle, type MoveResult } from '../joinhandover.ts';
 import { startMovedSetup } from './setup.ts';
 import { adoptMovedAccount, localTokensForMove } from '../accounts.ts';
 import { startMovedSignIns } from '../movedsignin.ts';
@@ -166,6 +166,8 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
   const failed: string[] = [];
   // A server whose own tour is done already (the person set it up there before): its name and tour stay.
   const fresh = getSettings(person).onboardedAt === null;
+  // A join from the desktop app's first screen, before its tour ran: the server's own tour runs (name, use, model).
+  const toured = tourDoneThere(b);
   if (b.name && fresh && setOwnName(b.name, person)) {
     moved.push(`your name (${b.name})`);
     broadcast({ type: 'me', ...(person ? { person } : {}) });
@@ -175,9 +177,9 @@ export async function applyBundle(ctx: Ctx, person: string | null, b: Bundle): P
     moved.push('your settings');
   }
   const tour = mergedTour(loadTour(person), b.tour);
-  if (fresh) saveSettings({ onboardedAt: Date.now() }, person);
+  if (fresh && toured) saveSettings({ onboardedAt: Date.now() }, person);
   saveStored(person, mergedItems(loadStored(person), b.items));
-  moved.push('the welcome tour and the setup checklist');
+  moved.push(toured ? 'the welcome tour and the setup checklist' : 'the setup checklist');
   const input = kitImport(b);
   if (input) {
     try {

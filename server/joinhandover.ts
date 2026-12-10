@@ -99,17 +99,24 @@ export function movedSettings(s: Record<string, unknown>): Bundle['settings'] {
   return out;
 }
 
-/** The tour on the server after the move: the computer's marks where the server has none, finished. Pure. */
+/** The tour on the server after the move: the computer's marks where the server has none. Finished only when it was
+ *  finished on either side: a person who joined from the desktop app's first screen (before its tour ran) gets the
+ *  server's own tour (name, how they use Taskdesk, the model). Pure. */
 export function mergedTour(here: Tour, there: Bundle['tour'], now = Date.now()): Tour {
   const marks: Tour['marks'] = { ...here.marks };
   for (const [k, m] of Object.entries(there?.marks ?? {})) {
     if (!isStepId(k) || marks[k as StepId] || !m || (m.state !== 'done' && m.state !== 'skipped')) continue;
     marks[k as StepId] = { state: m.state, by: m.by === 'agent' ? 'agent' : 'person', at: typeof m.at === 'number' ? m.at : now, ...(m.value !== undefined ? { value: m.value } : {}), note: 'on your computer' };
   }
-  const t: Tour = { ...here, marks, finishedAt: here.finishedAt ?? there?.finishedAt ?? now, finishedBy: here.finishedBy ?? (there?.finishedBy === 'agent' ? 'agent' : 'person') };
+  const finishedAt = here.finishedAt ?? there?.finishedAt;
+  if (!finishedAt) return { ...here, marks };
+  const t: Tour = { ...here, marks, finishedAt, finishedBy: here.finishedBy ?? (there?.finishedBy === 'agent' ? 'agent' : 'person') };
   if (!t.then) t.then = 'agent';
   return t;
 }
+
+/** Whether the computer's welcome tour ran to its end before the join (then the server's does not start again). Pure. */
+export const tourDoneThere = (b: Pick<Bundle, 'tour' | 'onboardedAt'>) => b.onboardedAt !== null || !!b.tour?.finishedAt;
 
 /** The checklist marks after the move: the server's own marks stay, the computer's fill the rest. The `place` item is
  *  the server itself; `desktop` is seen by itself. Pure. */
