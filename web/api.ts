@@ -7,6 +7,7 @@ import { withUndo } from './undoapi.ts';
 import type { ComputerPlatform } from './device.ts';
 import type { SessionCommand } from './slash.ts';
 import { asList } from './lists.ts';
+import type { SeenDevice } from './devices.ts';
 import { SEND_TIMEOUT_MS } from './unsent.ts';
 import type { Priority } from './priority.ts';
 import type { JobLast, WorkItem, WorkStatus } from './worklist.ts';
@@ -544,6 +545,10 @@ const rawApi = {
   serverDictationInstall: () => call<ServerDictationState>('POST', '/api/server-dictation', { action: 'install' }),
   /** The code this service runs and how far it is behind the newest Taskdesk (server/serverversion.ts). */
   version: () => call<VersionInfo & { mode: 'mac' | 'server'; channel?: UpdateChannel }>('GET', '/api/version'),
+  /** Settings › General › Versions: the Taskdesk version and channel of this server and of each device of the person (server/devices.ts). */
+  devices: () => call<{ devices: SeenDevice[] }>('GET', '/api/devices'),
+  /** The desktop app reports its own version and channel. */
+  deviceSeen: (d: { kind: 'desktop'; id: string; name: string; version: string; build?: number | null; channel?: string | null }) => call<SeenDevice>('POST', '/api/devices/seen', d),
   /** This computer's own update channel (Mac mode; a server uses setServerUpdate). */
   setUpdateChannel: (channel: UpdateChannel) => call<VersionInfo & { mode: 'mac'; channel: UpdateChannel }>('POST', '/api/update-channel', { channel }),
   events: (id: string) => list<ChatEvent>(`/api/tasks/${id}/events`, 'chat events'),

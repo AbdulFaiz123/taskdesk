@@ -61,6 +61,7 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "general", label: "Also while the server runs tasks here", words: "keep awake sleep server sessions commands lid", only: ["mac"] }, // i18n-ignore
   { section: "general", label: "Also while an agent uses this computer", words: "keep awake sleep computer use cua lock lease chrome", only: ["mac"] }, // i18n-ignore
   { section: "general", label: "Version", words: "update upgrade new version reload", find: "Version" }, // i18n-ignore
+  { section: "general", label: "Versions", words: "version channel stable beta edge devices phone iphone android desktop app server build which version" }, // i18n-ignore
   { section: "features", label: "Features", words: "modules side products on off" }, // i18n-ignore
   { section: "features", label: "Developer", group: "Features", words: "developer coding code git folders branches terminal changes places models compact programmer" }, // i18n-ignore
   { section: "features", label: "Inbox", group: "Features", words: "mail triage chats drafts" }, // i18n-ignore

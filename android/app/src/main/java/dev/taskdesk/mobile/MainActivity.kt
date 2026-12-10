@@ -473,7 +473,7 @@ class MainActivity : ComponentActivity() {
                                             switchAccount = if (accounts.isNotEmpty()) ({ accountSwitch = "settings" }) else null,
                                             computer = if (pairing?.isDemo != true && macPage?.side == "server" && macPage?.paired != null || vaultPage?.mac != null) ({ subpage.value = "mac" }) else null,
                                             server = if (pairing?.isDemo == true) null else ({ subpage.value = "server" }),
-                                            loadServer = if (pairing?.isDemo == true) null else ({ dev.taskdesk.mobile.ui.loadServer(Api(pairing!!), dev.taskdesk.mobile.ui.appBuild(this@MainActivity)) }),
+                                            loadServer = if (pairing?.isDemo == true) null else ({ dev.taskdesk.mobile.ui.loadServer(Api(pairing!!), dev.taskdesk.mobile.ui.appBuild(this@MainActivity), dev.taskdesk.mobile.ui.appVersionName(this@MainActivity)) }),
                                             loadCare = if (pairing?.isDemo == true) null else ({ Api(pairing!!).care() }),
                                             setCare = if (pairing?.isDemo == true) null else ({ body -> Api(pairing!!).setCare(body) }),
                                             openUrl = { url -> LinkOpening.open(this@MainActivity, url) },

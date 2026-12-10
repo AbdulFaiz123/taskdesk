@@ -1035,7 +1035,7 @@ struct API {
     func serverUpdate() async throws -> ServerUpdate { try JSONDecoder().decode(ServerUpdate.self, from: await send("/api/server-update", timeout: 10)) }
     /// One track: does this app's build belong on the server's channel (routes/update.ts, server/track.ts)?
     func track() async throws -> TrackReport {
-        try JSONDecoder().decode(TrackReport.self, from: await send("/api/track?platform=ios&build=\(TrackSource.build)&source=\(TrackSource.current)", timeout: 10))
+        try JSONDecoder().decode(TrackReport.self, from: await send("/api/track?platform=ios&build=\(TrackSource.build)&source=\(TrackSource.current)\(TrackSource.deviceQuery)", timeout: 10))
     }
     /// Update now (`now`), or an admin's channel or automatic updates.
     func askServerUpdate(_ body: [String: Any]) async throws -> ServerUpdate {

@@ -243,6 +243,8 @@ export const NO_STEP = [
   "openClaude", "browserTicket", "macBrowserOpen", "checkLogin", "accountCheck", "addAccountStatus", "retryVoice",
   // The tour's answers: each step has its own Back in the tour.
   "onboardingStep",
+  // The desktop app reports its own version (Settings › General › Versions); nothing the person changed.
+  "deviceSeen",
 ];
 
 /** Wraps every listed call of the api so that it records its step at the click (dropped again when the call fails). */

@@ -568,4 +568,13 @@ export const DE_SETTINGS: Record<string, string> = {
   "The slug has only lowercase letters, digits and single dashes, like my-taskdesk-agents (the last part of github.com/apps/<slug>).": "Der Slug hat nur Kleinbuchstaben, Ziffern und einzelne Bindestriche, etwa my-taskdesk-agents (der letzte Teil von github.com/apps/<slug>).",
   "The client ID is missing (the app's settings page on GitHub shows it).": "Die Client-ID fehlt (die Einstellungsseite der App bei GitHub zeigt sie).",
   "That is not a GitHub App client ID: it starts with Iv1. or Iv23 (the app's settings page on GitHub shows it; not the app ID number).": "Das ist keine Client-ID einer GitHub-App: Sie beginnt mit Iv1. oder Iv23 (die Einstellungsseite der App bei GitHub zeigt sie; nicht die App-ID-Nummer).",
+  "Versions": "Versionen",
+  "The Taskdesk version and update channel of each of your devices that talked to this server in the last 30 days": "Die Taskdesk-Version und der Update-Kanal jedes deiner Geräte, das in den letzten 30 Tagen mit diesem Server gesprochen hat",
+  "Desktop app on {computer}": "Desktop-App auf {computer}",
+  "Desktop app": "Desktop-App",
+  "Phone app (iPhone)": "Handy-App (iPhone)",
+  "Phone app (Android)": "Handy-App (Android)",
+  "Not on the server's channel: keep server, desktop app and phone on one channel (Settings › Care)": "Nicht auf dem Kanal des Servers: Halte Server, Desktop-App und Handy auf einem Kanal (Einstellungen › Pflege)",
+  " or ": " oder ",
+  "build {build}": "Build {build}",
 };
