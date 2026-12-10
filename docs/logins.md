@@ -159,6 +159,32 @@ every end: `server/sealed.ts` (server, Mac setup, the Mac's companion share), `i
   back to the phone by themselves (companion share, `phoneNeeds`); on-request vaults and vaults added on the phone
   alone need their setup again.
 
+## Devices: the phone, the computer, or both
+
+A device holds the keys of the person's vaults: the phone (its Secure Enclave key, Face ID) and the computer (its
+Secure Enclave key, Touch ID; `native/loginskey.swift`). Each works alone, and linking them gives each the other's
+vaults, so there is one set of vaults however many devices hold them (`server/computerkey.ts`, the server's half).
+
+- **The computer alone:** Settings › Passwords › Your devices › This computer › Set up (C, ⌘K; the person's own click,
+  `POST /api/site-logins/computer`, never an agent): the helper makes the computer's logins key (`logins-key` over the
+  Mac channel, `registerComputerKey` in `sitelogins.ts`). From then on every vault that asks or never fills is sealed
+  to it as well (`keepMac` for the computer's own reading, `sealedMac` for an approval's `release`), also without a
+  phone. Setting up again with another key needs `replace` and drops the old key's copies.
+- **The phone alone:** as before (On-request vaults, docs/passwords.md "On the phone").
+- **Linked:** the pairing's one code covers the phone's key and the computer's logins key (below). The phone's half:
+  right after it, the phone seals its copies of each vault to the computer key itself (`setMacKey` with `sealed` for
+  release and `keep` for reading, `macKeep` in the phone's logins page lists what the computer lacks). The computer's
+  half (`shareToPhone`): the vaults only the computer holds go to the phone. The computer seals them to the phone key
+  only when the phone it trusts signed that key (`trustedLoginsKey`), after Touch ID there (`logins-share`, the
+  helper's `open` with purpose `keep`); the server only stores the boxes (`setKeepPhone`). It runs when the computer
+  connects and after either half; at most one dialog an hour for the same list, and the person's "Give phone n vaults"
+  asks at once. A vault made while both keys are known is sealed to both at once.
+- A `keep` box never opens as a `release` box (the AAD names the purpose), so an approval cannot hand the server a
+  device's own reading copy.
+- Approvals with Touch ID still need the Mac guard on this version (see "On the Mac"): the helper on a computer
+  without the guard could be swapped by any agent that runs commands there. Taking that away (the key bound to the
+  signed desktop app) is the next step.
+
 ## On the Mac (Touch ID)
 
 Once the person paired their iPhone with their Mac (iPhone → Settings → Your Mac → Pair, the Mac guard), an
@@ -456,7 +482,8 @@ Each device works alone, and pairing only joins them:
   phone for changes. Swipe a vault to remove it.
   (`POST /api/vault/logins/vault`, `/remove`.)
 - **Mac without an iPhone:** `logins-setup.ts --item` and `--free` need no iPhone key; the Mac reads, changes and lists
-  on its own, and approvals are Touch ID on the Mac (with the Mac guard on).
+  on its own, and approvals are Touch ID on the Mac (with the Mac guard on). Taskdesk's own vaults work there too once
+  the computer is set up ("Devices", above).
 - **Unpairing:** each device keeps what it holds and goes on alone.
 
 The list both devices make is the same code (`listing` in `vaultops.cjs`): only new or changed items are read again;

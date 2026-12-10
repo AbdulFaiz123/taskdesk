@@ -127,7 +127,7 @@ test('adding the Mac: only the key the pairing covered, only signed by that pair
   assert.equal(sl.overview('alice').vaults[0].sealedMac, false);
   assert.equal(sl.macAskOf(ask()), null, 'without a Mac copy only the iPhone can approve');
   // The setup seals to both: a Mac copy must fit the Mac key.
-  assert.throws(() => sl.putVault('alice', { name: VAULT, account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, TOKEN, aad), sealedMac: sealed.seal(other.pub, TOKEN, aad), tokenHash: sl.tokenHashOf(TOKEN) }), /Mac copy/);
+  assert.throws(() => sl.putVault('alice', { name: VAULT, account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, TOKEN, aad), sealedMac: sealed.seal(other.pub, TOKEN, aad), tokenHash: sl.tokenHashOf(TOKEN) }), /computer copy/);
   sl.putVault('alice', { name: VAULT, account: 'x', tier: 'request', sealed: sealed.seal(phone.pub, TOKEN, aad), sealedMac: sealed.seal(macKey.pub, TOKEN, aad), tokenHash: sl.tokenHashOf(TOKEN) });
   assert.equal(sl.overview('alice').vaults[0].sealedMac, true);
   assert.ok(sl.removeMacKey('alice'));

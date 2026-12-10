@@ -29,9 +29,10 @@ import { isServer } from '../mode.ts';
 import { fromThisMachine } from '../identity.ts';
 import { broadcast } from '../store.ts';
 import { computerPlatform, execOnMac, macAutoRuns, resolveMac } from '../macchannel.ts';
-import { phoneKeyOf, vaultsOf } from '../sitelogins.ts';
+import { macKeyOf, macLinked, phoneKeyOf, vaultsOf } from '../sitelogins.ts';
+import { macHasCap } from '../macchannel.ts';
 import { FORMATS, type ImportFormat, parseImport } from '../pwimport.ts';
-import { copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, overviewOf, putItem, renameVault, restoreItem, revealItem, itemCode, setLevel, stopSync, storedVaults, syncDue } from '../pwstore.ts';
+import { copyConnected, createVault, deleteItem, deleteVault, generatePassword, importItems, itemsOf, moveItem, overviewOf, putItem, renameVault, restoreItem, revealItem, itemCode, setLevel, stopSync, storedVaults, syncDue, macShareNeeds } from '../pwstore.ts';
 
 // What an agent may do here (the setup agent makes the person's first vault, only while there is none, and imports into it, after the person said
 // yes on its card). It only adds: a vault, items, an import. Deleting, renaming, a lower level, revealing and copying
@@ -115,6 +116,13 @@ export function register(router: Router) {
           vaults: overviewOf(p),
           formats: FORMATS,
           phone: !!phoneKeyOf(p),
+          // This computer as a device of its own (computerkey.ts): set up, linked with the phone, and whether its
+          // Taskdesk can set it up now (connected, with the Touch ID helper).
+          computer: (() => {
+            const m = macKeyOf(p);
+            return m?.at ? { host: m.host, linked: macLinked(p), toShare: macShareNeeds(p).length } : null;
+          })(),
+          computerCan: isServer() && macHasCap(p || null, 'logins-key'),
           connected: vaultsOf(p)
             .filter((v) => v.manager !== 'taskdesk')
             .map((v) => ({ slug: v.slug, name: v.name, manager: v.manager ?? 'onepassword', tier: v.tier, items: v.index?.length ?? null })),

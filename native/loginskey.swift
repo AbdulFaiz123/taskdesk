@@ -6,11 +6,14 @@
 //   taskdesk-logins pubkey --file F    {"publicKey":"…"} or {"publicKey":null}
 //   taskdesk-logins key --file F       makes the key if there is none, prints {"publicKey":"…"} (for the pairing
 //                                      with the iPhone, whose one code covers this key: server/macguardsig.ts pairCode)
-//   taskdesk-logins open --file F      stdin {title, info, person, sealed: {vault: {v, epk, box, kid}}}: shows the
-//                                      request, asks for Touch ID, opens each sealed token (ECIES as server/sealed.ts:
-//                                      ECDH, HKDF-SHA256 salt "taskdesk-logins/v1", AES-256-GCM, the AAD names the
-//                                      purpose "release", person and vault: the Mac only ever opens on-request tokens
-//                                      to hand them to Taskdesk) and prints {"ok":true,"tokens":{vault: token}}, else {"ok":false}
+//   taskdesk-logins open --file F      stdin {title, info, person, purpose?, sealed: {vault: {v, epk, box, kid}}}:
+//                                      shows the request, asks for Touch ID, opens each sealed token (ECIES as
+//                                      server/sealed.ts: ECDH, HKDF-SHA256 salt "taskdesk-logins/v1", AES-256-GCM, the
+//                                      AAD names the purpose, person and vault) and prints
+//                                      {"ok":true,"tokens":{vault: token}}, else {"ok":false}. Purpose "release" (the
+//                                      default): an approval hands the token to Taskdesk. "keep": this computer's own
+//                                      copy of a vault, opened only to seal it to the linked phone right here
+//                                      (server/loginsmac.ts shareHere); a box of one purpose never opens as the other.
 //   taskdesk-logins confirm --file F   stdin {title, info}: shows it, asks for Touch ID, prints {"ok":true|false}
 //   taskdesk-logins token-put --file F stdin {name, token}: keeps an item vault's 1Password token in the login
 //                                      Keychain (service dev.taskdesk.logins); only this helper reads it without a
@@ -31,10 +34,10 @@ signal(SIGTERM) { _ in
   exit(0)
 }
 
-/// The AAD of an on-request token sealed to this Mac (server/sealed.ts aadFor('release', …)). The Mac holds no other
-/// kind of box: a box sealed for another purpose (a phone's "keep" token) does not open here.
-func releaseAAD(person: String, vault: String) -> Data {
-  Data("taskdesk-seal/v2\nrelease\n\(person)\n\(vault)".utf8)
+/// The AAD of a token sealed to this computer (server/sealed.ts aadFor(purpose, …)): "release" for an approval, "keep"
+/// for this computer's own copy. A box opens only for the purpose it was sealed for.
+func sealAAD(_ purpose: String, person: String, vault: String) -> Data {
+  Data("taskdesk-seal/v2\n\(purpose)\n\(person)\n\(vault)".utf8)
 }
 
 func emit(_ o: [String: Any]) {
@@ -118,11 +121,14 @@ case "key":
 
 case "open":
   struct Sealed: Decodable { var v: Int; var epk: String; var box: String; var kid: String }
-  struct Req: Decodable { var title: String; var info: String; var person: String; var sealed: [String: Sealed] }
+  struct Req: Decodable { var title: String; var info: String; var person: String; var purpose: String?; var sealed: [String: Sealed] }
   let input = FileHandle.standardInput.readDataToEndOfFile()
   guard input.count < 200_000, let req = try? JSONDecoder().decode(Req.self, from: input), !req.sealed.isEmpty else { fail("Bad request.") }
-  guard let k = readKey(), let blob = Data(base64Encoded: k.blob) else { fail("This Mac has no logins key: pair your iPhone with this Mac (iPhone → Settings → Your Mac).") }
-  guard let ctx = approve(req.title, req.info, reason: "approve this website login for a Taskdesk agent") else { emit(["ok": false]); exit(0) }
+  let purpose = req.purpose ?? "release"
+  guard purpose == "release" || purpose == "keep" else { fail("Bad purpose.") }
+  guard let k = readKey(), let blob = Data(base64Encoded: k.blob) else { fail("This computer has no logins key: set it up in Taskdesk (Settings › Passwords › This computer).") }
+  let reason = purpose == "keep" ? "give your linked phone these Taskdesk vaults" : "approve this website login for a Taskdesk agent"
+  guard let ctx = approve(req.title, req.info, reason: reason) else { emit(["ok": false]); exit(0) }
   guard let priv = try? SecureEnclave.P256.KeyAgreement.PrivateKey(dataRepresentation: blob, authenticationContext: ctx) else { fail("The Secure Enclave key did not open.") }
   var tokens: [String: String] = [:]
   for (vault, s) in req.sealed {
@@ -132,7 +138,7 @@ case "open":
     else { continue }
     let key = shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data("taskdesk-logins/v1".utf8), sharedInfo: epkData + priv.publicKey.x963Representation, outputByteCount: 32)
     guard let box = try? AES.GCM.SealedBox(combined: boxData),
-      let plain = try? AES.GCM.open(box, using: key, authenticating: releaseAAD(person: req.person, vault: vault)),
+      let plain = try? AES.GCM.open(box, using: key, authenticating: sealAAD(purpose, person: req.person, vault: vault)),
       let token = String(data: plain, encoding: .utf8)
     else { continue }
     tokens[vault] = token

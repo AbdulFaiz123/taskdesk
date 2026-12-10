@@ -9,6 +9,9 @@
 //   POST /api/site-logins/index    { name, index?, cards? }: a new item list without a new token (logins-setup.ts
 //                                  --reindex; titles, URLs, the cards' last 4 digits and expiry, nothing secret)
 //   POST /api/site-logins/mac/remove   takes the Mac out (approvals stay on the iPhone)
+//   POST /api/site-logins/computer { replace? }: sets up this computer as a device of its own (its logins key, made
+//                                  there in the Secure Enclave; computerkey.ts)
+//   POST /api/site-logins/computer/share: linking, gives the linked phone this computer's vaults (Touch ID there)
 //   POST /api/site-logins/ask-mac  { id }: shows an open request in the Mac's Touch ID dialog (again)
 //   POST /api/site-logins/ask-phone { id }: sends the iPhone a push that opens its approval (Face ID); also for
 //                                  protected-account and SMS-code requests
@@ -24,6 +27,7 @@ import { checkFreeToken, denyLogin, getLoginGrant, macAskOf, setIndex, setPhoneT
 import { isOwnVault } from '../pwstore.ts';
 import { slugOf } from '../sitelogins.ts';
 import { askOnMac, dismissAllOnMac } from '../loginsonmac.ts';
+import { setUpComputer, shareToPhone } from '../computerkey.ts';
 import { askItemsOnMac, macCanAnswer, macNoteOf, onMacNote, syncItemVaultsNow } from '../itemsonmac.ts';
 import { macGuardOf } from '../macchannel.ts';
 import { accountsOf, deny as denyVault, getGrant as getVaultGrant, grantsOf as vaultGrantsOf, onGrantChange as onVaultGrantChange } from '../vault.ts';
@@ -123,6 +127,20 @@ export function register(router: Router) {
         const v = setIndex(p, { name: body.name, index: body.index, cards: body.cards });
         console.log(`[logins] ${p || 'single'}: vault "${v.name}" re-indexed (${v.index?.length ?? '?'} logins, ${v.cards?.length ?? 0} cards)`);
         return json(res, 200, { vault: { slug: v.slug, name: v.name, tier: v.tier, items: v.index?.length ?? null, cards: v.cards?.length ?? 0 } });
+      }
+      // This computer as a device of its own (computerkey.ts): its logins key, made there in the Secure Enclave.
+      if (what === 'computer' && parts.length === 3) {
+        if (!isServer()) return json(res, 400, { error: 'This computer is the server here: its vaults need the phone app for now.' });
+        const mac = await setUpComputer(p, body.replace === true);
+        console.log(`[logins] ${p || 'single'}: ${mac.host} set up for passwords`);
+        changed(p);
+        return json(res, 200, { ok: true, host: mac.host });
+      }
+      // Linking: give the linked phone this computer's vaults now (one Touch ID there).
+      if (what === 'computer' && parts[3] === 'share') {
+        const r = await shareToPhone(p, true);
+        changed(p);
+        return json(res, r.error ? 400 : 200, { ok: !r.error, ...r });
       }
       if (what === 'mac' && parts[3] === 'remove') {
         const ok = removeMacKey(p);

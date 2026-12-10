@@ -29,9 +29,10 @@ import { accountsOf, addAccount, approve, deny, end, fail as failGrant, grantsOf
 import { readableConnectorError } from './vaulterrors.ts';
 import { kitJson, kitText } from './kit.ts';
 import { isSealed } from './sealed.ts';
-import { deleteItem, isOwnVault, itemView, phoneVaultsOf, putSealedItem, resealForPhone, restoreItem, setLevel } from './pwstore.ts';
-import { failLogin, retryLogin, approveLogin, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
+import { deleteItem, isOwnVault, itemView, phoneVaultsOf, putSealedItem, resealForPhone, restoreItem, setLevel, setKeepMac, macKeepNeeds } from './pwstore.ts';
+import { macSignedKey, failLogin, retryLogin, approveLogin, checkFreeToken, checkOneVault, phoneKeyOf, slugOf, vaultsOf, denyLogin, endLogin, macKeyOf, notePairing, phoneView, putVault, removeMacKey, removeVault, setMacKey, setPhoneKey, setPhoneList, setPhoneToken, vaultInfo } from './sitelogins.ts';
 import { dismissAllOnMac } from './loginsonmac.ts';
+import { shareToPhone } from './computerkey.ts';
 import { approveSms, denySms, smsView } from './smscode.ts';
 import { approveOnPhone } from './itemsonmac.ts';
 import { macGuardShown, macHasCap, macStatus } from './macchannel.ts';
@@ -373,7 +374,7 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       const g = macGuardShown(ctx.person);
       const queued = unpairQueued(ctx.person);
       const platform = new URL(req.url ?? '/', 'http://x').searchParams.get('platform') === 'android' ? 'android' : 'ios';
-      return json(res, 200, { providers: providers(process.env, platform), accounts: accountsOf(person), grants: grantsOf(person), logins: isServer() ? phoneView(person) : null, sms: isServer() ? smsView(person) : [], mac: { connected: macStatus(ctx.person).online, paired: (g?.paired ?? false) && !(queued && !g?.live), on: g?.on ?? false, phone: g?.phone ?? null, unpairQueued: queued, setOnMac: macHasCap(ctx.person, 'guard-set'), id: g?.mac ?? null, grants: macGrantsOf(ctx.person), pair2: macHasCap(ctx.person, 'guard-pair2'), loginsMac: isServer() ? (macKeyOf(person)?.publicKey ?? null) : null } });
+      return json(res, 200, { providers: providers(process.env, platform), accounts: accountsOf(person), grants: grantsOf(person), logins: isServer() ? { ...phoneView(person), macKeep: macKeepNeeds(person) } : null, sms: isServer() ? smsView(person) : [], mac: { connected: macStatus(ctx.person).online, paired: (g?.paired ?? false) && !(queued && !g?.live), on: g?.on ?? false, phone: g?.phone ?? null, unpairQueued: queued, setOnMac: macHasCap(ctx.person, 'guard-set'), id: g?.mac ?? null, grants: macGrantsOf(ctx.person), pair2: macHasCap(ctx.person, 'guard-pair2'), loginsMac: isServer() ? macSignedKey(person) : null } });
     }
     // Taskdesk's own vaults (pwstore.ts): the phone reads them itself (its keep copy of each vault's key, Face ID).
     if (parts.length === 3 && parts[2] === 'passwords' && method === 'GET') return json(res, 200, { person, vaults: phoneVaultsOf(person) });
@@ -440,7 +441,14 @@ export async function vaultRoute(ctx: Ctx, req: http.IncomingMessage, res: http.
       }
       // The paired Mac's logins key (right after the pairing): the phone signed it (Face ID) and sealed the on-request
       // tokens to it itself.
-      if (parts.length === 5 && parts[3] === 'mac' && parts[4] === 'approve') return json(res, 200, { mac: setMacKey(person, { publicKey: body.publicKey, text: body.text, signature: body.signature, sealed: body.sealed }) });
+      if (parts.length === 5 && parts[3] === 'mac' && parts[4] === 'approve') {
+        const mac = setMacKey(person, { publicKey: body.publicKey, text: body.text, signature: body.signature, sealed: body.sealed });
+        // Linking: the phone's own vault copies, sealed to the computer key on the phone (newer phone apps), and the
+        // computer's vaults the phone has no copy of yet (one Touch ID on the computer).
+        const kept = setKeepMac(person, body.keep);
+        void shareToPhone(person, true);
+        return json(res, 200, { mac, kept });
+      }
       if (parts.length === 5 && parts[3] === 'mac' && parts[4] === 'remove') {
         const ok = removeMacKey(person);
         dismissAllOnMac(person);

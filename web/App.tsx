@@ -3652,6 +3652,13 @@ export function App() {
               run: () => (setSettings("passwords"), vaultAction("import")),
             },
             {
+              id: "vault-computer",
+              label: tr("Set up this computer for passwords"),
+              group: "Taskdesk",
+              hint: tr("Its own key for your vaults, approves with Touch ID; linked with your phone, both show the same vaults (Settings › Passwords, C there)"),
+              run: () => (setSettings("passwords"), vaultAction("computer")),
+            },
+            {
               id: "dictation-install",
               label: tr("Install local speech to text"),
               group: "Taskdesk",

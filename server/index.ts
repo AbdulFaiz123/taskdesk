@@ -51,6 +51,7 @@ import * as accounts from './routes/accounts.ts';
 import * as connectors from './routes/connectors.ts';
 import * as logins from './routes/logins.ts';
 import { setLoginsIo, startLogins } from './logins.ts';
+import { startComputerKeys } from './computerkey.ts';
 import * as places from './routes/places.ts';
 import * as browser from './routes/browser.ts';
 import * as system from './routes/system.ts';
@@ -538,6 +539,8 @@ server.listen(PORT, '127.0.0.1', () => {
   if (!DEMO) {
     setLoginsIo({ push: notifyPerson, chat: notifyChat });
     startLogins();
+    // The person's computer as a device of its own for their vaults: once linked, its vaults go to the phone too.
+    if (isServer()) startComputerKeys();
   }
   startAwake();
   // Mac mode: the channel to the Taskdesk server, when one is set (macagent.ts).

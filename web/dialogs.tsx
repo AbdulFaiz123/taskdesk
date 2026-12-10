@@ -187,6 +187,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['N  (Passwords)', 'New vault'],
     ['I  (Passwords)', 'Import passwords from another password manager'],
     ['R  (Passwords, a vault open)', 'Rename the vault'],
+    ['C  (Passwords)', 'Set up this computer for your vaults (or give the linked phone its vaults)'],
     ['C  (Taskdesk network)', 'A join code for the desktop app on another computer'],
     ['P  (Taskdesk network)', 'A join code for the iPhone app'],
     ['esc', 'Leave a field, close dialogs'],
