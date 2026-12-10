@@ -196,7 +196,7 @@ jobs:
 
   android:
     needs: [plan, release]
-    if: ${{ always() && needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.skip != 'true' && needs.plan.outputs.android_code != '' && (needs.release.result == 'success' || needs.plan.outputs.to == 'stable') }}
+    if: ${{ always() && needs.plan.result == 'success' && !inputs.dry_run && needs.plan.outputs.skip != 'true' && needs.plan.outputs.android_code != '' && !contains(fromJSON('["off","false","0"]'), vars.PLAY_PROMOTE) && (needs.release.result == 'success' || needs.plan.outputs.to == 'stable') }}
     name: Android
     environment: play
     runs-on: ubuntu-24.04
