@@ -7,6 +7,14 @@
 // prints one JSON line on stdout: {"listen":"127.0.0.1:<port>","secret":"<hex>","ip":"100.x.y.z"}; the app then loads
 // http://127.0.0.1:<port>/?taskdesk-net=<secret> (and sends the secret as the X-Taskdesk-Net header on its own calls).
 // It runs until stdin closes or the process gets a signal, so it ends with the app.
+//
+// It opens no socket that others could reach: only the loopback proxy and connections out (the control server, the
+// relay). Build it with the tags in ./build-tags (go build -tags "$(cat cmd/taskdesk-net/build-tags)"): no UDP of its
+// own (all traffic to the server goes through the server's relay, DERP, which runs on the server itself, so the path
+// is the same), no port mapping (UPnP/NAT-PMP probes) and no peer API listener (tsnet's would listen on all
+// interfaces). A socket on all interfaces is what makes Windows' firewall ask about the helper, and it asked again
+// after every update because the rule is per path and Squirrel puts each version in its own folder (#1165). Started
+// from a build without those tags it stops with an error, so no build leaves them out unnoticed.
 package main
 
 import (
@@ -23,7 +31,23 @@ import (
 	"syscall"
 
 	"github.com/taskdeskdev/taskdesk/mesh/meshclient"
+	"tailscale.com/feature/buildfeatures"
 )
+
+// listensOutside reports what of the node would listen beyond loopback in this build (empty with ./build-tags).
+func listensOutside() []string {
+	var out []string
+	if buildfeatures.HasUDPTransport {
+		out = append(out, "UDP (ts_omit_udptransport)")
+	}
+	if buildfeatures.HasPortMapper {
+		out = append(out, "port mapping (ts_omit_portmapper)")
+	}
+	if buildfeatures.HasPeerAPIServer {
+		out = append(out, "peer API (ts_omit_peerapiserver)")
+	}
+	return out
+}
 
 func main() {
 	control := flag.String("control", "", "the server's mesh control URL (https)")
@@ -34,6 +58,10 @@ func main() {
 	keyStdin := flag.Bool("authkey-stdin", false, "read the one-time join key from the first line of stdin")
 	verbose := flag.Bool("v", false, "log the node's own messages to stderr")
 	flag.Parse()
+	if open := listensOutside(); len(open) > 0 {
+		fmt.Fprintf(os.Stderr, "taskdesk-net: built without the tags of cmd/taskdesk-net/build-tags, it would listen outside loopback: %s\n", strings.Join(open, ", "))
+		os.Exit(2)
+	}
 
 	in := bufio.NewReader(os.Stdin)
 	key := ""

@@ -307,7 +307,7 @@ for f in electron/*.cjs electron/*.html; do
 done
 # What the app is made of; the recipe number goes up when this section builds the app differently.
 # The Taskdesk network's helper (electron/mesh.cjs, docs/mesh.md) is built from mesh/ with Go when it is here.
-MESH_FILES=(mesh/go.mod mesh/go.sum mesh/meshclient/meshclient.go mesh/cmd/taskdesk-net/main.go)
+MESH_FILES=(mesh/go.mod mesh/go.sum mesh/meshclient/meshclient.go mesh/cmd/taskdesk-net/main.go mesh/cmd/taskdesk-net/build-tags)
 # Without Go on the PATH, the pinned one of scripts/mesh-go.sh (a cache of this person, SHA-256 checked).
 GO_BIN="$(command -v go 2>/dev/null || true)"
 [ -n "$GO_BIN" ] || GO_BIN="$( (ROOT="$PWD"; . ./scripts/mesh-go.sh; mesh_go_bin >&2; echo "$GO") 2>/dev/null || true)"
@@ -333,7 +333,7 @@ else
   swiftc -O native/allowpanel.swift -o "$STAGE/Contents/Resources/app/taskdesk-allow" 2>/dev/null || echo "Permissions: swiftc missing, no drag helper"
   # The Taskdesk network's helper: join a server with a join code, without Tailscale.
   if [ "$HAS_GO" = 1 ]; then
-    (cd mesh && CGO_ENABLED=0 "$GO_BIN" build -trimpath -ldflags='-s -w' -o "$STAGE/Contents/Resources/app/taskdesk-net" ./cmd/taskdesk-net) || echo "Taskdesk network: the helper did not build, join codes off"
+    (cd mesh && CGO_ENABLED=0 "$GO_BIN" build -trimpath -tags "$(cat cmd/taskdesk-net/build-tags)" -ldflags='-s -w' -o "$STAGE/Contents/Resources/app/taskdesk-net" ./cmd/taskdesk-net) || echo "Taskdesk network: the helper did not build, join codes off"
   else
     echo "Taskdesk network: Go could not be installed (scripts/mesh-go.sh), join codes off"
   fi
