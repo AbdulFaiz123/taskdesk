@@ -254,7 +254,9 @@ Before you run a script from the internet as root, read it:
 The network's public name is `<the IP with dashes>.sslip.io` (a public DNS name for any address, so no domain is
 needed; the certificate comes from Let's Encrypt). With a domain of yours, point an A record at the machine and add
 `TASKDESK_MESH_HOST=taskdesk.example.com` to the user data's env lines (or to the one-liner:
-`… | sudo TASKDESK_MESH_HOST=taskdesk.example.com bash`).
+`… | sudo TASKDESK_MESH_HOST=taskdesk.example.com bash`). Let's Encrypt gives at most 5 certificates per name in 7
+days; after many reinstalls on one IP the install takes `<the IP>.nip.io` by itself, or name another one, e.g.
+`… | sudo TASKDESK_MESH_HOST=203.0.113.7.nip.io bash`.
 
 ## With Tailscale instead
 

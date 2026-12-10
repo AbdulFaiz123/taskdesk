@@ -54,6 +54,69 @@ keep_setting() {
   printf '%s\n' "${val:-$def}"
 }
 
+# Why Let's Encrypt gave mesh.sh no certificate, from Headscale's newest ACME log lines (whole lines: the words that
+# matter can sit past any cut, #1198). le_kind LOG prints one of: ratelimit (5 certificates per exact name in 7 days,
+# reached by reinstalls on one IP, as the default <ip>.sslip.io name stays the same; another name helps), failedauth
+# (5 failed tries per name in an hour, after a closed port), limit (another rate limit), connection (Let's Encrypt
+# could not reach 443/tcp: a firewall in front of the server), other, none (no ACME error in the log).
+le_kind() {
+  local log="${1,,}" conn='acme:error:(connection|tls)|timeout (during|after) connect|connection (refused|reset)|no route to host|firewall'
+  if [[ $log == *"too many certificates"* ]]; then echo ratelimit
+  elif [[ $log == *"too many failed authorizations"* ]]; then echo failedauth
+  elif [[ $log == *"error:ratelimited"* ]]; then echo limit
+  elif [[ $log =~ $conn ]]; then echo connection
+  elif [[ $log =~ acme:error:|acme:\ |autocert ]]; then echo other
+  else echo none
+  fi
+}
+
+# le_other_name HOST IP: another public DNS name for IP with its own Let's Encrypt limit: <ip>.nip.io, or the dotted
+# <ip>.sslip.io when HOST already is that.
+le_other_name() {
+  local host="$1" ip="${2:-<public IPv4>}" other
+  other="$ip.nip.io"
+  [ "$host" != "$other" ] || other="$ip.sslip.io"
+  printf '%s\n' "$other"
+}
+
+# le_retry_after LOG: the time Let's Encrypt names in "retry after 2026-12-12 09:12:03 UTC", as "2026-12-12 09:12 UTC".
+le_retry_after() {
+  printf '%s\n' "$1" | sed -n 's/.*[Rr]etry after \([0-9]\{4\}-[0-9][0-9]-[0-9][0-9]\)[ T]\([0-9][0-9]:[0-9][0-9]\)[0-9:.]* *\(UTC\|Z\).*/\1 \2 UTC/p' | tail -1
+}
+
+# le_problem HOST IP LOG: the message for the person. The 443/tcp hint only when Let's Encrypt could not connect.
+le_problem() {
+  local host="$1" ip="$2" log="$3" other when type
+  other="$(le_other_name "$host" "$ip")"
+  when="$(le_retry_after "$log")"
+  local ports="443/tcp, 3478/udp and 41642/udp in the cloud provider's firewall (security group, cloud firewall)"
+  case "$(le_kind "$log")" in
+    ratelimit)
+      printf '%s\n' "Let's Encrypt has issued too many certificates for $host this week (5 per name in 7 days; every install on this IP uses the same name). Install again with another name, e.g. TASKDESK_MESH_HOST=$other, or wait until ${when:-the 7 days are over}." ;;
+    failedauth)
+      printf '%s\n' "Let's Encrypt paused new tries for $host after too many failed ones (5 per hour), usually because 443/tcp is closed in front of this server: open $ports. Headscale tries again by itself${when:+ after $when}." ;;
+    limit)
+      printf '%s\n' "A rate limit of Let's Encrypt stops the certificate for $host. Install again with another name, e.g. TASKDESK_MESH_HOST=$other, or wait${when:+ until $when}." ;;
+    connection)
+      printf '%s\n' "Let's Encrypt could not reach this server for a certificate for $host: 443/tcp is closed in front of it. Open $ports. Headscale tries again by itself." ;;
+    other)
+      type="$(printf '%s\n' "$log" | grep -oiE 'acme:error:[a-z]+' | tail -1 | sed 's/.*://' || true)"
+      printf '%s\n' "Let's Encrypt refused a certificate for $host${type:+ ($type)}; Headscale's line is below. Headscale tries again by itself." ;;
+    *)
+      printf '%s\n' "Let's Encrypt has given no certificate for $host yet, and Headscale's log names no reason. Check that 443/tcp reaches this server from outside (the cloud provider's firewall); Headscale tries again by itself." ;;
+  esac
+}
+
+# le_fallback HOST DEFAULT CHOSEN IP LOG: the name mesh.sh switches to by itself when Let's Encrypt's limit per name is
+# used up for the default name (<ip with dashes>.sslip.io): <ip>.nip.io. Nothing when the person chose the name
+# (CHOSEN=1: TASKDESK_MESH_HOST given or kept in mesh.conf), for any other problem, or without a public IPv4.
+le_fallback() {
+  local host="$1" def="$2" chosen="$3" ip="$4" log="$5"
+  [ "$chosen" = 0 ] && [ -n "$ip" ] && [ -n "$def" ] && [ "$host" = "$def" ] || return 0
+  [ "$(le_kind "$log")" = ratelimit ] || return 0
+  le_other_name "$host" "$ip"
+}
+
 # run CMD...: runs it, or prints it in a dry run.
 run() {
   if dry; then printf '    would run: %s\n' "$*"; return 0; fi

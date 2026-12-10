@@ -16,7 +16,8 @@
 #     443/tcp with a Let's Encrypt certificate (TLS-ALPN-01) for TASKDESK_MESH_HOST, its own relay (DERP) and STUN on
 #     3478/udp, no outside relay map: nothing goes through Tailscale's servers. TASKDESK_MESH_HOST defaults to
 #     <public IPv4 with dashes>.sslip.io (a public DNS name for the address, no domain needed); a name of your own
-#     must point at this server (A record). Kept in /etc/taskdesk/mesh.conf.
+#     must point at this server (A record). Kept in /etc/taskdesk/mesh.conf. No certificate: the reason from Headscale's
+#     log (lib.sh le_problem); Let's Encrypt's limit per name on the default name: <ip>.nip.io by itself (#1198).
 #  3. The access rule: every person's devices may reach only this server (tag:taskdesk), never each other's.
 #  4. The server's own node: a second tailscaled in userspace (taskdesk-mesh.service; the system's Tailscale, if any,
 #     is not touched), logged in with a tagged key, with `serve` on port 80 (the web UI, to /run/taskdesk/http.sock,
@@ -70,6 +71,9 @@ public_v4() {
   printf '%s\n' "$ip"
 }
 PUBLIC_IP="$(public_v4 || true)"
+# Chosen by the person (given now, or kept from an earlier run): never replaced by the fallback name below.
+HOST_CHOSEN=0
+{ [ -n "${TASKDESK_MESH_HOST:-}" ] || grep -q '^TASKDESK_MESH_HOST=.' "$SETTINGS" 2>/dev/null; } && HOST_CHOSEN=1
 DEFAULT_HOST=""
 [ -n "$PUBLIC_IP" ] && DEFAULT_HOST="${PUBLIC_IP//./-}.sslip.io"
 MESH_HOST="$(keep_setting "$SETTINGS" TASKDESK_MESH_HOST "$DEFAULT_HOST")"
@@ -132,7 +136,8 @@ if ! id headscale >/dev/null 2>&1; then run useradd --system --home-dir "$HS_LIB
 dry || install -d -m 0750 -o root -g headscale "$HS_ETC"
 V4_LINE=""
 [ -n "$PUBLIC_IP" ] && V4_LINE="    ipv4: $PUBLIC_IP"
-write_file "$HS_ETC/config.yaml" 0640 root:headscale <<EOF
+hs_config() {
+  write_file "$HS_ETC/config.yaml" 0640 root:headscale <<EOF
 # Written by Taskdesk's scripts/server/mesh.sh (docs/mesh.md). Run the script again instead of editing.
 server_url: $CONTROL
 listen_addr: ${PUBLIC_IP:-0.0.0.0}:443
@@ -188,6 +193,8 @@ unix_socket_permission: "0770"
 logtail:
   enabled: false
 EOF
+}
+hs_config
 CONF_CHANGED=$CHANGED
 
 step "3. Access rule: each device reaches only this server"
@@ -215,21 +222,47 @@ if systemd_up; then
 fi
 
 # The certificate: Headscale asks Let's Encrypt for it in its first seconds (TLS-ALPN-01 on 443). No certificate after
-# a minute and a half almost always means 443/tcp does not reach this server from outside: a firewall of the cloud
-# provider in front of it (a security group, a cloud firewall), which nothing on the server can open.
+# a minute and a half: Headscale's log says why (le_problem in lib.sh, #1198). Mostly 443/tcp does not reach this server
+# from outside (a firewall of the cloud provider, which nothing on the server can open); after reinstalls on one IP,
+# Let's Encrypt's limit of 5 certificates per name in 7 days, as the default <ip>.sslip.io name stays the same: then a
+# default name moves to <ip>.nip.io by itself (le_fallback; kept in mesh.conf), a name the person chose never does.
 setup_report info "meshHost=$MESH_HOST" ${PUBLIC_IP:+"ip=$PUBLIC_IP"} "current=Let's Encrypt certificate for $MESH_HOST (443/tcp must reach this server)"
 cert_ok() { curl -fsS --max-time 5 --resolve "$MESH_HOST:443:${PUBLIC_IP:-127.0.0.1}" "https://$MESH_HOST/health" >/dev/null 2>&1; }
+wait_cert() { for _ in $(seq 18); do cert_ok && return 0; sleep 5; done; cert_ok; }
+# acme_log [SINCE]: Headscale's newest ACME lines, whole (since an epoch second, else the last 200 lines).
+acme_log() {
+  local range=(-n 200)
+  [ -z "${1:-}" ] || range=(--since "@$1")
+  journalctl -u taskdesk-headscale "${range[@]}" --no-pager 2>/dev/null | grep -iE 'acme|certificate|tls' | tail -3 || true
+}
+node_running() { [ "$($NODE status --json 2>/dev/null | jq -r '.BackendState // ""' 2>/dev/null)" = Running ]; }
 CERT_OK=1
 LE_LINE=""
 if systemd_up && ! dry && have curl; then
-  for _ in $(seq 18); do cert_ok && break; sleep 5; done
+  since=""
+  if ! wait_cert; then
+    other="$(le_fallback "$MESH_HOST" "$DEFAULT_HOST" "$HOST_CHOSEN" "$PUBLIC_IP" "$(acme_log)")"
+    if [ -n "$other" ] && ! node_running; then
+      warn "Let's Encrypt has issued too many certificates for $MESH_HOST this week (5 per name in 7 days): the network takes $other instead"
+      MESH_HOST="$other"
+      CONTROL="https://$MESH_HOST"
+      TASKDESK_MESH_HOST="$MESH_HOST" keep_setting "$SETTINGS" TASKDESK_MESH_HOST "" >/dev/null
+      hs_config
+      since="$(date +%s)"
+      run systemctl restart taskdesk-headscale.service
+      for _ in $(seq 40); do hs users list >/dev/null 2>&1 && break; sleep 0.5; done
+      setup_report info "meshHost=$MESH_HOST" "current=Let's Encrypt certificate for $MESH_HOST (443/tcp must reach this server)"
+      wait_cert || true
+    fi
+  fi
   if cert_ok; then
     ok "Let's Encrypt certificate for $MESH_HOST"
   else
     CERT_OK=0
-    LE_LINE="Let's Encrypt could not get a certificate for $MESH_HOST. Usually 443/tcp is closed in front of this server: open 443/tcp, 3478/udp and 41642/udp in the cloud provider's firewall (security group, cloud firewall). Headscale tries again by itself."
+    acme="$(acme_log "$since")"
+    LE_LINE="$(le_problem "$MESH_HOST" "$PUBLIC_IP" "$acme")"
     warn "$LE_LINE"
-    last="$(journalctl -u taskdesk-headscale -n 200 --no-pager 2>/dev/null | grep -iE 'acme|certificate|tls' | tail -1 | cut -c1-240 || true)"
+    last="$(printf '%s\n' "$acme" | tail -1 | cut -c1-240)"
     [ -z "$last" ] || info "Headscale says: $last"
     setup_report info "current=$LE_LINE"
   fi
