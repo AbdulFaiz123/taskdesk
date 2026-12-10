@@ -99,7 +99,6 @@ const DE = {
   'Right Control (⌃)': 'Rechte Control-Taste (⌃)',
   'Dictation key 🎤 (Logitech)': 'Diktiertaste 🎤 (Logitech)',
   'Set Key… (press it)': 'Taste festlegen … (drück sie)',
-  'AI Clean-up': 'KI-Aufräumen',
   Microphone: 'Mikrofon',
   'Automatic (built-in, not AirPods)': 'Automatisch (eingebautes, nicht AirPods)',
   'System Default': 'Systemstandard',

@@ -47,7 +47,7 @@ export type McpSettings = { rules: McpRule[]; default: string[] | null };
 /** githubStar: the GitHub star prompt (web/StarPrompt.tsx) is over for this person: they closed it or starred. Each person's own. */
 /** appsBoxClosed: the person closed the apps box (web/AppsBox.tsx) for good. Each person's own. */
 /** voice: voice input in the apps: the mic and ⌃⌥R (voice messages), hold fn in the Mac app (dictation), the iPhone's mic.
- *  Off for a person who dictates with another tool (Wispr Flow, macOS dictation). Each person's own, on by default. */
+ *  Off for a person who dictates with another tool (e.g. macOS dictation). Each person's own, on by default. */
 /** bugOffers: Taskdesk offers to send a bug report to the Taskdesk team when it hits an error (bugreport.ts). Each person's
  *  own, on by default; the card's "Never ask" and ⌘K turn it off. Manual reports always work. */
 /** careRepair: the first failure of a scheduled job starts a repair turn in its task at once (care.ts). Each person's

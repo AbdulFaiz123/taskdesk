@@ -103,13 +103,15 @@ async function startMic(deviceId, tried = []) {
   let myStream, myCtx;
   const stale = () => run !== micRun;
   try {
-    // The input picked in the menu; else not the AirPods (or another Bluetooth headset) when the computer has a wired
-    // microphone: see micpick.cjs.
+    // The input picked by name in the menu; else the first connected one of Settings › Voice › Microphone; else not
+    // the AirPods (or another Bluetooth headset) when the computer has a wired microphone: see micpick.cjs. "System
+    // Default" in the menu: always the system's input.
     if (!deviceId && mic !== 'system') {
       const devices = await navigator.mediaDevices.enumerateDevices().catch(() => []);
       if (stale()) return;
       dict.devices(micpick.inputLabels(devices));
-      const pick = micpick.chosenDevice(devices, mic !== 'auto' && mic) || micpick.preferredDevice(devices);
+      const first = micOrder.length ? micpick.firstMic(micOrder, devices) : null;
+      const pick = micpick.chosenDevice(devices, mic !== 'auto' && mic) || (first ? { deviceId: first } : null) || micpick.preferredDevice(devices);
       if (pick) deviceId = pick.deviceId;
     }
     const remembered = goodDevice && !(mic !== 'system' && micpick.wireless(goodLabel)) ? { deviceId: { ideal: goodDevice } } : {};
@@ -158,8 +160,11 @@ function closeMic(m = { stream, ctx, src, node }) {
   if (m.ctx === ctx) ctx = stream = node = src = null;
 }
 
-dict.on('dict:start', ({ mode, mic: m }) => {
+// Settings › Voice › Microphone: the person's order on this computer (labels; micpick.firstMic).
+let micOrder = [];
+dict.on('dict:start', ({ mode, mic: m, mics }) => {
   mic = typeof m === 'string' && m ? m : 'auto';
+  micOrder = Array.isArray(mics) ? mics : [];
   pill.className = 'pill on';
   modeEl.hidden = mode !== 'free';
   if (!running) {
