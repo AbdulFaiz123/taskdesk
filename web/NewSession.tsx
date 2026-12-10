@@ -305,7 +305,11 @@ export function NewSession({ onCancel, onStart, error: startError, developer = t
       if (files.items.length > 0) return setPrivateError(tr('A private task cannot take attachments yet: remove them, or turn Private off.'));
       // The Mac app starts it in the Mac's own Taskdesk (a folder of the same name under ~/Source there) and opens the private window.
       const pm = picked ?? defaultModel;
-      window.open(`taskdesk://private-task?d=${encodeURIComponent(JSON.stringify({ prompt: text, cwd, model: pm ? (pm.provider === 'claude' || isAutoPick(pm) ? pm.model : 'opus') : '' }))}`);
+      const task = { prompt: text, cwd, model: pm ? (pm.provider === 'claude' || isAutoPick(pm) ? pm.model : 'opus') : '' };
+      const app = (window as Window & { taskdeskApp?: { privateTask?: (t: typeof task) => Promise<boolean> } }).taskdeskApp;
+      // The desktop app's own call; an app from before it still takes the link.
+      if (app?.privateTask) void app.privateTask(task);
+      else window.open(`taskdesk://private-task?d=${encodeURIComponent(JSON.stringify(task))}`);
       write('new-draft', null);
       setPrompt('');
       onCancel();

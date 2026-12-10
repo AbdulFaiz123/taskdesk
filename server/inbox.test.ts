@@ -306,6 +306,10 @@ test('Send is exactly once: a second Send while one runs is refused, nobody chan
   // An agent's recipient is never used for a send in code.
   const mail = (await api('POST', '/api/inbox/sources', { channel: 'email', account: 'once@example.com', connector: 'google-once' })).body.source;
   assert.equal('to' in sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x'), false);
+  // The person's own compose: mode, a message of this thread only, typed recipients on one line.
+  const own = sync.sendInput({ ext: 'g1', messages: [{ id: 'm9', from: 'A', at: 1, text: 'x' }] }, mail, 'x', { mode: 'forward', msg: 'm9', to: 'boss@example.com\r\nBcc: evil@example.com', cc: ' ' });
+  assert.deepEqual([own.mode, own.msg, own.to, 'cc' in own], ['forward', 'm9', 'boss@example.com Bcc: evil@example.com', false]);
+  assert.equal('msg' in sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x', { msg: 'elsewhere' }), false);
   // A send stopped in the middle (a restart) does not block Send for ever.
   inbox.updateThread(null, th.id, { draft: 'again' }, 'person');
   inbox.requestSend(null, th.id);

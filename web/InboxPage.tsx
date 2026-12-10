@@ -1,7 +1,8 @@
 // The Inbox page (docs/inbox.md), like Superhuman: one list of every conversation from every channel (#/inbox, G I);
 // a row opens the whole thread in the middle, with its draft under it, next to that conversation's own session (App.tsx
 // puts its chat on the right). Taskdesk reads the channels itself (server/inboxsync.ts), no agent fills the list. Keys: J/K move, ↵ opens, E done, H snooze, Esc back; in a thread ↵ sends the draft,
-// R edits it, A asks the agent about the thread, J/K the next and previous thread. The rules are in inbox-rules.ts.
+// R replies to the sender, ↵ replies to all, F forwards (like Superhuman), U marks it unread, A asks the agent about
+// the thread, J/K the next and previous thread. Mail shows as it looks (MailBody.tsx). The rules are in inbox-rules.ts.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type InboxAuto, type ProviderStatus } from "./api.ts";
 import { I, RowMark } from "./icons.tsx";
@@ -37,6 +38,12 @@ import {
 import { isTyping } from "./typing.ts";
 import { quote, recordCant, undoable } from "./undo.ts";
 import { getLang, langLocale, t as tMod, useT, useTN } from "./i18n.ts";
+import { HtmlMail, TextMail } from "./MailBody.tsx";
+import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
+
+type MailMsg = NonNullable<Awaited<ReturnType<typeof api.inboxMail>>["messages"]>[number];
+/** What the compose under the thread does: Reply (sender), Reply all, or Forward; `msg` the message it answers. */
+type Compose = { mode: "reply" | "all" | "forward"; msg?: string; to?: string; cc?: string; edited?: boolean };
 
 /** Dates and times: German in German, else the browser's own (as before). */
 const loc = (): string | string[] => (getLang() === "en" ? [] : langLocale());
@@ -804,7 +811,13 @@ export function InboxThreadPane(props: {
   // Messages the person clicked open (folded ones), per thread.
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const [unfold, setUnfold] = useState(false);
+  // Mail as it looks (HTML, recipients, attachments), read from Gmail when the thread opens; null until then.
+  const [mail, setMail] = useState<Map<string, MailMsg> | null>(null);
+  const [compose, setCompose] = useState<Compose>({ mode: "all" });
+  const [fwdText, setFwdText] = useState("");
+  const [details, setDetails] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  const toBox = useRef<HTMLInputElement>(null);
   const bottom = useRef<HTMLDivElement>(null);
   // J/K and the next conversation after Done or Send stay in the view and channel picked in the list.
   const list = useMemo(() => {
@@ -820,7 +833,24 @@ export function InboxThreadPane(props: {
     setError(null);
     setOpened(new Set());
     setUnfold(false);
+    setMail(null);
+    setCompose({ mode: "all" });
+    setFwdText("");
+    setDetails(null);
   }, [id]);
+  const isMail = source?.channel === "email" && !!source.connector;
+  const msgCount = full?.messages.length ?? 0;
+  useEffect(() => {
+    if (!isMail || !msgCount) return;
+    let live = true;
+    api.inboxMail(id).then(
+      (r) => live && r.ok && setMail(new Map((r.messages ?? []).map((m) => [m.id, m]))),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [id, isMail, msgCount]);
   // The agent's reply box focuses itself when its chat opens; in the Inbox the keys belong to the thread first
   // (J/K, E, H, ⌘↵). A click into the agent's box still types there.
   useEffect(() => {
@@ -873,12 +903,30 @@ export function InboxThreadPane(props: {
   const reopen = useCallback((tid: string) => () => onOpen(tid), [onOpen]);
   const sendIt = useCallback(() => {
     if (!t) return;
+    const via = source ? channelName(source.channel) : tr("the channel");
+    if (compose.mode === "forward") {
+      const to = (compose.to ?? "").trim();
+      if (!to.includes("@")) return flash(tr("Name who to forward it to.")), toBox.current?.focus();
+      setPosting(true);
+      api.inboxSend(t.id, fwdText, { mode: "forward", msg: compose.msg, to, cc: compose.cc }).then(
+        (r) => {
+          setPosting(false);
+          setFull(r);
+          setFwdText("");
+          setCompose({ mode: "all" });
+          cant(tr("Forwarded {name}", { name: quote(t.subject || who(t)) }), tr("It went out already."));
+          flash(tr("Forwarded to {who}", { who: to }));
+        },
+        (e: Error) => (setPosting(false), flash(e.message)),
+      );
+      return;
+    }
     const text = draft.trim();
     if (!text) return flash(tr("Nothing to send: write a reply or ask the agent for a draft."));
     setDirty(false);
     setPosting(true);
-    const via = source ? channelName(source.channel) : tr("the channel");
-    api.inboxSend(t.id, text).then(
+    const how = isMail ? { mode: compose.mode, msg: compose.msg, ...(compose.edited ? { to: compose.to, cc: compose.cc } : {}) } : undefined;
+    api.inboxSend(t.id, text, how).then(
       (r) => {
         setPosting(false);
         // Gmail and Slack answer with the result at once; other channels hand it to the agent ("sending").
@@ -888,7 +936,7 @@ export function InboxThreadPane(props: {
       },
       (e: Error) => (setPosting(false), flash(e.message)),
     );
-  }, [t, draft, source, flash, goNext, tr]);
+  }, [t, draft, source, flash, goNext, tr, compose, fwdText, isMail]);
   const saveDraft = useCallback(() => {
     if (!t || !dirty) return;
     const old = t.draft?.text ?? null;
@@ -919,6 +967,16 @@ export function InboxThreadPane(props: {
     },
     [t, flash, tr],
   );
+  // Reply (R), Reply all (↵), Forward (F), from the thread or one message's own buttons.
+  const startCompose = useCallback((mode: Compose["mode"], msg?: string) => {
+    setCompose({ mode, msg });
+    window.setTimeout(() => (mode === "forward" ? toBox.current : box.current)?.focus(), 0);
+  }, []);
+  const markUnread = useCallback(() => {
+    if (!t) return;
+    putAway(t, tr("Marked unread"), { unread: true }, reopen(t.id)).then(() => flash(tr("Marked unread"), { undo: true }), (e: Error) => flash(e.message));
+    props.onBack();
+  }, [t, flash, reopen, props, tr]);
   const researchNow = useCallback(() => {
     if (!t) return;
     api.inboxResearch(t.id).then(
@@ -935,6 +993,11 @@ export function InboxThreadPane(props: {
         e.stopPropagation();
       };
       // In the draft: ⌘↵ sends, Esc leaves the box (and saves).
+      if (document.activeElement === toBox.current || (document.activeElement as HTMLElement | null)?.classList.contains("ib-cc-in")) {
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) return take(), sendIt();
+        if (e.key === "Escape") return take(), (document.activeElement as HTMLElement).blur();
+        return;
+      }
       if (document.activeElement === box.current) {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) return take(), sendIt();
         if (e.key === "Escape") return take(), saveDraft(), box.current?.blur();
@@ -942,6 +1005,7 @@ export function InboxThreadPane(props: {
       }
       // ⌘↵ sends from anywhere in the thread; a plain ↵ never sends (one ↵ opens the thread, a second must not send it).
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !typing() && t?.draft && t.draft.state !== "sending") return take(), sendIt();
+      if (e.key === "R" && e.shiftKey && !typing() && !e.metaKey && !e.ctrlKey) return take(), startCompose("all");
       if (typing() || e.metaKey || e.ctrlKey || e.altKey) return;
       if (snoozing) {
         const n = Number(e.key);
@@ -962,14 +1026,17 @@ export function InboxThreadPane(props: {
       const i = list.findIndex((x) => x.id === id);
       if (k === "j") return take(), list[i + 1] && props.onOpen(list[i + 1].id);
       if (k === "k") return take(), i > 0 && props.onOpen(list[i - 1].id);
-      if (k === "r") return take(), box.current?.focus();
+      if (k === "r") return take(), startCompose(isMail ? "reply" : "all");
+      if (k === "Enter" && !props.inList) return take(), startCompose("all");
+      if (k === "f" && isMail) return take(), startCompose("forward");
+      if (k === "u") return take(), markUnread();
       if (k === "e") return take(), done();
       if (k === "h") return take(), setSnoozing(true);
       if (k === "a") return take(), ask();
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [list, id, t, snoozing, sendIt, saveDraft, done, ask, goNext, flash, props, reopen]);
+  }, [list, id, t, snoozing, sendIt, saveDraft, done, ask, goNext, flash, props, reopen, startCompose, markUnread, isMail]);
 
   if (!t) {
     return (
@@ -1000,7 +1067,89 @@ export function InboxThreadPane(props: {
     const last = [...shown].reverse().find((m) => !m.fromMe);
     return last ? tr("To: {who}", { who: last.from.replace(/\s*<.*>$/, "") }) : "";
   })();
-  const msg = (m: (typeof shown)[number]) => (
+  const me = source ? [source.account] : [];
+  const nameOf = (m: InboxMessage) => (m.fromMe ? tr("Me") : m.from.replace(/\s*<.*>$/, ""));
+  const mailMsg = (m: InboxMessage) => mail?.get(m.id);
+  const msg = (m: (typeof shown)[number]) => {
+    const mm = mailMsg(m);
+    if (isMail) {
+      // Like Superhuman: "Jakob Hölterhoff to Reiner, Stefanie & Me", reply / reply all / forward and the time on the right.
+      const rcpt = recipientsLine(mm?.to ?? m.to, mm?.cc, me, tr("Me"));
+      const open = details === m.id;
+      return (
+        <article key={m.id} className={`ib-msg ib-mail ${m.fromMe ? "me" : ""}`}>
+          <div className="ib-msg-main">
+            <header className="ib-mh">
+              <button /* design-lint: allow the message head itself opens the addresses */ type="button" className="ib-mh-who" onClick={() => setDetails(open ? null : m.id)} aria-expanded={open} data-tip={tr("Show the addresses")}>
+                <b>{nameOf(m)}</b>
+                {rcpt && <span className="ib-mh-to">{tr("to {who}", { who: rcpt })}</span>}
+              </button>
+              <span className="ib-sp" />
+              <span className="ib-macts">
+                <IconButton size="sm" label={tr("Reply")} tip={tr("Reply · R")} onClick={() => startCompose("reply", m.id)}>
+                  <I.reply />
+                </IconButton>
+                <IconButton size="sm" label={tr("Reply all")} tip={tr("Reply all · ↵")} onClick={() => startCompose("all", m.id)}>
+                  <I.replyAll />
+                </IconButton>
+                <IconButton size="sm" label={tr("Forward##mail")} tip={tr("Forward · F")} onClick={() => startCompose("forward", m.id)}>
+                  <I.mailForward />
+                </IconButton>
+              </span>
+              {m.url ? (
+                <a className="ib-at" href={m.url} target="_blank" rel="noreferrer" title={new Date(m.at).toLocaleString(loc())}>
+                  {timeFull(m.at, now)}
+                </a>
+              ) : (
+                <span className="ib-at" title={new Date(m.at).toLocaleString(loc())}>
+                  {timeFull(m.at, now)}
+                </span>
+              )}
+            </header>
+            {open && (
+              <dl className="ib-mdetails">
+                <dt>{tr("From")}</dt>
+                <dd>{mm?.from || m.from}</dd>
+                {(mm?.to ?? m.to) && (
+                  <>
+                    <dt>{tr("To")}</dt>
+                    <dd>{parseAddrs(mm?.to ?? m.to).map(formatAddr).join(", ")}</dd>
+                  </>
+                )}
+                {mm?.cc && (
+                  <>
+                    <dt>{tr("Cc")}</dt>
+                    <dd>{parseAddrs(mm.cc).map(formatAddr).join(", ")}</dd>
+                  </>
+                )}
+                <dt>{tr("Date")}</dt>
+                <dd>{new Date(m.at).toLocaleString(loc())}</dd>
+              </dl>
+            )}
+            {mm?.html ? <HtmlMail html={mm.html} /> : <TextMail text={readable(mm?.text || m.text)} />}
+            {mm?.files.length ? (
+              <div className="ib-files">
+                {mm.files.map((f, i) => (
+                  <span key={`${f.name}-${i}`} className="ib-file" title={f.mime}>
+                    <I.clip /> {f.name}
+                    {f.size ? <span className="muted"> · {fileSize(f.size)}</span> : null}
+                  </span>
+                ))}
+              </div>
+            ) : m.files?.length ? (
+              <div className="ib-files">
+                {m.files.map((f) => (
+                  <span key={f} className="ib-file">
+                    <I.clip /> {f}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </article>
+      );
+    }
+    return (
     <article key={m.id} className={`ib-msg ${m.fromMe ? "me" : ""} ${m.depth ? "reply" : ""} ${target?.id === m.id ? "target" : ""}`}>
       <Avatar name={m.from} me={m.fromMe} />
       <div className="ib-msg-main">
@@ -1018,7 +1167,7 @@ export function InboxThreadPane(props: {
             </span>
           )}
         </header>
-        <div className="ib-body">{readable(m.text)}</div>
+        <TextMail text={readable(m.text)} />
         {m.files?.length ? (
           <div className="ib-files">
             {m.files.map((f) => (
@@ -1030,7 +1179,15 @@ export function InboxThreadPane(props: {
         ) : null}
       </div>
     </article>
-  );
+    );
+  };
+  // The compose's recipients: what the person typed, else the answered message's sender (Reply) or everyone (Reply all).
+  const answered = (compose.msg && shown.find((m) => m.id === compose.msg)) || [...shown].reverse().find((m) => !m.fromMe) || shown.at(-1);
+  const worked = answered && compose.mode !== "forward" ? replyRecipients(mailMsg(answered)?.from || answered.from, mailMsg(answered)?.to ?? answered.to, mailMsg(answered)?.cc, me, compose.mode === "all") : { to: "", cc: "" };
+  const cTo = compose.edited || compose.mode === "forward" ? (compose.to ?? "") : worked.to;
+  const cCc = compose.edited || compose.mode === "forward" ? (compose.cc ?? "") : worked.cc;
+  const editRcpt = (f: { to?: string; cc?: string }) => setCompose((c) => ({ ...c, to: cTo, cc: cCc, ...f, edited: true }));
+  const fwd = compose.mode === "forward";
   return (
     <section className="ib-thread" aria-label={tr("Conversation")}>
       <header className="ib-thread-head">
@@ -1042,6 +1199,22 @@ export function InboxThreadPane(props: {
             <I.external />
           </a>
         )}
+        {isMail && (
+          <>
+            <IconButton label={tr("Reply")} tip={tr("Reply · R")} onClick={() => startCompose("reply")}>
+              <I.reply />
+            </IconButton>
+            <IconButton label={tr("Reply all")} tip={tr("Reply all · ↵")} onClick={() => startCompose("all")}>
+              <I.replyAll />
+            </IconButton>
+            <IconButton label={tr("Forward##mail")} tip={tr("Forward · F")} onClick={() => startCompose("forward")}>
+              <I.mailForward />
+            </IconButton>
+          </>
+        )}
+        <IconButton label={tr("Mark unread")} tip={tr("Mark unread · U")} onClick={markUnread}>
+          <I.mailUnread />
+        </IconButton>
         <Button variant="ghost" size="sm" onClick={() => setSnoozing((x) => !x)} tip={tr("Snooze · H")} kbd="H">
           <I.clock /> <span className="ib-btn-label">{tr("Snooze")}</span></Button>
         <Button variant="ghost" size="sm" onClick={done} tip={tr("Done · E")} kbd="E">
@@ -1093,7 +1266,7 @@ export function InboxThreadPane(props: {
         </div>
         <div className={`ib-draft ${t.draft?.state === "failed" ? "failed" : ""} ${t.draft ? "" : "empty"}`}>
           <div className="ib-draft-head">
-            <span className="ib-tag draft">{t.draft ? (t.draft.by === "person" ? tr("Your draft") : tr("Draft")) : tr("Reply")}</span>
+            {(t.draft || !isMail) && <span className="ib-tag draft">{t.draft ? (t.draft.by === "person" ? tr("Your draft") : tr("Draft")) : tr("Reply")}</span>}
             {t.draft?.by === "agent" && (
               <span className="ib-by">
                 {tr("by its agent")}
@@ -1102,7 +1275,38 @@ export function InboxThreadPane(props: {
             )}
             {t.draft?.state === "failed" && <span className="ib-err">{tr("Not sent: {error}", { error: t.draft.error ?? "" })}</span>}
           </div>
-          {toWho && <div className="ib-draft-to muted">{toWho}</div>}
+          {isMail ? (
+            <div className="ib-compose">
+              <div className="ib-compose-modes" role="tablist" aria-label={tr("Reply")}>
+                {(
+                  [
+                    ["reply", tr("Reply"), "R", <I.reply key="r" />],
+                    ["all", tr("Reply all"), "↵", <I.replyAll key="a" />],
+                    ["forward", tr("Forward##mail"), "F", <I.mailForward key="f" />],
+                  ] as const
+                ).map(([mode, label, key, icon]) => (
+                  <button /* design-lint: allow compose tabs with icon and label, like Superhuman */ key={mode} type="button" role="tab" aria-selected={compose.mode === mode} className={`ib-mode ${compose.mode === mode ? "on" : ""}`} onClick={() => startCompose(mode, compose.msg)} data-tip={`${label} · ${key}`}>
+                    {icon} {label}
+                  </button>
+                ))}
+                {compose.msg && answered && answered.id !== [...shown].reverse().find((m) => !m.fromMe)?.id && (
+                  <span className="muted ib-compose-of">{tr("to the message of {who} · {when}", { who: nameOf(answered), when: timeFull(answered.at, now) })}</span>
+                )}
+              </div>
+              <label className="ib-rcpt-row">
+                <span>{tr("To")}</span>
+                <input ref={toBox} value={cTo} onChange={(e) => editRcpt({ to: e.target.value })} placeholder={fwd ? tr("Name or address") : ""} spellCheck={false} />
+              </label>
+              {(cCc || compose.edited) && (
+                <label className="ib-rcpt-row">
+                  <span>{tr("Cc")}</span>
+                  <input className="ib-cc-in" value={cCc} onChange={(e) => editRcpt({ cc: e.target.value })} spellCheck={false} />
+                </label>
+              )}
+            </div>
+          ) : (
+            toWho && <div className="ib-draft-to muted">{toWho}</div>
+          )}
           {t.researching && !t.draft && (
             <div className="ib-working">
               <span className="ib-dots" aria-hidden>
@@ -1120,6 +1324,16 @@ export function InboxThreadPane(props: {
               {props.asking && <span className="ib-waits-card">{tr("Answer on its card on the right (1–9).")}</span>}
             </div>
           )}
+          {fwd ? (
+            <>
+              <textarea ref={box} value={fwdText} disabled={posting} placeholder={tr("Add a note (optional)")} onChange={(e) => setFwdText(e.target.value)} rows={Math.min(12, Math.max(2, fwdText.split("\n").length + 1))} />
+              {answered && (
+                <div className="ib-fwd-of muted">
+                  <I.mailForward /> {tr("Forwarded message from {who} · {when}", { who: nameOf(answered), when: timeFull(answered.at, now) })}
+                </div>
+              )}
+            </>
+          ) : (
           <textarea
             ref={box}
             value={draft}
@@ -1129,10 +1343,15 @@ export function InboxThreadPane(props: {
             onBlur={saveDraft}
             rows={Math.min(18, Math.max(3, draft.split("\n").length + 1))}
           />
+          )}
           <div className="ib-draft-acts">
-            <Button variant="primary" size="sm" disabled={sending || !draft.trim()} onClick={sendIt} tip={tr("Send · ⌘↵")} kbd="⌘↵">
-              {sending ? tr("Sending…") : t.draft?.state === "failed" ? tr("Send again") : tr("Send")}</Button>
-            {t.draft ? (
+            <Button variant="primary" size="sm" disabled={fwd ? posting || !cTo.includes("@") : sending || !draft.trim()} onClick={sendIt} tip={tr("Send · ⌘↵")} kbd="⌘↵">
+              {fwd ? (posting ? tr("Sending…") : tr("Forward##mail")) : sending ? tr("Sending…") : t.draft?.state === "failed" ? tr("Send again") : tr("Send")}</Button>
+            {fwd ? (
+              <Button variant="ghost" size="sm" onClick={() => (setCompose({ mode: "all" }), setFwdText(""))}>
+                {tr("Cancel")}
+              </Button>
+            ) : t.draft ? (
               <>
                 <Button variant="ghost" size="sm" onClick={() => tell("Make the draft shorter, same style.")}>
                   {tr("Shorter")}

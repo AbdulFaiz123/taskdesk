@@ -8,10 +8,16 @@ export function readable(opts?: { fetcher?: typeof fetch; dir?: string }): Promi
 export function runSync(input: { sources: SyncSource[] }, opts?: { fetcher?: typeof fetch; dir?: string; now?: number }): Promise<{ results: SyncResult[] }>;
 export function adapterOf(src: { channel: string }, c: { recipe?: string } | null | undefined): 'gmail' | 'slack' | null;
 export function inboxSyncCommand(): Promise<void>;
-export type SendInput = { channel: string; connector?: string; account?: string; text: string; ext?: string; channelId?: string; threadTs?: string | null; to?: string };
+export type SendInput = { channel: string; connector?: string; account?: string; text: string; ext?: string; channelId?: string; threadTs?: string | null; to?: string; /** Gmail: reply (sender only), all (default) or forward */ mode?: 'reply' | 'all' | 'forward'; /** Gmail: the message it answers or forwards */ msg?: string; cc?: string };
 export type SendResult = { ok: boolean; messageId?: string; url?: string; to?: string[]; error?: string; unsupported?: boolean };
 export function sendReply(s: SendInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<SendResult>;
-export function gmailReply(th: unknown, me: string, text: string, to?: string): { raw: string; to: string[]; cc: string[] };
+export function gmailReply(th: unknown, me: string, text: string, to?: string, opts?: { mode?: 'reply' | 'all' | 'forward'; msg?: string; cc?: string }): { raw: string; to: string[]; cc: string[] };
+export function forwardBlock(m: unknown): string;
+export type MailFile = { name: string; size: number; mime: string };
+export type MailMessage = { id: string; html?: string; text?: string; from: string; to?: string; cc?: string; files: MailFile[] };
+export type MailInput = { channel: string; connector?: string; account?: string; ext: string };
+export function readMail(a: MailInput, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<{ ok: boolean; messages?: MailMessage[]; error?: string; unsupported?: boolean }>;
+export function mailParts(payload: unknown): { html: string | null; text: string | null; files: (MailFile & { id?: string })[]; inline: (MailFile & { id?: string; cid: string })[] };
 export function splitAddresses(v: string): string[];
 export type MirrorAction = 'archive' | 'inbox' | 'read' | 'unread';
 export type MirrorInput = { channel: string; connector?: string; account?: string; ext: string; action: MirrorAction; ts?: string };

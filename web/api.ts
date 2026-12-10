@@ -589,7 +589,8 @@ const rawApi = {
   inboxSaveStyle: (sourceId: string, result: { style: string; samples: number } | { error: string }) => call<InboxSource>('POST', `/api/inbox/sources/${sourceId}/style`, result),
   inboxUpsertThread: (thread: { source: string; ext: string; subject?: string; url?: string; people?: string[]; summary?: string; state?: string; draft?: { text: string; note?: string } | string | null; messages?: { id: string; from: string; fromMe?: boolean; at: number | string; text: string; to?: string; reply?: string; url?: string }[] }) => call<InboxThread>('POST', '/api/inbox/threads', thread),
   inboxEditThread: (threadId: string, fields: { state?: string; draft?: string | null; unread?: boolean; snoozeUntil?: number | null; summary?: string }) => call<InboxThread>('POST', `/api/inbox/threads/${threadId}`, fields),
-  inboxSend: (threadId: string, text?: string) => call<InboxThread>('POST', `/api/inbox/threads/${threadId}/send`, { text }),
+  inboxSend: (threadId: string, text?: string, how?: { mode?: 'reply' | 'all' | 'forward'; msg?: string; to?: string; cc?: string }) => call<InboxThread>('POST', `/api/inbox/threads/${threadId}/send`, { text, ...how }),
+  inboxMail: (threadId: string) => call<{ ok: boolean; messages?: { id: string; html?: string; text?: string; from: string; to?: string; cc?: string; files: { name: string; size: number; mime: string }[] }[]; error?: string; unsupported?: boolean }>('GET', `/api/inbox/threads/${threadId}/mail`),
   inboxSent: (threadId: string, result: { messageId?: string; url?: string } | { error: string }) => call<InboxThread>('POST', `/api/inbox/threads/${threadId}/sent`, result),
   inboxRemoveThread: (threadId: string) => call<{ ok: boolean }>('DELETE', `/api/inbox/threads/${threadId}`),
   /** `cards`: also my done cards' to-dos (they are issues too; older phone apps leave them out). */

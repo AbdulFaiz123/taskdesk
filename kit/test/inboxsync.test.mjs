@@ -229,6 +229,43 @@ test('gmailReply: reply all to the newest message from someone else, never to me
   assert.match(Buffer.from(s.gmailReply({ messages: [{ id: 'u', labelIds: ['INBOX'], payload: { headers: [h('From', 'a@example.com'), h('Subject', 'Grüße aus Köln')] } }] }, 'me@example.com', 'x').raw, 'base64url').toString('utf8'), /^Subject: =\?UTF-8\?B\?/m)
 })
 
+test('gmailReply modes: Reply only to the sender, Forward with its block, typed Cc, a picked message', () => {
+  const h = (n, v) => ({ name: n, value: v })
+  const b = t => Buffer.from(t, 'utf8').toString('base64url')
+  const th = { messages: [
+    { id: 'a', labelIds: ['INBOX'], payload: { mimeType: 'text/plain', body: { data: b('Erste Mail') }, headers: [h('From', 'Jane <jane@example.com>'), h('To', 'me@example.com, max@example.com'), h('Subject', 'Pilot'), h('Date', 'Mon, 1 Dec 2026 10:00:00 +0100'), h('Message-ID', '<a@mail>')] } },
+    { id: 'c', labelIds: ['INBOX'], payload: { mimeType: 'text/plain', body: { data: b('Zweite') }, headers: [h('From', 'Max <max@example.com>'), h('To', 'me@example.com'), h('Cc', 'jane@example.com'), h('Subject', 'Re: Pilot'), h('Message-ID', '<c@mail>')] } },
+  ] }
+  const dec = r => Buffer.from(r.raw, 'base64url').toString('utf8')
+  const body = r => Buffer.from(dec(r).split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8')
+  const one = s.gmailReply(th, 'me@example.com', 'ok', undefined, { mode: 'reply' })
+  assert.deepEqual([one.to, one.cc], [['Max <max@example.com>'], []])
+  const picked = s.gmailReply(th, 'me@example.com', 'ok', undefined, { mode: 'all', msg: 'a' })
+  assert.deepEqual([picked.to, picked.cc], [['Jane <jane@example.com>'], ['max@example.com']])
+  assert.match(dec(picked), /^In-Reply-To: <a@mail>$/m)
+  const typed = s.gmailReply(th, 'me@example.com', 'ok', 'boss@example.com', { cc: 'x@example.com, me@example.com' })
+  assert.deepEqual([typed.to, typed.cc], [['boss@example.com'], ['x@example.com']])
+  assert.throws(() => s.gmailReply(th, 'me@example.com', 'fyi', undefined, { mode: 'forward' }), /forward it to/)
+  const fwd = s.gmailReply(th, 'me@example.com', 'FYI', 'boss@example.com', { mode: 'forward', msg: 'a' })
+  assert.match(dec(fwd), /^Subject: Fwd: Pilot$/m)
+  assert.deepEqual(fwd.cc, [])
+  assert.match(body(fwd), /^FYI\r\n\r\n---------- Forwarded message ---------\r\nFrom: Jane <jane@example.com>\r\nDate: Mon, 1 Dec 2026/)
+  assert.match(body(fwd), /Erste Mail$/)
+})
+
+test('mailParts: HTML, plain text, attachments and inline images apart', () => {
+  const b = t => Buffer.from(t, 'utf8').toString('base64url')
+  const p = s.mailParts({ mimeType: 'multipart/mixed', parts: [
+    { mimeType: 'multipart/alternative', parts: [{ mimeType: 'text/plain', body: { data: b('hi') } }, { mimeType: 'text/html', body: { data: b('<p>hi<img src="cid:logo"></p>') } }] },
+    { mimeType: 'image/png', filename: 'logo.png', headers: [{ name: 'Content-ID', value: '<logo>' }, { name: 'Content-Disposition', value: 'inline' }], body: { attachmentId: 'A1', size: 900 } },
+    { mimeType: 'application/pdf', filename: 'Vertrag.pdf', headers: [{ name: 'Content-Disposition', value: 'attachment' }], body: { attachmentId: 'A2', size: 52000 } },
+  ] })
+  assert.equal(p.text, 'hi')
+  assert.match(p.html, /cid:logo/)
+  assert.deepEqual(p.inline.map(x => [x.cid, x.id]), [['logo', 'A1']])
+  assert.deepEqual(p.files, [{ name: 'Vertrag.pdf', size: 52000, mime: 'application/pdf' }])
+})
+
 test('sendReply: Gmail into the same thread, Slack always as a thread reply, errors named', async () => {
   fs.writeFileSync(path.join(dir, 'connectors.json'), JSON.stringify({ connectors: {
     'google-work': { recipe: 'google', type: 'stdio', email: 'me@example.com', env: { USER_GOOGLE_EMAIL: 'me@example.com', WORKSPACE_MCP_CREDENTIALS_DIR: '${TASKDESK_KIT_HOME}/google' } },

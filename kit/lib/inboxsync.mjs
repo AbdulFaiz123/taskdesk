@@ -662,34 +662,48 @@ export function splitAddresses(v) {
 const mimeWord = s => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${Buffer.from(s, 'utf8').toString('base64')}?=`)
 const noBreaks = s => String(s ?? '').replace(/[\r\n]+/g, ' ').trim()
 
+/** Gmail's plain-text "Forwarded message" block of one message (headers + body), as Gmail writes it. Pure. */
+export function forwardBlock(m) {
+  const h = n => noBreaks(header(m?.payload, n))
+  const lines = ['---------- Forwarded message ---------', `From: ${h('From')}`, `Date: ${h('Date')}`, `Subject: ${h('Subject')}`, `To: ${h('To')}`]
+  if (h('Cc')) lines.push(`Cc: ${h('Cc')}`)
+  return `${lines.join('\n')}\n\n${bodyOf(m?.payload) || tidyText(decodeEntities(m?.snippet ?? ''))}`
+}
+
 /**
- * The reply to a Gmail thread, like "Reply all": to the newest message from someone else (its Reply-To, else From),
- * the others it went to in Cc (never the person), "Re: " subject, In-Reply-To and References, so it lands in the same
- * thread for everyone. `to` (a draft's own recipient) replaces the To. Pure, tested.
+ * The reply to a Gmail thread. `mode` "all" (default, like "Reply all"): to the newest message from someone else (its
+ * Reply-To, else From), the others it went to in Cc (never the person). "reply": only its sender. "forward": to `to`
+ * (required), "Fwd: " subject, the text with the message's forwarded block below it. `msg` picks the message (default
+ * the newest from someone else). "Re: " subject, In-Reply-To and References keep it in the same thread for everyone.
+ * `to` / `cc` (recipients the person typed) replace the ones worked out. Pure, tested.
  */
-export function gmailReply(th, me, text, to) {
+export function gmailReply(th, me, text, to, opts = {}) {
   const msgs = th?.messages ?? []
   if (!msgs.length) throw new Error('the mail thread is empty or gone')
+  const mode = opts.mode === 'reply' || opts.mode === 'forward' ? opts.mode : 'all'
   const mine = m => (m.labelIds ?? []).includes('SENT') || parseAddress(header(m.payload, 'From')).email === me
-  const last = [...msgs].reverse().find(m => !mine(m)) ?? msgs.at(-1)
+  const last = (opts.msg && msgs.find(m => m.id === opts.msg)) || [...msgs].reverse().find(m => !mine(m)) || msgs.at(-1)
   const h = n => noBreaks(header(last.payload, n))
   const key = a => parseAddress(a).email
+  const typedCc = opts.cc ? splitAddresses(noBreaks(opts.cc)).filter(a => key(a) && key(a).includes('@')) : null
   // Reply to all, never to the person themselves (their own newest message: its recipients again, as Gmail does).
-  let primary = (to ? splitAddresses(noBreaks(to)) : splitAddresses(h('Reply-To') || h('From'))).filter(a => key(a) && key(a) !== me)
-  if (!primary.length && !to) primary = splitAddresses(h('To')).filter(a => key(a) && key(a) !== me)
+  let primary = (to ? splitAddresses(noBreaks(to)) : mode === 'forward' ? [] : splitAddresses(h('Reply-To') || h('From'))).filter(a => key(a) && key(a) !== me)
+  if (!primary.length && !to && mode !== 'forward') primary = splitAddresses(h('To')).filter(a => key(a) && key(a) !== me)
   const seen = new Set([me, ...primary.map(key)])
   const cc = []
-  for (const a of to ? [] : [...splitAddresses(h('To')), ...splitAddresses(h('Cc'))]) {
+  for (const a of typedCc ?? (to || mode !== 'all' ? [] : [...splitAddresses(h('To')), ...splitAddresses(h('Cc'))])) {
     const k = key(a)
     if (!k || seen.has(k)) continue
     seen.add(k)
     cc.push(a)
   }
-  if (!primary.length) throw new Error('no one to reply to in this mail thread')
+  if (!primary.length) throw new Error(mode === 'forward' ? 'name who to forward it to' : 'no one to reply to in this mail thread')
   const subject0 = noBreaks(header(msgs[0].payload, 'Subject'))
-  const subject = /^(re|aw)\s*:/i.test(subject0) ? subject0 : `Re: ${subject0}`
+  const bare = subject0.replace(/^((re|aw|fwd?|wg)\s*:\s*)+/i, '')
+  const subject = mode === 'forward' ? `Fwd: ${bare}` : /^(re|aw)\s*:/i.test(subject0) ? subject0 : `Re: ${subject0}`
   const mid = h('Message-ID') || h('Message-Id')
   const refs = [h('References'), mid].filter(Boolean).join(' ').trim()
+  const body = mode === 'forward' ? `${String(text).trimEnd()}\n\n${forwardBlock(last)}` : String(text)
   const lines = [
     `To: ${primary.join(', ')}`,
     ...(cc.length ? [`Cc: ${cc.join(', ')}`] : []),
@@ -700,7 +714,7 @@ export function gmailReply(th, me, text, to) {
     'Content-Type: text/plain; charset="UTF-8"',
     'Content-Transfer-Encoding: base64',
     '',
-    Buffer.from(String(text).replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/.{76}/g, '$&\r\n'),
+    Buffer.from(body.replace(/\r?\n/g, '\r\n'), 'utf8').toString('base64').replace(/.{76}/g, '$&\r\n'),
   ]
   return { raw: Buffer.from(lines.join('\r\n'), 'utf8').toString('base64url'), to: primary, cc }
 }
@@ -723,8 +737,9 @@ async function sendGmail(s, c, { fetcher, dir }) {
   const get = p => getJson(fetcher, `${GMAIL}${p}`, token)
   const me = String((await get('/profile')).emailAddress ?? s.account ?? '').toLowerCase()
   const meta = ['From', 'To', 'Cc', 'Reply-To', 'Subject', 'Message-ID', 'Message-Id', 'References'].map(n => `metadataHeaders=${n}`).join('&')
-  const th = await get(`/threads/${encodeURIComponent(s.ext)}?format=metadata&${meta}`)
-  const reply = gmailReply(th, me, s.text, s.to)
+  // A forward carries the message's text: the whole thread then (format full).
+  const th = await get(`/threads/${encodeURIComponent(s.ext)}?${s.mode === 'forward' ? 'format=full' : `format=metadata&${meta}`}`)
+  const reply = gmailReply(th, me, s.text, s.to, { mode: s.mode, msg: s.msg, cc: s.cc })
   const sent = await posted(() => getJson(fetcher, `${GMAIL}/messages/send`, token, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ raw: reply.raw, threadId: s.ext }) }))
   return { messageId: sent.id, url: `https://mail.google.com/mail/?authuser=${encodeURIComponent(me)}#all/${sent.threadId ?? s.ext}`, to: [...reply.to, ...reply.cc] }
 }
@@ -807,10 +822,78 @@ export async function mirrorAction(a, { fetcher = fetch, dir = CONFIG_DIR, clock
   }
 }
 
+// ---- reading one mail thread as it looks (the Inbox's thread view) ----
+
+const MAX_HTML = 600_000
+const MAX_INLINE = 400_000
+const MAX_INLINE_N = 8
+
+/** The parts of a Gmail payload: the HTML body, the plain body, attachments and inline images (by Content-ID). Pure. */
+export function mailParts(payload) {
+  const out = { html: null, text: null, files: [], inline: [] }
+  const walk = p => {
+    if (!p) return
+    const type = String(p.mimeType ?? '').toLowerCase()
+    const cid = header(p, 'Content-ID').replace(/^<|>$/g, '')
+    const disp = header(p, 'Content-Disposition').toLowerCase()
+    if (p.filename) {
+      const f = { name: p.filename, size: p.body?.size ?? 0, mime: type, id: p.body?.attachmentId }
+      if (cid && type.startsWith('image/') && !disp.startsWith('attachment')) out.inline.push({ ...f, cid })
+      else out.files.push({ name: f.name, size: f.size, mime: f.mime })
+    } else if (type === 'text/html' && p.body?.data && out.html == null) out.html = b64(p.body.data)
+    else if (type === 'text/plain' && p.body?.data && out.text == null) out.text = b64(p.body.data)
+    for (const c of p.parts ?? []) walk(c)
+  }
+  walk(payload)
+  return out
+}
+
+/** One Gmail thread for the thread view: per message its HTML (inline images as data: addresses), plain text,
+ *  recipients and attachment names. {channel, connector, account, ext} */
+export async function readMail(a, { fetcher = fetch, dir = CONFIG_DIR } = {}) {
+  const c = a.connector ? connectorsOf(dir)[a.connector] : null
+  if (adapterOf(a, c) !== 'gmail') return { ok: false, unsupported: true }
+  try {
+    const token = await googleToken(c, fetcher, dir)
+    const get = p => getJson(fetcher, `${GMAIL}${p}`, token)
+    const th = await get(`/threads/${encodeURIComponent(a.ext)}?format=full`)
+    let budget = MAX_INLINE_N
+    const messages = []
+    for (const m of th.messages ?? []) {
+      const parts = mailParts(m.payload)
+      let html = parts.html && parts.html.length <= MAX_HTML ? parts.html : null
+      if (html) {
+        for (const img of parts.inline) {
+          if (!html.includes(`cid:${img.cid}`) || !img.id || img.size > MAX_INLINE || budget <= 0) continue
+          budget--
+          try {
+            const att = await get(`/messages/${encodeURIComponent(m.id)}/attachments/${encodeURIComponent(img.id)}`)
+            const data = String(att.data ?? '').replace(/-/g, '+').replace(/_/g, '/')
+            html = html.split(`cid:${img.cid}`).join(`data:${img.mime};base64,${data}`)
+          } catch {}
+        }
+      }
+      messages.push({
+        id: m.id,
+        html: html ?? undefined,
+        text: html ? undefined : clip(tidyText(parts.text ?? '')) || undefined,
+        from: header(m.payload, 'From').slice(0, 400),
+        to: header(m.payload, 'To').slice(0, 2000) || undefined,
+        cc: header(m.payload, 'Cc').slice(0, 2000) || undefined,
+        files: parts.files.slice(0, 30),
+      })
+    }
+    return { ok: true, messages }
+  } catch (e) {
+    return { ok: false, error: String(e.message ?? e).slice(0, 300) }
+  }
+}
+
 export async function runSync(input, { fetcher = fetch, dir = CONFIG_DIR, now = Date.now(), clock = Date.now, sleep } = {}) {
   if (input?.list) return readable({ fetcher, dir })
   if (input?.send) return sendReply(input.send, { fetcher, dir })
   if (input?.mirror) return mirrorAction(input.mirror, { fetcher, dir })
+  if (input?.mail) return readMail(input.mail, { fetcher, dir })
   const conns = connectorsOf(dir)
   const results = []
   // One deadline for the whole run, so several Gmail accounts together stay within the server's time for the kit.

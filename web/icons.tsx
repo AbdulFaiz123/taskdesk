@@ -377,6 +377,25 @@ export const I = {
       <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5V20" />
     </Svg>
   ),
+  replyAll: () => (
+    <Svg size={15}>
+      <path d="M8 14 3 9l5-5" />
+      <path d="M12 14 7 9l5-5" />
+      <path d="M7 9h8.5a5.5 5.5 0 0 1 5.5 5.5V20" />
+    </Svg>
+  ),
+  mailForward: () => (
+    <Svg size={15}>
+      <path d="m15 14 5-5-5-5" />
+      <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5V20" />
+    </Svg>
+  ),
+  mailUnread: () => (
+    <Svg size={15}>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <path d="m3 7 9 6 9-6" />
+    </Svg>
+  ),
   fork: () => (
     <Svg size={13}>
       <circle cx="6" cy="5" r="2" />

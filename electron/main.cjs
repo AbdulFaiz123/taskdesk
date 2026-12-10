@@ -914,7 +914,9 @@ function createWindow() {
   });
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (url === 'taskdesk://private') { openPrivate(); return { action: 'deny' }; }
-    if (url.startsWith('taskdesk://private-task?')) { void startPrivateTask(url); return { action: 'deny' }; }
+    // A private task starts only through the IPC call below (from the app's own top page): a link in any frame (a mail
+    // in the Inbox, an agent's message) could otherwise start a session with its own prompt on this computer.
+    if (url.startsWith('taskdesk://private-task?')) { console.log('[private] ignored a private-task link (only the app starts one)'); return { action: 'deny' }; }
     openInBrowser(url);
     return { action: 'deny' };
   });
@@ -1014,14 +1016,16 @@ const privatePage = () => (privateOpenTask ? `${PRIVATE_URL}/?task=${encodeURICo
  * New task › Private (web/NewSession.tsx): start the task in the Mac's own Taskdesk and show it in the private window.
  * The folder: the one of the same name under ~/Source here (the server's paths are not the Mac's), else Auto.
  */
-async function startPrivateTask(url) {
+// New task › Private (web/NewSession.tsx): only the Taskdesk page itself, its top frame (fromTaskdesk).
+ipcMain.handle('private:task', (e, raw) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const d = raw && typeof raw === 'object' ? raw : {};
+  void startPrivateTask({ prompt: String(d.prompt ?? ''), cwd: String(d.cwd ?? ''), model: String(d.model ?? '') });
+  return true;
+});
+
+async function startPrivateTask(d) {
   if (!PRIVATE_URL) return;
-  let d;
-  try {
-    d = JSON.parse(new globalThis.URL(url).searchParams.get('d') || '{}');
-  } catch {
-    return;
-  }
   const prompt = String(d.prompt || '').trim();
   if (!prompt) return;
   const cwd = server.privateCwd(String(d.cwd || 'auto'), os.homedir(), fs.existsSync);
