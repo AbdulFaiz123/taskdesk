@@ -307,6 +307,8 @@
  "Unpinned": "Gelöst",
  "Unremind": "Erinnerung entfernen",
  "Updating…": "Wird aktualisiert…",
+ "Connecting to {host}… Showing the list from {time}.": "Verbinde mit {host}… Gezeigt wird die Liste von {time}.",
+ "Offline · view only. Showing the list from {time}; sending works again when {host} is reachable.": "Offline · nur ansehen. Gezeigt wird die Liste von {time}; Senden geht wieder, wenn {host} erreichbar ist.",
  "Urgent": "Dringend",
  "Usage": "Nutzung",
  "View": "Ansehen",

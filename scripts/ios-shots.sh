@@ -455,6 +455,8 @@ if full; then shot 48-answered-cards 10 -demoOpen demo-answered; fi
 if full; then shot 49-reply-archive 10 -demoOpen demo-reply; fi
 if full; then shot 2-live-view 16 -demoBrowser https://example.com/; fi
 if full; then shot 4-task-list 8; fi
+# The list while the app cannot reach Taskdesk yet: the note says from when the list on screen is.
+shot 4f-task-list-stale 8 -demoStaleList 1
 if full; then voice_shots; fi
 if full; then voice_shots2; fi
 if full; then shot 4b-settings 8 -demoSettings 1; fi

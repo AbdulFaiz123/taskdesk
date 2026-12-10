@@ -412,11 +412,13 @@ struct TaskListView: View {
     @ViewBuilder private var rows: some View {
         picker
         if store.multiplayer { whoseFilter }
-        if store.updating {
+        if !store.offline, let since = store.staleSince() {
+            StaleNote(since: since).listRowBackground(Color.clear).listRowSeparator(.hidden)
+        } else if store.updating {
             Label(tr("Updating…"), systemImage: "arrow.triangle.2.circlepath").font(.footnote).foregroundStyle(Palette.inkMuted)
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if store.offline {
-            OfflineNote().listRowBackground(Color.clear).listRowSeparator(.hidden)
+            OfflineNote(since: store.staleSince()).listRowBackground(Color.clear).listRowSeparator(.hidden)
         } else if let err = store.error {
             Label(err, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(Palette.danger)
                 .listRowBackground(Color.clear).listRowSeparator(.hidden)
