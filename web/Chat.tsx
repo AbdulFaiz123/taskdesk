@@ -614,6 +614,25 @@ export function LinkChips({ links: all }: { links: Link[] }) {
   // Artifacts get their own card above.
   const links = all.filter((l) => !isArtifact(l.url));
   if (!links.length) return null;
+  // A page of Taskdesk itself (#/settings/connectors, #/todos, …): opens here in the app. As a web link it went to a new
+  // window or the server browser, where nothing opened.
+  const own = links.filter((l) => l.url.startsWith("#/"));
+  if (own.length) {
+    const rest = links.filter((l) => !l.url.startsWith("#/"));
+    return (
+      <>
+        <div className="links">
+          {own.map((l) => (
+            <a key={l.url + l.label} href={l.url} className="linkchip" title={l.url}>
+              <I.globe />
+              <span className="lc-label">{l.label}</span>
+            </a>
+          ))}
+        </div>
+        {rest.length > 0 && <LinkChips links={rest} />}
+      </>
+    );
+  }
   // Server mode: a click asks where to open the link (the server browser or the browser on this device), unless the
   // person told it to remember. ⌥-click or a right click always asks.
   if (isServerMode()) return <ChoiceChips links={links} />;

@@ -246,12 +246,12 @@ export const SETUP_ITEMS: SetupItem[] = [
       open: 'connectors',
       label: 'Open connectors',
       steps: [
-        'Server (recommended): phone app › Settings › Protected › Add Google or Microsoft account. Pick read only or with writing.',
+        'Server with protected sign-in set up (the phone app then shows Add Google and Add Microsoft): phone app › Settings › Protected › Protected accounts › Add Google (or Add Microsoft). Pick read only or with writing.',
         'Or an open connector: taskdesk search google (or ms365), then taskdesk add <name>, and sign in.',
       ],
     },
     agent: {
-      how: 'Ask which mail and calendar the person uses (Google or Microsoft, which addresses). Server with the phone paired: recommend protected connectors (the sign-in stays in the phone Keychain, each task asks once with fingerprint or face, read only or with writing): the person adds the account on the phone under Settings › Protected; nothing to install here. Else (a Mac, no phone, or they want it always on): an open connector through the kit (`taskdesk search google` / `ms365`, `taskdesk add <name> --account <a>`), sign-in in the browser.',
+      how: 'Ask which mail and calendar the person uses (Google or Microsoft, which addresses). Protected connectors only when `GET /api/me` says `caps.vault: true` (this server has a Google or Microsoft sign-in set up for them) and the phone is paired: then recommend them (the sign-in stays in the phone Keychain, each task asks once with fingerprint or face, read only or with writing): the person adds the account in the phone app under Settings › Protected › Protected accounts › Add Google (or Add Microsoft); nothing to install here. Without `caps.vault` the phone app shows no Add button there (only "Taskdesk on the server has no sign-in set up for protected accounts yet."): never offer or describe the protected kind then. Else (a Mac, no phone, or they want it always on): an open connector through the kit (`taskdesk search google` / `ms365`, `taskdesk add <name> --account <a>`), sign-in in the browser.',
       you: 'Sign in to the mail account (in the phone app for the protected kind)',
       check: '`GET /api/setup-items`: mail done (a Google or Microsoft connector, or a protected account); one read-only call (list the calendars) works',
     },
