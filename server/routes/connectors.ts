@@ -6,7 +6,7 @@ import { openRouterCallback } from './accounts.ts';
 import { actingPerson } from '../authz.ts';
 import type http from 'node:http';
 import type { Router } from './router.ts';
-import { DEMO, DEMO_SERVERS, json, readBody, requestHost, route } from './router.ts';
+import { DEMO, DEMO_SERVERS, json, meshName, readBody, requestHost, route } from './router.ts';
 import type { Ctx } from '../ctx.ts';
 import { finishCallback, gatewayCallback, gatewayRedirect, takeSignin } from '../oauthcallback.ts';
 import { fromThisMachine, localRefused } from '../identity.ts';
@@ -24,11 +24,19 @@ function me(ctx: Ctx): Person | null {
   return actingPerson(ctx) ?? null;
 }
 
-/** The public name for a sign-in redirect: the one the request came in on, else the first configured one. */
+/**
+ * The public name for a sign-in redirect: the one the request came in on, else the first configured one. Never the
+ * server's name on its Taskdesk network (docs/mesh.md): the desktop app reaches it only through its own proxy, while
+ * the provider sends the system browser back, which cannot resolve that name.
+ */
+export function signinHost(requestHost: string, hosts: string[], mesh: string | null): string | null {
+  const usable = mesh ? hosts.filter((h) => h !== mesh) : hosts;
+  const h = requestHost.toLowerCase();
+  return usable.includes(h) ? h : (usable[0] ?? null);
+}
+
 export function publicHost(req: http.IncomingMessage): string | null {
-  const hosts = publicHosts();
-  const h = requestHost(req).toLowerCase();
-  return hosts.includes(h) ? h : (hosts[0] ?? null);
+  return signinHost(requestHost(req), publicHosts(), meshName());
 }
 
 const fail = (res: http.ServerResponse, e: unknown) => json(res, e instanceof KitError && e.code === null ? 400 : 502, { error: e instanceof Error ? e.message : String(e) });

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { signinResultPage } from './routes/connectors.ts';
+import { signinHost, signinResultPage } from './routes/connectors.ts';
 import { callbackUrl, finishCallback, rememberSignin, takeSignin } from './oauthcallback.ts';
 
 test('only http://localhost callbacks on a free port are opened', () => {
@@ -92,4 +92,19 @@ test('signinResultPage: says how a server-browser sign-in went, in the title too
   assert.match(bad, /<title>Sign-in to &#60;x&#62; failed<\/title>/);
   assert.match(bad, /code &#34;expired&#34; &#38; &#60;b&#62;/);
   assert.doesNotMatch(bad, /<b>|<x>/);
+});
+
+test('a connector sign-in never comes back to the mesh name the system browser cannot resolve', () => {
+  const mesh = 'taskdesk.mesh.internal';
+  const hosts = ['taskdesk.tailxxxx.ts.net', mesh];
+  // The desktop app on the mesh: the redirect goes to the public/tailnet name instead.
+  assert.equal(signinHost('TASKDESK.mesh.internal', hosts, mesh), 'taskdesk.tailxxxx.ts.net');
+  assert.equal(signinHost(mesh, [mesh, 'td.example.com'], mesh), 'td.example.com');
+  // A browser on a public name keeps its own name.
+  assert.equal(signinHost('taskdesk.tailxxxx.ts.net', hosts, mesh), 'taskdesk.tailxxxx.ts.net');
+  // Only the mesh name: no address a browser can open, so no sign-in (instead of a dead link).
+  assert.equal(signinHost(mesh, [mesh], mesh), null);
+  // No mesh: unchanged.
+  assert.equal(signinHost('a.example.com', ['b.example.com', 'a.example.com'], null), 'a.example.com');
+  assert.equal(signinHost('other', ['b.example.com'], null), 'b.example.com');
 });
