@@ -1818,6 +1818,8 @@ export function Chat(props: {
     [events],
   );
   const steps = useMemo(() => planOf(events ?? []), [events]);
+  // The agent's steps as a tab on top of the reply box (open or folded; Steps.tsx).
+  const strip = task.busy && showPlan(steps) ? <StepStrip key={task.id} plan={steps} /> : null;
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -2773,7 +2775,7 @@ export function Chat(props: {
       </div>
       <div className="chat-foot">
       <div className="chat-foot-main">
-        {task.busy && showPlan(steps) && <StepStrip key={task.id} plan={steps} />}
+        {composing && strip}
         {composing && (
           <div className="composer">
             {quote && (
@@ -2969,10 +2971,14 @@ export function Chat(props: {
           // Closed, the reply box is one quiet field: a click or ↵ opens it, Q opens it as a question.
           // The other keys (E, H, J/K, ?) are in the header's tooltips and the ? help.
           <div className="reply-stub">
+            {/* The steps' tab sits on the field only, so it joins it as it joins the open reply box. */}
+            <div className="reply-stub-main">
+            {strip}
             <button type="button" className="reply-stub-field" data-hint="reply" onClick={onOpenComposer} data-tip={tr("Write · ↵")}>
               <span className="reply-stub-text">{draft.trim() ? draft.trim().split("\n")[0] : dock?.done ? tr("Reply to keep going") : task.status === "archived" ? tr("Reply to reopen this task") : tr("Reply")}</span>
               <kbd>↵</kbd>
             </button>
+            </div>
             <button type="button" className="reply-stub-ask" data-hint="ask" onClick={openAsk} data-tip={tr("Ask about this task: the agent only answers, the task stays where it is · Q")}>
               {tr("Ask")} <kbd>Q</kbd>
             </button>
