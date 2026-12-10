@@ -105,12 +105,12 @@ import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
 import { connectPrompt, type CatalogEntry } from "./connectorCatalog.ts";
 import { NEW_TODO, TODOS_EVENT, YourTodos } from "./Todos.tsx";
-import { ORDERINGS, WHO } from "./issues.ts";
+import { GROUPINGS, ORDER_FIELDS, WHO } from "./issues.ts";
 import { FolderPick, SideSort } from "./SideSort.tsx";
 import { SessionMenu } from "./SessionMenu.tsx";
 import { boldRow, isUnread } from "./unread.ts";
 import { DEFAULT_SIDEBAR, NO_FOLDER, addFolder, moveToFolder, sectionize } from "./sidesort.ts";
-import { IssuesPage, TODOS_ORDER, TODOS_WHO } from "./Issues.tsx";
+import { IssuesPage, TODOS_DISPLAY, TODOS_GROUP, TODOS_ORDER, TODOS_WHO } from "./Issues.tsx";
 import { Badge as InboxBadge, INBOX_EVENT, InboxList, InboxNoSession, InboxThreadPane, useInbox } from "./InboxPage.tsx";
 import { needsCount as inboxNeeds } from "./inbox-rules.ts";
 import { LaterPage, SCHEDULED_ACT, ScheduledPage, type ScheduledAct } from "./TaskPages.tsx";
@@ -3216,14 +3216,39 @@ export function App() {
           showTodos();
         },
       })),
-      // The To-dos page's ordering (web/issues.ts `ORDERINGS`; O on the page opens the menu): saved, sent to the page.
-      ...ORDERINGS.map((o) => ({
+      // The To-dos page's Display (web/issues.ts; D on the page opens it): ordering by one field (more keys in the
+      // popover) and the grouping of the layout on screen, saved and sent to the page.
+      {
+        id: "todos-display",
+        label: tr("To-dos: display options (layout, grouping, ordering)"),
+        group: "Tasks",
+        keys: "D",
+        hint: tr("On the To-dos page"),
+        run: () => {
+          showTodos();
+          setTimeout(() => window.dispatchEvent(new Event(TODOS_DISPLAY)), 0);
+        },
+      },
+      ...ORDER_FIELDS.map((o) => ({
         id: `todos-order-${o.id}`,
         label: tr("To-dos: order by {name}", { name: tr(o.name).toLowerCase() }),
         group: "Tasks",
         run: () => {
           store.set("issues:orderBy", o.id);
+          store.set("issues:orderDir", "asc");
           window.dispatchEvent(new CustomEvent(TODOS_ORDER, { detail: o.id }));
+          showTodos();
+        },
+      })),
+      ...GROUPINGS.map((g) => ({
+        id: `todos-group-${g.id}`,
+        label: g.id === "none" ? tr("To-dos: no grouping") : tr("To-dos: group by {name}", { name: tr(g.name).toLowerCase() }),
+        group: "Tasks",
+        run: () => {
+          // The layout on screen takes it (the board has no "no grouping": the list shows then).
+          if (store.get("issues:view") === "board" && g.id !== "none") store.set("issues:boardBy", g.id);
+          else (store.set("issues:listBy", g.id), store.set("issues:view", "list"));
+          window.dispatchEvent(new CustomEvent(TODOS_GROUP, { detail: g.id }));
           showTodos();
         },
       })),
