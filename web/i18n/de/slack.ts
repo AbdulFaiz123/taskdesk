@@ -7,4 +7,8 @@ export const DE_SLACK: Record<string, string> = {
   "Open in Slack": "In Slack öffnen",
   "(edited)": "(bearbeitet)",
   "{name} is no longer there": "{name} gibt es nicht mehr",
+  "Reacted with :{name}: in Slack": "In Slack mit :{name}: reagiert",
+  "Took back :{name}: in Slack": ":{name}: in Slack zurückgenommen",
+  "Search emoji": "Emoji suchen",
+  "No emoji found": "Kein Emoji gefunden",
 };

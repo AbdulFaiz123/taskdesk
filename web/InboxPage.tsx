@@ -41,7 +41,7 @@ import { RemindDialog } from "./dialogs.tsx";
 import { HtmlMail, TextMail } from "./MailBody.tsx";
 import { LabelPicker, type MailLabel } from "./MailLabels.tsx";
 import { SlackMessage, SlackPlace, useSlackEmoji } from "./SlackBody.tsx";
-import { emojify } from "./slackview.ts";
+import { emojify, toggleReaction } from "./slackview.ts";
 import type { SlackView } from "../kit/lib/slackview.mjs";
 import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
 
@@ -866,6 +866,17 @@ export function InboxThreadPane(props: {
     };
   }, [id, isMail, msgCount]);
   const isSlack = source?.channel === "slack" && !!source.connector;
+  // The person's own reaction in Slack: shows at once, goes to Slack in code; Z takes it back.
+  const reactSlack = useCallback(
+    (ts: string, name: string, on: boolean) => {
+      const me = slack?.me;
+      if (!me) return;
+      const apply = (v: boolean) => setSlack((sv) => (sv ? { ...sv, messages: sv.messages?.map((x) => (x.id === ts ? { ...x, reactions: toggleReaction(x.reactions, name, me, v) } : x)) } : sv));
+      apply(on);
+      undoable(on ? tr("Reacted with :{name}: in Slack", { name }) : tr("Took back :{name}: in Slack", { name }), () => api.inboxSlackReact(id, ts, name, on), () => (apply(!on), api.inboxSlackReact(id, ts, name, !on))).catch((e: Error) => (apply(!on), flash(e.message)));
+    },
+    [slack?.me, id, tr, flash],
+  );
   useEffect(() => {
     if (!isSlack || !msgCount) return;
     let live = true;
@@ -1237,6 +1248,7 @@ export function InboxThreadPane(props: {
           title={new Date(m.at).toLocaleString(loc())}
           fallback={<Avatar name={m.from} me={m.fromMe} />}
           youLabel
+          onReact={(name, on) => reactSlack(m.id, name, on)}
         />
       );
     return (

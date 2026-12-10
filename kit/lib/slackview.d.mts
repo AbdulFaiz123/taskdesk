@@ -5,7 +5,9 @@ export type SlackViewMessage = { id: string; user?: string; name?: string; icon?
 export type SlackPerson = { name: string; full?: string; avatar?: string; bot?: boolean };
 export type SlackChannel = { id: string; kind: 'dm' | 'group' | 'channel' | 'private'; name?: string; user?: string };
 export type SlackView = { ok: boolean; me?: string; team?: { id: string; name?: string; url?: string }; channel?: SlackChannel; messages?: SlackViewMessage[]; people?: Record<string, SlackPerson>; emoji?: Record<string, string>; error?: string; unsupported?: boolean };
-export type SlackViewInput = { op: 'read'; connector?: string; account?: string; ext: string };
+export type SlackViewInput = { op: 'read'; connector?: string; account?: string; ext: string } | { op: 'react'; connector?: string; account?: string; ext: string; ts: string; name: string; on: boolean };
 export function slackView(a: SlackViewInput, opts?: { fetcher?: typeof fetch; dir?: string; now?: number }): Promise<SlackView>;
+export const REACTION: RegExp;
+export const TS: RegExp;
 export function permalink(teamUrl: string, channel: string, ts: string, threadTs?: string): string | undefined;
 export function resolveEmoji(list: Record<string, string>, names: Iterable<string>): Record<string, string>;

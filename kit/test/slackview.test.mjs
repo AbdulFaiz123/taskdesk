@@ -100,3 +100,28 @@ test('slackView: not a Slack connector, a bad conversation id, a Slack error', a
   const r = await runSync({ slack: { op: 'read', connector: 'slack-acme', ext: 'C1' } }, { fetcher: async () => ok({ ok: false, error: 'invalid_auth' }), dir })
   assert.deepEqual(r, { ok: false, error: 'Slack auth.test: invalid_auth' })
 })
+
+test('slackView react: reactions.add / remove as a form POST; already there counts as done; bad input never reaches Slack', async () => {
+  const sent = []
+  const fetcher = async (url, init = {}) => {
+    const u = new URL(url)
+    assert.equal(u.hostname, 'slack.com')
+    assert.equal(init.method, 'POST')
+    assert.equal(init.headers.Authorization, 'Bearer xoxp-test')
+    const b = Object.fromEntries(init.body)
+    sent.push([u.pathname, b])
+    return ok(b.name === 'eyes' ? { ok: false, error: u.pathname.endsWith('add') ? 'already_reacted' : 'no_reaction' } : b.name === 'nope' ? { ok: false, error: 'invalid_name' } : { ok: true })
+  }
+  const r = (x) => runSync({ slack: { op: 'react', connector: 'slack-acme', ext: 'C1:1700000000.000100', ...x } }, { fetcher, dir })
+  assert.deepEqual(await r({ ts: '1700000001.000200', name: ':tada:', on: true }), { ok: true })
+  assert.deepEqual(sent.at(-1), ['/api/reactions.add', { channel: 'C1', timestamp: '1700000001.000200', name: 'tada' }])
+  assert.deepEqual(await r({ ts: '1700000001.000200', name: '+1::skin-tone-3', on: false }), { ok: true })
+  assert.equal(sent.at(-1)[0], '/api/reactions.remove')
+  assert.deepEqual(await r({ ts: '1700000001.000200', name: 'eyes', on: true }), { ok: true })
+  assert.deepEqual(await r({ ts: '1700000001.000200', name: 'eyes', on: false }), { ok: true })
+  assert.deepEqual(await r({ ts: '1700000001.000200', name: 'nope', on: true }), { ok: false, error: 'Slack reactions.add: invalid_name' })
+  const n = sent.length
+  assert.equal((await r({ ts: 'x', name: 'tada', on: true })).ok, false)
+  assert.equal((await r({ ts: '1700000001.000200', name: 'a b', on: true })).ok, false)
+  assert.equal(sent.length, n)
+})

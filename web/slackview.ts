@@ -165,3 +165,39 @@ export function emojify(text: string, map: Record<string, string> | null): strin
   if (!map) return text;
   return text.replace(/:([a-z0-9_+'-]{1,100}):(?::skin-tone-([2-6]):)?/gi, (all, n: string, skin?: string) => emojiChar(map, n.toLowerCase(), skin ? Number(skin) : undefined) ?? all);
 }
+
+/** The person's reactions after a click (pure, for the instant update): adds `me` to the reaction or takes it away. */
+export function toggleReaction<R extends { name: string; count: number; users: string[]; mine: boolean }>(list: R[], name: string, me: string, on: boolean): R[] {
+  const have = list.find((r) => r.name === name);
+  if (on) {
+    if (have?.mine) return list;
+    if (have) return list.map((r) => (r === have ? { ...r, count: r.count + 1, users: [...r.users, me], mine: true } : r));
+    return [...list, { name, count: 1, users: [me], mine: true } as R];
+  }
+  if (!have?.mine) return list;
+  if (have.count <= 1) return list.filter((r) => r !== have);
+  return list.map((r) => (r === have ? { ...r, count: r.count - 1, users: r.users.filter((u) => u !== me), mine: false } : r));
+}
+
+/** Slack's quick reactions, like its own hover bar. */
+export const QUICK_REACTIONS = ["white_check_mark", "eyes", "raised_hands", "+1", "heart", "joy", "tada", "pray"];
+
+/** Emoji whose name matches what the person typed: name starts first, then words inside, then anywhere; the
+ *  workspace's own emoji among them. At most `limit`. */
+export function searchEmoji(map: Record<string, string> | null, custom: Record<string, string>, q: string, limit = 40): string[] {
+  const s = q.trim().toLowerCase().replace(/^:|:$/g, "");
+  const names = [...Object.keys(custom), ...Object.keys(map ?? {})].filter((n) => !n.startsWith("skin-tone-"));
+  if (!s) return QUICK_REACTIONS.slice(0, limit);
+  const seen = new Set<string>();
+  const out: string[] = [];
+  const take = (ok: (n: string) => boolean) => {
+    for (const n of names) {
+      if (out.length >= limit) return;
+      if (!seen.has(n) && ok(n)) seen.add(n), out.push(n);
+    }
+  };
+  take((n) => n.startsWith(s));
+  take((n) => n.split(/[_-]/).some((w) => w.startsWith(s)));
+  take((n) => n.includes(s));
+  return out;
+}

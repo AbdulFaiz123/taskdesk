@@ -125,6 +125,17 @@ export function forgetSlackView(person: string | null, threadId: string): void {
   for (const k of [...slackCache.keys()]) if (k.startsWith(`${person ?? ''}|${threadId}|`)) slackCache.delete(k);
 }
 
+/** The person's own reaction on a message of a Slack conversation, in code (never an agent's: the route checks). */
+export async function slackReactInCode(person: string | null, t: Pick<InboxThread, 'id' | 'ext'>, s: InboxSource, ts: string, name: string, on: boolean): Promise<{ ok: boolean; error?: string }> {
+  if (s.channel !== 'slack' || !s.connector) return { ok: false, error: 'Works for Slack read through a Slack connector.' };
+  forgetSlackView(person, t.id);
+  try {
+    return (await kit(person, { slack: { op: 'react', connector: s.connector, account: s.account, ext: t.ext, ts, name, on } })) as { ok: boolean; error?: string };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
 /** The person's own Gmail action on a thread (star, unstar, trash, untrash, labels), in code. The thread view's
  *  copy of the mail is read again afterwards (its labels changed). */
 export type GmailOp = 'star' | 'unstar' | 'trash' | 'untrash' | 'labels';

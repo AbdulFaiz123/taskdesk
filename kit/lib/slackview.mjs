@@ -7,7 +7,7 @@
 // files are fetched here (Slack's file addresses need the token) and handed over as data: addresses; avatars and
 // custom emoji are public addresses the service loads through its image proxy (server/mailimg.ts).
 import path from 'node:path'
-import { adapterOf, connectorsOf, DM_THREADS, slackCall, slackToken } from './inboxsync.mjs'
+import { adapterOf, connectorsOf, DM_THREADS, SLACK, slackCall, slackToken } from './inboxsync.mjs'
 import { CACHE_DIR, CONFIG_DIR, readJson, writeJson } from './util.mjs'
 import fs from 'node:fs'
 
@@ -237,12 +237,41 @@ export async function readSlack(a, c, { fetcher = fetch, now = Date.now() } = {}
   return { ok: true, me, team: { id: team, name: auth.team, url: auth.url }, channel: channelInfo(info, channelId), messages, people: names, emoji }
 }
 
+/** A reaction's name as Slack takes it: a shortcode, optionally with a skin tone (pure). */
+export const REACTION = /^[a-z0-9_+'-]{1,100}(::skin-tone-[2-6])?$/
+export const TS = /^\d{6,12}\.\d{1,8}$/
+
+/** Slack's write methods take a form body; an error of Slack's own is the answer, not a throw. */
+async function post(fetcher, token, method, params) {
+  const r = await fetcher(`${SLACK}${method}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/x-www-form-urlencoded; charset=utf-8' },
+    body: new URLSearchParams(params),
+    signal: AbortSignal.timeout(15_000),
+  })
+  const j = await r.json().catch(() => null)
+  if (!j) throw new Error(`Slack ${method}: ${r.status}`)
+  return j
+}
+
+/** The person's own reaction on one message: {ext, ts, name, on}. Adding one that is there (or taking away one that
+ *  is not) counts as done. */
+export async function react(a, c, { fetcher = fetch } = {}) {
+  const channel = String(a.ext ?? '').split(':')[0]
+  const name = String(a.name ?? '').toLowerCase().replace(/^:|:$/g, '')
+  if (!/^[A-Z0-9]+$/.test(channel) || !TS.test(String(a.ts ?? '')) || !REACTION.test(name)) return { ok: false, error: 'not a reaction Slack takes' }
+  const j = await post(fetcher, slackToken(c), a.on ? 'reactions.add' : 'reactions.remove', { channel, timestamp: String(a.ts), name })
+  if (j.ok || j.error === (a.on ? 'already_reacted' : 'no_reaction')) return { ok: true }
+  return { ok: false, error: `Slack ${a.on ? 'reactions.add' : 'reactions.remove'}: ${j.error ?? 'failed'}` }
+}
+
 /** The Slack view's entry: {op, connector, account, ...}. */
 export async function slackView(a, { fetcher = fetch, dir = CONFIG_DIR, now = Date.now() } = {}) {
   const c = a?.connector ? connectorsOf(dir)[a.connector] : null
   if (adapterOf({ channel: 'slack' }, c) !== 'slack') return { ok: false, unsupported: true }
   try {
     if (a.op === 'read') return await readSlack(a, c, { fetcher, now })
+    if (a.op === 'react') return await react(a, c, { fetcher })
     return { ok: false, error: 'unknown Slack action' }
   } catch (e) {
     return { ok: false, error: String(e.message ?? e).slice(0, 300) }
