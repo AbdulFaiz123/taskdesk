@@ -125,6 +125,10 @@ export const isVoiceKey = (e: { ctrlKey: boolean; altKey: boolean; metaKey: bool
 export const isVoiceRetryKey = (e: { ctrlKey: boolean; altKey: boolean; metaKey: boolean; code: string }) => e.ctrlKey && e.altKey && !e.metaKey && e.code === "KeyT";
 /** ⌘K "Transcribe the voice message again". */
 export const VOICE_RETRY = "taskdesk:voice-retry";
+/** ⌃⌥X in a task: cancel the transcription of its newest voice message still transcribing (Chat.tsx, #1238). */
+export const isVoiceCancelKey = (e: { ctrlKey: boolean; altKey: boolean; metaKey: boolean; code: string }) => e.ctrlKey && e.altKey && !e.metaKey && e.code === "KeyX";
+/** ⌘K "Cancel the transcription". */
+export const VOICE_CANCEL = "taskdesk:voice-cancel";
 
 /** The mic in the box's bar: starts a voice message. */
 export function VoiceMic({ voice }: { voice: Voice }) {
@@ -236,11 +240,23 @@ function StillWave({ id, seconds, done = 0 }: { id: string; seconds: number; don
 }
 
 /** The head of a voice message in the chat: mic, waveform, length, and where the text is. `onRetry`: "Transcribe
- *  again" on a message whose transcription failed or heard nothing (the service transcribes the saved recording). */
-export function VoiceHead({ voice, onRetry }: { voice: VoiceMeta; onRetry?: () => Promise<unknown> }) {
+ *  again" on a message whose transcription failed or heard nothing (the service transcribes the saved recording).
+ *  `onCancel`: Cancel while it transcribes (the engine stops, the agent gets the audio, the task goes on; #1238). */
+export function VoiceHead({ voice, onRetry, onCancel }: { voice: VoiceMeta; onRetry?: () => Promise<unknown>; onCancel?: () => Promise<unknown> }) {
   const tr = useT();
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const cancel = () => {
+    if (!onCancel || cancelling) return;
+    setCancelling(true);
+    setCancelError(null);
+    onCancel()
+      .catch((e) => setCancelError((e as Error).message))
+      .finally(() => setCancelling(false));
+  };
+  const canCancel = !!onCancel && voice.state === "pending" && voice.id !== "local";
   const retry = () => {
     if (!onRetry || retrying) return;
     setRetrying(true);
@@ -257,6 +273,8 @@ export function VoiceHead({ voice, onRetry }: { voice: VoiceMeta; onRetry?: () =
       </span>
     ) : voice.state === "empty" ? (
       <span className="voice-state">{tr("Nothing heard")}</span>
+    ) : voice.state === "failed" && voice.error === "Cancelled" ? (
+      <span className="voice-state bad">{tr("Cancelled · the agent has the audio")}</span>
     ) : voice.state === "failed" ? (
       <span className="voice-state bad" data-tip={voice.error}>
         {tr("Could not transcribe · the agent has the audio")}
@@ -287,6 +305,19 @@ export function VoiceHead({ voice, onRetry }: { voice: VoiceMeta; onRetry?: () =
       <StillWave id={voice.id} seconds={voice.seconds} done={player.at / Math.max(0.1, voice.seconds)} />
       <span className="voice-len">{clock(player.on || player.at ? player.at : voice.seconds)}</span>
       {state}
+      {canCancel && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="voice-cancel"
+          icon={<I.close />}
+          disabled={cancelling}
+          onClick={cancel}
+          tip={cancelError ?? tr("Stop transcribing; the agent gets the audio and the task goes on · ⌃⌥X")}
+        >
+          {tr("Cancel")}
+        </Button>
+      )}
       {canRetry && (
         <Button
           size="sm"

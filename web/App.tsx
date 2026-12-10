@@ -29,7 +29,7 @@ import {
   type PaletteCommand,
 } from "./dialogs.tsx";
 import { here, setMode } from "./mode.ts";
-import { VOICE_RETRY, VOICE_SETTING } from "./Voice.tsx";
+import { VOICE_CANCEL, VOICE_RETRY, VOICE_SETTING } from "./Voice.tsx";
 import { VoicePage } from "./VoiceSettings.tsx";
 import { getCaps, has, setCaps, type Caps, type ServerCaps } from "./caps.ts";
 import { canNotify, newInNeedsInput, notifyNew, notifyTeammate } from "./notify.ts";
@@ -38,7 +38,7 @@ import { SoundPick } from "./SoundPick.tsx";
 import { agentCommandAllowed, agentTarget, openOnRaise } from "./stayput.ts";
 import { clearShown, ensureWebPush, onWebPushOpen } from "./webpush.ts";
 import { NEW_TASK_FOCUS, NewSession, newTaskId, openRepeat, type NewTask } from "./NewSession.tsx";
-import { retryableVoice, type Recording } from "./voice.ts";
+import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { Onboarding } from "./Onboarding.tsx";
 import { I, RowMark } from "./icons.tsx";
 import { ROW_WORD_TEXT, rowKind, rowMark, rowWord } from "./rowstatus.ts";
@@ -3421,6 +3421,15 @@ export function App() {
         hint: tr("Its transcription failed: the recording is transcribed once more and the agent gets the text"),
         when: !!task && !!retryableVoice(events[task.id] ?? []),
         run: () => window.dispatchEvent(new Event(VOICE_RETRY)),
+      },
+      {
+        id: "voice-cancel",
+        label: tr("Cancel the transcription"),
+        group: "This task",
+        keys: "⌃⌥X",
+        hint: tr("The voice message stops transcribing; the agent gets the audio and the task goes on"),
+        when: !!task && !!cancelableVoice(events[task.id] ?? []),
+        run: () => window.dispatchEvent(new Event(VOICE_CANCEL)),
       },
       {
         id: "remind",

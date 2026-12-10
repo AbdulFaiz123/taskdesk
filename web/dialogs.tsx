@@ -117,6 +117,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['@  (in reply)', 'Reference a folder: pick it, ↵ puts @path/ into the text'],
     ['⌃⌥R', 'Voice message: ↵ sends, esc deletes'],
     ['⌃⌥T', 'Transcribe a failed voice message again'],
+    ['⌃⌥X', 'Cancel the transcription of a voice message'],
     ['#Cards', ''],
     ['1 – 9', 'Pick an option, next step or command'],
     ['⇧1 – ⇧9, then ⇧↵', 'Tick several, then send them'],

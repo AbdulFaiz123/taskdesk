@@ -221,7 +221,11 @@ export function VoicePage({ flash, server }: { flash: (text: string) => void; se
       : tr("Downloading {name}… {p}%", { name: loading.name, p: downloadPercent(loading.downloaded ?? 0, loading.size) })
     : failed
       ? failed.error
-      : tr("Where your speech is turned into text.");
+      : s.route.slow && p.engine === "auto"
+        ? server
+          ? tr("Local speech to text is too slow on this server. Add a cloud key, or pick a faster model.")
+          : tr("Local speech to text is too slow on this computer. Add a cloud key, or pick a faster model.")
+        : tr("Where your speech is turned into text.");
 
   const transcribe = (
     <>

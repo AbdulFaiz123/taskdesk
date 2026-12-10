@@ -1,7 +1,7 @@
 // Voice messages on the web: when the mic asks the service again, and which message "Transcribe again" means.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { askSpeechAgain, retryableVoice } from './voice.ts';
+import { askSpeechAgain, cancelableVoice, retryableVoice } from './voice.ts';
 
 test('the mic asks again soon while speech to text is missing, rarely once it works', () => {
   assert.equal(askSpeechAgain(0, 10_000, false), false);
@@ -17,6 +17,14 @@ test('"Transcribe again" means the newest failed or empty voice message', () => 
   assert.equal(retryableVoice([ev('a', 'user', 'failed'), ev('b', 'user', 'empty')])?.id, 'b');
   // Still uploading (no id yet) or still transcribing: nothing to do.
   assert.equal(retryableVoice([ev('a', 'user', 'failed', 'local'), ev('b', 'user', 'pending')]), undefined);
+});
+
+test('Cancel (⌃⌥X) means the newest voice message still transcribing (#1238)', () => {
+  const ev = (id: string, kind: string, state?: string, vid = id) => ({ id, kind, ...(state ? { voice: { id: vid, state } } : {}) });
+  assert.equal(cancelableVoice([ev('a', 'user', 'done'), ev('b', 'user', 'failed')]), undefined);
+  assert.equal(cancelableVoice([ev('a', 'user', 'pending'), ev('b', 'user', 'pending'), ev('c', 'agent')])?.id, 'b');
+  // Still uploading (no id yet): nothing runs on the service to stop.
+  assert.equal(cancelableVoice([ev('a', 'user', 'pending'), ev('b', 'user', 'pending', 'local')])?.id, 'a');
 });
 
 test('a microphone that does not start: a plain sentence, never the browser text (#1180)', async () => {

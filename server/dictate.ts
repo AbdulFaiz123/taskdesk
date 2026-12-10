@@ -10,7 +10,8 @@ import { listProviders, readKeyFor } from './providers.ts';
 import { isMultiplayer } from './people.ts';
 import { SPEECH_MODELS, effectiveLanguage, setupModel, speechModel, type SpeechModel } from './speech/catalog.ts';
 import { cloudReady, cloudTranscribe, CLOUD_LABELS, DEFAULT_MODELS } from './speech/cloud.ts';
-import { engineSupported, localTranscribe as modelTranscribe, speechTier } from './speech/engine.ts';
+import { BENCH_SECONDS, WHISPER_CPP, benchOf, benchWav, isSlow, measure, recordBench, tooSlow } from './speech/bench.ts';
+import { abortError, engineSupported, localTranscribe as modelTranscribe, speechTier } from './speech/engine.ts';
 import { mainCleanupModel, providerCleanup } from './speech/llm.ts';
 import { DEFAULT_CLEANUP_PROMPT, allWords, languagesOf, speechPrefs, spokenLanguage, type SpeechPrefs } from './speech/prefs.ts';
 import { download, ensureSilero, installedPath, isReady, sileroPath } from './speech/store.ts';
@@ -22,7 +23,8 @@ const VAD = path.join(MODELS, 'ggml-silero-v5.1.2.bin');
 const PORT = Number(process.env.TASKDESK_WHISPER_PORT) || 5279;
 // Looked up at each use, not once at start: a server's "Install local dictation" (serverdictation.ts) puts it there while
 // the service runs, and the mic then shows without a restart.
-const whisperBin = () => ['/opt/homebrew/bin/whisper-server', '/usr/local/bin/whisper-server'].find((p) => fs.existsSync(p));
+// TASKDESK_WHISPER_BIN: another whisper-server (tests start a fake one).
+const whisperBin = () => [process.env.TASKDESK_WHISPER_BIN, '/opt/homebrew/bin/whisper-server', '/usr/local/bin/whisper-server'].find((p): p is string => !!p && fs.existsSync(p));
 
 /**
  * Threads for whisper-server: 8 at most, never more than the cores there are. More threads than cores make every
@@ -109,18 +111,28 @@ export function localDictation(): boolean {
   return caps.dictation && !!whisperBin() && fs.existsSync(MODEL);
 }
 
+/** whisper.cpp here and not measured as too slow for this machine (speech/bench.ts): Automatic uses it. */
+function localWhisperUsable(): boolean {
+  return localDictation() && !isSlow(WHISPER_CPP);
+}
+
+/** What a person reads when local speech to text is here but far too slow for this machine (#1238). */
+export const tooSlowText = () =>
+  `Local speech to text is too slow on ${isServer() ? 'this server' : 'this computer'}. Add a cloud key in Settings › Voice, or pick a faster model there`;
+
 /** The legacy engines (whisper.cpp on this machine, or the server's / person's OpenAI and OpenRouter keys). */
 function legacyReady(person?: string | null): boolean {
-  return localDictation() || !!CLOUD_KEY() || SERVER_OPENROUTER() || (person !== undefined && !!openRouterKey(person));
+  return localWhisperUsable() || !!CLOUD_KEY() || SERVER_OPENROUTER() || (person !== undefined && !!openRouterKey(person));
 }
 
 /** The local model `prefs` uses: the one picked, else (Automatic) any downloaded one, the picked first. */
 function localModelFor(p: SpeechPrefs): SpeechModel | null {
   if (!engineSupported()) return null;
   const picked = p.model ? speechModel(p.model) : undefined;
-  if (picked && isReady(picked)) return picked;
+  // Picked by hand it runs, however slow; Automatic skips a model measured as too slow here (speech/bench.ts).
+  if (picked && isReady(picked) && (p.engine === 'local' || !isSlow(picked.id))) return picked;
   if (p.engine === 'local') return null;
-  return SPEECH_MODELS.find((m) => isReady(m)) ?? null;
+  return SPEECH_MODELS.find((m) => isReady(m) && !isSlow(m.id)) ?? null;
 }
 
 /** Apple's on-device speech on this Mac (speech/apple.ts). Loaded lazily: only a Mac has it. */
@@ -140,7 +152,7 @@ async function refreshApple() {
 void refreshApple();
 
 /** Which engine runs for `person` now, in words, and whether one can run. */
-export function speechRoute(person?: string | null): { engine: 'off' | 'local' | 'apple' | 'cloud' | 'legacy' | 'none'; label: string; model?: SpeechModel } {
+export function speechRoute(person?: string | null): { engine: 'off' | 'local' | 'apple' | 'cloud' | 'legacy' | 'none'; label: string; model?: SpeechModel; /** too slow here (speech/bench.ts) */ slow?: boolean } {
   const p = speechPrefs(person);
   if (p.engine === 'off') return { engine: 'off', label: 'Off' };
   if (p.engine === 'apple') return appleHere ? { engine: 'apple', label: 'Apple (on this computer)' } : { engine: 'none', label: 'Apple speech is not available here' };
@@ -148,7 +160,9 @@ export function speechRoute(person?: string | null): { engine: 'off' | 'local' |
   const m = localModelFor(p);
   if (m) return { engine: 'local', label: m.name, model: m };
   if (p.engine === 'local') return { engine: 'none', label: 'Download the model in Settings › Voice' };
-  if (legacyReady(person)) return { engine: 'legacy', label: !cloudFirst() ? 'whisper.cpp large-v3-turbo' : CLOUD_KEY() ? `OpenAI ${CLOUD_STT}` : `OpenRouter ${VOICE_STT}` };
+  if (legacyReady(person)) return { engine: 'legacy', label: !cloudFirst() && localWhisperUsable() ? 'whisper.cpp large-v3-turbo' : CLOUD_KEY() ? `OpenAI ${CLOUD_STT}` : `OpenRouter ${VOICE_STT}` };
+  // Local speech is here but measured as far too slow: say so instead of letting every message time out.
+  if (localDictation() || SPEECH_MODELS.some((m) => isReady(m))) return { engine: 'none', label: tooSlowText(), slow: true };
   return { engine: 'none', label: 'Not set up' };
 }
 
@@ -235,7 +249,7 @@ function engines(person: string | null | undefined, voice: boolean): Engine[] {
   return out;
 }
 
-async function cloudCall(wav: Buffer, language: string, e: Engine): Promise<string> {
+async function cloudCall(wav: Buffer, language: string, e: Engine, signal?: AbortSignal): Promise<string> {
   const form = new FormData();
   form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'audio.wav');
   form.append('model', e.model);
@@ -247,7 +261,7 @@ async function cloudCall(wav: Buffer, language: string, e: Engine): Promise<stri
     method: 'POST',
     headers: { authorization: `Bearer ${e.key}` },
     body: form,
-    signal: AbortSignal.timeout(e.ms),
+    signal: signal ? AbortSignal.any([AbortSignal.timeout(e.ms), signal]) : AbortSignal.timeout(e.ms),
   });
   if (!res.ok) throw new Error(`${e.name} ${res.status}: ${(await res.text()).slice(0, 200)}`);
   const text = (((await res.json()) as { text?: string }).text ?? '').replace(/\s+/g, ' ').trim();
@@ -259,14 +273,14 @@ const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
 /** Cloud transcript: the first engine that answers. A transcript far too short for the speech goes once more through
  *  the next engine, and the longer one wins: a skipped sentence costs more than a second call. `parallel`: the next
  *  engine starts at once as a backup (voice messages: Voxtral sometimes takes 20 s or more, then the backup is there). */
-async function keyCloudTranscribe(wav: Buffer, language: string, list: Engine[], parallel = false): Promise<string> {
+async function keyCloudTranscribe(wav: Buffer, language: string, list: Engine[], parallel = false, signal?: AbortSignal): Promise<string> {
   const speech = speechSeconds(wav);
   if (speech !== null && speech < 0.3) return '';
   const started = new Map<number, Promise<string>>();
   const run = (i: number) => {
     let p = started.get(i);
     if (!p) {
-      p = cloudCall(wav, language, list[i]);
+      p = cloudCall(wav, language, list[i], signal);
       p.catch(() => {}); // a backup nobody reads must not end the service
       started.set(i, p);
     }
@@ -280,7 +294,7 @@ async function keyCloudTranscribe(wav: Buffer, language: string, list: Engine[],
       text = await run(i);
       break;
     } catch (err) {
-      if (i === list.length - 1) throw err;
+      if (i === list.length - 1 || signal?.aborted) throw err;
       console.error(`[dictate] ${(err as Error).message}; using ${list[i + 1].name}`);
     }
   }
@@ -380,7 +394,7 @@ const HALLUCINATIONS = /^(\[[^\]]*\]|\([^)]*\)|untertitel.*|vielen dank\.?|danke
 
 /** Transcribes a WAV with the person's engine (Settings › Voice). `language` is "auto" or a code; "auto" takes the
  *  person's own language setting. `voice`: a voice message (Automatic then takes the most accurate cloud engine). */
-export async function transcribe(wav: Buffer, language = 'auto', opts: { person?: string | null; voice?: boolean } = {}): Promise<string> {
+export async function transcribe(wav: Buffer, language = 'auto', opts: { person?: string | null; voice?: boolean; /** Cancel: the engine stops (voice.ts cancelVoice) */ signal?: AbortSignal } = {}): Promise<string> {
   const p = speechPrefs(opts.person);
   const app = getSettings(opts.person ?? null).language;
   const lang = language !== 'auto' ? language : spokenLanguage(p, app);
@@ -388,30 +402,42 @@ export async function transcribe(wav: Buffer, language = 'auto', opts: { person?
   const words = allWords(p).map((w) => w.term);
   let text: string;
   if (r.engine === 'off') throw new Error('Speech to text is off (Settings › Voice).');
-  if (r.engine === 'none') throw new Error(`Speech to text is not set up: ${r.label}.`);
+  if (r.engine === 'none') throw new Error(r.slow ? `${r.label}.` : `Speech to text is not set up: ${r.label}.`);
+  if (opts.signal?.aborted) throw abortError(opts.signal);
   if (r.engine === 'local' && r.model) {
     if (p.filterSilence && !hasSpeech(wav)) return '';
     const file = installedPath(r.model);
     if (!file) throw new Error('Download the model in Settings › Voice.');
     if (p.filterSilence && !sileroPath()) void ensureSilero();
-    text = (await modelTranscribe(wav, { model: file, vad: sileroPath(), filterSilence: p.filterSilence, language: localLanguage(r.model, lang, p, opts.person), translate: p.translate, vocabulary: words })).text;
+    text = (await modelTranscribe(wav, { model: file, vad: sileroPath(), filterSilence: p.filterSilence, language: localLanguage(r.model, lang, p, opts.person), translate: p.translate, vocabulary: words }, opts.signal)).text;
   } else if (r.engine === 'apple') {
     if (p.filterSilence && !hasSpeech(wav)) return '';
     const a = await apple();
     const avail = await a.appleSpeechLocales();
     // Several languages and none fixed: Apple cannot tell which, so each runs and the most confident text wins.
     const several = lang === 'auto' ? [...new Set(languagesOf(p, app).map((l) => a.appleLocaleFor(avail, l, [])).filter((l): l is string => !!l))] : [];
-    if (several.length > 1) text = (await a.appleSpeechDetect(wav, several)).text;
+    if (several.length > 1) text = (await untilAborted(a.appleSpeechDetect(wav, several), opts.signal)).text;
     else {
       const locale = a.appleLocaleFor(avail, lang, [...languagesOf(p, app), 'en-US']);
       if (!locale) throw new Error('Apple speech has no model for this language.');
-      text = await a.appleSpeechTranscribe(wav, locale);
+      text = await untilAborted(a.appleSpeechTranscribe(wav, locale), opts.signal);
     }
   } else if (r.engine === 'cloud' && p.cloud) {
     if (p.filterSilence && !hasSpeech(wav)) return '';
-    text = await cloudTranscribe(p.cloud, opts.person, wav, lang, words, { removeFillers: p.removeFillers, filterSilence: p.filterSilence });
+    text = await cloudTranscribe(p.cloud, opts.person, wav, lang, words, { removeFillers: p.removeFillers, filterSilence: p.filterSilence, signal: opts.signal });
   } else text = await legacyTranscribe(wav, /^(de|en)$/.test(lang) ? lang : 'auto', opts);
   return finishText(text, p, lang);
+}
+
+/** `p`, or the signal's error as soon as it is aborted (an engine that cannot be stopped: its answer is dropped). */
+function untilAborted<T>(p: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return p;
+  if (signal.aborted) return Promise.reject(abortError(signal));
+  return new Promise<T>((ok, fail) => {
+    const onAbort = () => fail(abortError(signal));
+    signal.addEventListener('abort', onAbort, { once: true });
+    p.then(ok, fail).finally(() => signal.removeEventListener('abort', onAbort));
+  });
 }
 
 /** The language to ask a local model for. "auto" on a model that cannot detect the language: the first of the person's
@@ -434,45 +460,116 @@ export function finishText(raw: string, p: SpeechPrefs, language: string): strin
 }
 
 /** whisper.cpp here or the cloud keys of before (Automatic without a downloaded model). */
-async function legacyTranscribe(wav: Buffer, language: string, opts: { person?: string | null; voice?: boolean }): Promise<string> {
-  const local = caps.dictation && !!whisperBin() && fs.existsSync(MODEL);
+async function legacyTranscribe(wav: Buffer, language: string, opts: { person?: string | null; voice?: boolean; signal?: AbortSignal }): Promise<string> {
+  const local = localWhisperUsable();
   const list = engines(opts.person, !!opts.voice);
   if (list.length && (cloudFirst() || !local)) {
     try {
-      return await keyCloudTranscribe(wav, language, list, !!opts.voice && list[0].url.includes('openrouter'));
+      return await keyCloudTranscribe(wav, language, list, !!opts.voice && list[0].url.includes('openrouter'), opts.signal);
     } catch (e) {
-      if (!local) throw e;
+      if (!local || opts.signal?.aborted) throw e;
       console.error(`[dictate] cloud failed, using whisper.cpp: ${(e as Error).message}`);
     }
   }
   if (!caps.dictation) throw new Error('Local speech to text is off here (TASKDESK_DICTATION=0); a cloud key (TASKDESK_SECRET_OPENAI_KEY, or OpenRouter) turns speech to text on.');
-  return localTranscribe(wav, language);
+  if (!local) throw new Error(`${tooSlowText()}.`);
+  return localTranscribe(wav, language, opts.signal);
 }
 
-/** A fresh server with no speech to text yet downloads the recommended local model once by itself (what
- *  install-server.sh's whisper.cpp build did before), so the mic works without a step. TASKDESK_SPEECH_AUTO=off: never. */
-export async function speechFirstRun(): Promise<void> {
+/** A server without a cloud key sets up local speech to text by itself, so the mic works without a step
+ *  (TASKDESK_SPEECH_AUTO=off: never):
+ *  - no downloaded model: the recommended English+German one for this hardware is downloaded once. whisper.cpp
+ *    large-v3-turbo (install-server.sh) counts only on a server with a GPU: on a CPU-only one it needed 118 s for a
+ *    1.8 s clip (#1238), while the CPU pick (Parakeet class) needs about 2 s for 30 s;
+ *  - every downloaded model is then timed once on a short clip (speech/bench.ts). One too slow here is skipped by
+ *    Automatic; when all are, whisper.cpp (heavier still) is marked too, and Settings › Voice says local speech is too
+ *    slow here instead of every voice message running into a timeout. */
+export async function speechFirstRun(deps: { tier?: () => Promise<'cpu' | 'accelerated'>; get?: (m: SpeechModel) => Promise<unknown>; time?: (m: SpeechModel) => Promise<void> } = {}): Promise<void> {
   if (!isServer() || process.env.TASKDESK_SPEECH_AUTO === 'off' || !engineSupported()) return;
-  if (legacyReady() || SPEECH_MODELS.some((m) => isReady(m))) return;
-  const m = setupModel(SPEECH_MODELS, ['en', 'de'], await speechTier());
-  if (!m) return;
-  console.log(`[speech] first run: downloading ${m.name}`);
-  await Promise.all([download(m), ensureSilero()]).catch((e: Error) => console.error(`[speech] first run: ${e.message}`));
+  if (CLOUD_KEY() || SERVER_OPENROUTER()) return; // the cloud goes first there anyway
+  const tier = await (deps.tier ?? speechTier)();
+  const have = SPEECH_MODELS.filter((m) => isReady(m));
+  if (!have.length) {
+    if (localDictation() && tier === 'accelerated') return;
+    const m = setupModel(SPEECH_MODELS, ['en', 'de'], tier);
+    if (!m) return;
+    console.log(`[speech] first run: downloading ${m.name}`);
+    try {
+      await (deps.get ?? ((x: SpeechModel) => Promise.all([download(x), ensureSilero()])))(m);
+    } catch (e) {
+      console.error(`[speech] first run: ${(e as Error).message}`);
+      return;
+    }
+    if (!isReady(m)) return;
+    have.push(m);
+  }
+  for (const m of have) if (!benchOf(m.id)) await (deps.time ?? benchModel)(m).catch((e: Error) => console.error(`[speech] benchmark ${m.name}: ${e.message}`));
+  if (localDictation() && !benchOf(WHISPER_CPP) && have.every((m) => isSlow(m.id))) recordBench(WHISPER_CPP, 0, 0, { slow: true, why: 'the lighter local models were too slow here' });
 }
 
-async function localTranscribe(wav: Buffer, language: string): Promise<string> {
+/** Times a downloaded model on this machine: one run to load it, then the short clip (no voice detector, so the model
+ *  does all its work). Over a minute counts as too slow; the engine is stopped then. */
+async function benchModel(m: SpeechModel): Promise<void> {
+  const file = installedPath(m);
+  if (!file) return;
+  const wav = benchWav(BENCH_SECONDS);
+  const run = (signal: AbortSignal) => modelTranscribe(wav, { model: file, vad: null, filterSilence: false, language: effectiveLanguage(m, 'en'), translate: false, vocabulary: [] }, signal);
+  const load = await measure(run, 180_000);
+  const r = load.timedOut ? load : await measure(run, 60_000);
+  recordBench(m.id, r.ms, BENCH_SECONDS, { slow: r.timedOut || tooSlow(r.ms, BENCH_SECONDS) });
+  console.log(`[speech] benchmark ${m.name}: ${Math.round(r.ms / 100) / 10} s for ${BENCH_SECONDS} s of audio${r.timedOut ? ' (stopped)' : ''}`);
+}
+
+/** How long whisper.cpp may take for a clip: 30 s (TASKDESK_WHISPER_TIMEOUT_MS), or twice its length for a long one.
+ *  A clip of up to 30 s that runs into it marks whisper.cpp too slow for this machine (speech/bench.ts). */
+export const whisperLimitMs = (seconds: number) => Math.max(Number(process.env.TASKDESK_WHISPER_TIMEOUT_MS) || 30_000, Math.round(seconds * 2000));
+
+/** Seconds of audio in a 16 kHz mono 16-bit WAV (what every app sends); close enough for a time limit. */
+const clipSeconds = (wav: Buffer) => Math.round((Math.max(0, wav.length - 44) / 32_000) * 10) / 10;
+
+/** Ends whisper-server: it goes on decoding a request whose client gave up, and every later request would queue behind
+ *  that (#1238). The next request starts it again. One left over from an earlier service run is found by its port. */
+export function stopWhisper() {
+  const p = proc;
+  proc = null;
+  ready = null;
+  if (p) p.kill('SIGKILL');
+  else if (process.platform !== 'win32') spawnSync('pkill', ['-KILL', '-f', `whisper-server .*--port ${PORT}( |$)`], { timeout: 3000 });
+}
+
+async function localTranscribe(wav: Buffer, language: string, signal?: AbortSignal): Promise<string> {
   await ensure();
   touchIdle();
+  const seconds = clipSeconds(wav);
+  const limit = whisperLimitMs(seconds);
+  const timeout = AbortSignal.timeout(limit);
+  const both = signal ? AbortSignal.any([timeout, signal]) : timeout;
   const form = new FormData();
   form.append('file', new Blob([new Uint8Array(wav)], { type: 'audio/wav' }), 'audio.wav');
   form.append('response_format', 'json');
   form.append('temperature', '0');
   form.append('language', language);
-  const res = await fetch(`http://127.0.0.1:${PORT}/inference`, { method: 'POST', body: form, signal: AbortSignal.timeout(30_000) });
+  const started = Date.now();
+  let res: Response;
+  let body: { text?: string; error?: string };
+  try {
+    res = await fetch(`http://127.0.0.1:${PORT}/inference`, { method: 'POST', body: form, signal: both });
+    body = res.status === 400 || !res.ok ? {} : ((await res.json()) as { text?: string; error?: string });
+  } catch (e) {
+    if (!both.aborted) throw e;
+    stopWhisper();
+    if (signal?.aborted) throw abortError(signal);
+    const ms = Date.now() - started;
+    // Only a server is marked: a Mac's whisper.cpp runs on Metal, and a one-off stall there must not hide its mic.
+    if (isServer() && recordBench(WHISPER_CPP, ms, seconds, { slow: seconds <= 30 })?.slow) throw new Error(`${tooSlowText()} (no text after ${Math.round(ms / 1000)} s for ${seconds} s of audio).`);
+    throw new Error(`whisper.cpp gave no text in ${Math.round(limit / 1000)} s`);
+  }
   // With the voice detector on, audio without speech comes back as 400: nothing was said.
   if (res.status === 400) return '';
   if (!res.ok) throw new Error(`whisper ${res.status}`);
-  const body = (await res.json()) as { text?: string; error?: string };
+  // The first real run on this machine is kept (a slow one marks whisper.cpp too slow for Automatic).
+  const ms = Date.now() - started;
+  if (isServer() && (!benchOf(WHISPER_CPP) || tooSlow(ms, seconds))) recordBench(WHISPER_CPP, ms, seconds);
   if (body.error) throw new Error(body.error);
   const text = (body.text ?? '').replace(/\s+/g, ' ').trim();
   return HALLUCINATIONS.test(text) ? '' : text;

@@ -24,6 +24,8 @@ export const DE_VOICE: Record<string, string> = {
   'Transcribe with': 'Transkribieren mit',
   'Voice##settings section': 'Spracheingabe',
   'Where your speech is turned into text.': 'Wo deine Sprache zu Text wird.',
+  'Local speech to text is too slow on this server. Add a cloud key, or pick a faster model.': 'Lokale Spracherkennung ist auf diesem Server zu langsam. Füge einen Cloud-Schlüssel hinzu oder wähle ein schnelleres Modell.',
+  'Local speech to text is too slow on this computer. Add a cloud key, or pick a faster model.': 'Lokale Spracherkennung ist auf diesem Computer zu langsam. Füge einen Cloud-Schlüssel hinzu oder wähle ein schnelleres Modell.',
   'Your dictionary': 'Dein Wörterbuch',
   '{name} key': '{name}-Schlüssel',
   'Downloaded a speech model': 'Sprachmodell heruntergeladen',

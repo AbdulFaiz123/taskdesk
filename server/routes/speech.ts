@@ -54,7 +54,7 @@ export function register(router: Router) {
         canDownload: !isMultiplayer() || isAdmin(ctx),
         prefs,
         appLanguage,
-        route: { engine: r.engine, label: r.label },
+        route: { engine: r.engine, label: r.label, ...(r.slow ? { slow: true } : {}) },
         status: dictationStatus(person),
         models: SPEECH_MODELS.map((m) => ({ ...m, ...stateOf(m.id), active: (prefs.engine === 'local' || prefs.engine === 'auto') && r.model?.id === m.id, role: roles.get(m.id) })),
         apple: caps.keychain ? await appleInfo() : { available: false, locales: [] },

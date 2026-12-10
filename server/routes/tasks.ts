@@ -18,7 +18,7 @@ import { listAccounts } from '../accounts.ts';
 import { folders, gitInfoAs } from './system.ts';
 import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
 import { jobZone, timeLabel, zoneOrNull } from '../cronzone.ts';
-import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
+import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, cancelVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
 import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, label as modelLabel } from '../providers.ts';
 import { unsupported } from '../engines.ts';
@@ -231,6 +231,8 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
   if (action === 'slash') return 'reply';
   // "Transcribe again" on a failed voice message: like a reply (the agent gets its text).
   if (action === 'voice-retry' && method === 'POST') return 'reply';
+  // Cancel on a voice message still transcribing: like a reply too (the agent gets the audio's path).
+  if (action === 'voice-cancel' && method === 'POST') return 'reply';
   // The folder's files and changes (side pane): they live in the owner's home, so the owner's alone, like the terminal.
   if (action === 'files' || action === 'changes' || action === 'file') return 'terminal';
   if (method === 'GET') return action === 'events' || action === 'info' || action === 'bot' || action === 'work' ? 'read' : action === 'linear' ? 'linear' : null;
@@ -926,6 +928,12 @@ export function register(router: Router) {
         if (action === 'voice-retry') {
           if (byOf(ctx, task.id).foreign) return json(res, 403, { error: 'Only the person or this task\'s agent transcribes its voice messages again.' });
           const err = retryVoiceMessage(task.id, String(body.event ?? ''));
+          return err ? json(res, 409, { error: err }) : json(res, 200, { ok: true });
+        }
+        // Cancel on a voice message that is still transcribing (runner.ts cancelVoiceMessage): the same people.
+        if (action === 'voice-cancel') {
+          if (byOf(ctx, task.id).foreign) return json(res, 403, { error: 'Only the person or this task\'s agent cancels its voice messages.' });
+          const err = cancelVoiceMessage(task.id, String(body.event ?? ''));
           return err ? json(res, 409, { error: err }) : json(res, 200, { ok: true });
         }
         if (action === 'reply') {

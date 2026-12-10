@@ -19,6 +19,10 @@ export type VoiceResult = { state: Exclude<VoiceState, 'pending'>; text: string;
 type Saved = { id: string; seconds: number; person: string | null; lang: string; /** the task it was sent to */ used?: string };
 
 const results = new Map<string, Promise<VoiceResult>>();
+/** The transcriptions running now, by recording: Cancel (cancelVoice) aborts one. */
+const running = new Map<string, AbortController>();
+/** The error a cancelled transcription is saved with (the bubble and the agent's note tell it apart). */
+export const CANCELLED = 'Cancelled';
 
 const isId = (id: string) => /^[a-f0-9-]{36}$/.test(id);
 const wavPath = (id: string) => path.join(DIR, `${id}.wav`);
@@ -123,22 +127,43 @@ export function voiceResult(id: string): Promise<VoiceResult> {
       return { state: 'failed', text: '', error: 'The recording is gone.' };
     }
     let r: VoiceResult = { state: 'failed', text: '', error: '' };
-    // A network hiccup or a busy model: try again a few times before giving up.
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const text = (await runner(wav, s?.lang ?? 'auto', s?.person ?? null)).trim();
-        r = text ? { state: 'done', text } : { state: 'empty', text: '' };
-        break;
-      } catch (e) {
-        r = { state: 'failed', text: '', error: (e as Error).message.slice(0, 200) };
-        if (attempt < 2) await new Promise((ok) => setTimeout(ok, 1500 * (attempt + 1)));
+    const ctrl = new AbortController();
+    running.set(id, ctrl);
+    // Cancel ends the wait at once, also for an engine that cannot be stopped halfway (its answer is dropped).
+    const cancelled = new Promise<never>((_, fail) => ctrl.signal.addEventListener('abort', () => fail(new Error(CANCELLED)), { once: true }));
+    cancelled.catch(() => {});
+    try {
+      // A network hiccup or a busy model: try again a few times before giving up.
+      for (let attempt = 0; attempt < 3 && !ctrl.signal.aborted; attempt++) {
+        try {
+          const text = (await Promise.race([runner(wav, s?.lang ?? 'auto', s?.person ?? null, ctrl.signal), cancelled])).trim();
+          r = text ? { state: 'done', text } : { state: 'empty', text: '' };
+          break;
+        } catch (e) {
+          r = { state: 'failed', text: '', error: ctrl.signal.aborted ? CANCELLED : (e as Error).message.slice(0, 200) };
+          if (ctrl.signal.aborted) break;
+          if (attempt < 2) await Promise.race([new Promise((ok) => setTimeout(ok, 1500 * (attempt + 1))), cancelled.catch(() => {})]);
+        }
       }
+      if (ctrl.signal.aborted) r = { state: 'failed', text: '', error: CANCELLED };
+    } finally {
+      running.delete(id);
     }
     fs.writeFileSync(metaPath(id), JSON.stringify({ ...(readSaved(id) ?? s), ...r }));
     return r;
   })();
   results.set(id, p);
   return p;
+}
+
+/** Cancel on a voice bubble that is still transcribing: the engine stops (whisper-server or the speech worker ends, a
+ *  cloud call is aborted), the message counts as failed (the agent gets the audio's path) and the messages behind it
+ *  in the task go on. False when nothing is running for this recording. */
+export function cancelVoice(id: string): boolean {
+  const c = running.get(id);
+  if (!c || c.signal.aborted) return false;
+  c.abort(new Error(CANCELLED));
+  return true;
 }
 
 /** "Transcribe again" (the chat's failed voice bubble): forgets a failed or empty result so the next voiceResult
@@ -162,9 +187,10 @@ export function retriedForAgent(typed: string, r: VoiceResult, id: string, told:
   return `[Taskdesk: the voice message whose transcription failed was transcribed again. It says:]\n\n${r.text.trim()}\n\n[Transcribed automatically; a word may be misheard.]`;
 }
 
-let runner = defaultRun;
-async function defaultRun(wav: Buffer, lang: string, person: string | null): Promise<string> {
-  const raw = await transcribe(wav, lang, { person, voice: true });
+type Run = (wav: Buffer, lang: string, person: string | null, signal: AbortSignal) => Promise<string>;
+let runner: Run = defaultRun;
+async function defaultRun(wav: Buffer, lang: string, person: string | null, signal: AbortSignal): Promise<string> {
+  const raw = await transcribe(wav, lang, { person, voice: true, signal });
   if (!raw) return '';
   return cleanup(raw, person).catch(() => raw);
 }
@@ -181,6 +207,7 @@ export const joinVoice = (typed: string, said: string) => [typed.trim(), said.tr
 /** What the agent reads for a voice message. */
 export function voiceForAgent(typed: string, r: VoiceResult, id: string): string {
   if (r.state === 'done') return `${joinVoice(typed, r.text)}\n\n[Taskdesk: this came as a voice message, transcribed automatically; a word may be misheard.]`;
+  if (r.state === 'failed' && r.error === CANCELLED) return `${typed.trim() ? `${typed.trim()}\n\n` : ''}[Taskdesk: a voice message came with this, but its transcription was cancelled. The audio is ${voiceFile(id)} (16 kHz WAV).]`;
   if (r.state === 'failed') return `${typed.trim() ? `${typed.trim()}\n\n` : ''}[Taskdesk: a voice message came with this, but its transcription failed (${r.error || 'unknown error'}). The audio is ${voiceFile(id)} (16 kHz WAV).]`;
   return typed.trim();
 }
@@ -206,8 +233,9 @@ export function voiceGate(taskId: string, voiceId?: string, hold?: Promise<unkno
 }
 
 /** Tests: forget what is in memory; `run` stands in for the transcription. */
-export function _resetVoice(run: (wav: Buffer, lang: string, person: string | null) => Promise<string> = defaultRun) {
+export function _resetVoice(run: Run = defaultRun) {
   runner = run;
   results.clear();
+  running.clear();
   gates.clear();
 }

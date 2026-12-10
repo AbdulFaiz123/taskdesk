@@ -410,7 +410,7 @@ export type SpeechStatus = {
   prefs: SpeechPrefs;
   /** The app's language: the one dictation expects while no languages are picked. */
   appLanguage?: string;
-  route: { engine: string; label: string };
+  route: { engine: string; label: string; /** local speech is here but too slow for this machine (server speech/bench.ts) */ slow?: boolean };
   status: { engine: string; installed: boolean; cleanup: boolean };
   models: SpeechModelRow[];
   apple: { available: boolean; locales: string[] };
@@ -515,6 +515,8 @@ const rawApi = {
   replyVoice: (id: string, text: string, mode: 'wait' | 'continue', askId: string | undefined, voice: string) => call('POST', `/api/tasks/${id}/reply`, { text, mode, askId, voice }, SEND_TIMEOUT_MS),
   /** "Transcribe again" on a voice message whose transcription failed (`event`: its chat row). */
   retryVoice: (id: string, event: string) => call<{ ok: true }>('POST', `/api/tasks/${id}/voice-retry`, { event }),
+  /** Cancel on a voice message still transcribing: it stops, counts as failed (the agent gets the audio) and the task goes on. */
+  cancelVoice: (id: string, event: string) => call<{ ok: true }>('POST', `/api/tasks/${id}/voice-cancel`, { event }),
   // A reply that is not a list (an empty or HTML body while the service restarts) must never replace the list (lists.ts).
   // The list without the archive (server/tasklist.ts); the archive comes in pages as the person scrolls.
   tasks: () => list<Task>('/api/tasks?archived=none', 'task list'),

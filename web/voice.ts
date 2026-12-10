@@ -142,6 +142,16 @@ export function retryableVoice<E extends { id: string; kind: string; voice?: { i
   return undefined;
 }
 
+/** The voice message the chat's Cancel (⌃⌥X) means: the newest one still transcribing (#1238). Events are oldest
+ *  first; one still uploading (no id yet) has nothing to stop on the service. */
+export function cancelableVoice<E extends { id: string; kind: string; voice?: { id: string; state: string } }>(events: readonly E[]): E | undefined {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const v = events[i].kind === 'user' ? events[i].voice : undefined;
+    if (v && v.id !== 'local' && v.state === 'pending') return events[i];
+  }
+  return undefined;
+}
+
 /** What went wrong when the microphone did not start, from the browser's error name (getUserMedia). The desktop app's
  *  dictation bar sorts it the same way (micProblem in electron/micpick.cjs). */
 export type MicProblem = 'none' | 'blocked' | 'busy' | 'other';

@@ -98,7 +98,7 @@ import {
   syncAsking,
   updateTask,
 } from './store.ts';
-import { joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
+import { cancelVoice, joinVoice, retriedForAgent, retryVoice, taskVoiceFiles, voiceForAgent, voiceGate, voiceMeta } from './voice.ts';
 import { approvedNote, checkApprovals, POLL_MS, type ApprovalDeps } from './approval.ts';
 import { resolveClaude } from './claudebin.ts';
 import { heavyHooks, heavyInput, heavyOn, heavyPoll } from './heavy.ts';
@@ -1105,6 +1105,17 @@ async function resumeVoice(taskId: string, ev: Extract<ChatEvent, { kind: 'user'
   const task = getTask(taskId);
   if (!task || !forAgent.trim()) return;
   return deliver(task, ev, text, forAgent, ev.mode, ev.by, undefined, ev.person ?? null, {});
+}
+
+/** Cancel on a voice message that is still transcribing (#1238): the engine stops, the bubble turns failed and the
+ *  agent gets the audio's path as after any failed transcription (the waiting `send`, `resumeVoice` or
+ *  `retryVoiceMessage` delivers it), and the messages sent after it go on. Returns an error, or null. */
+export function cancelVoiceMessage(taskId: string, evId: string): string | null {
+  const ev = getEvents(taskId).find((e) => e.id === evId);
+  if (!ev || ev.kind !== 'user' || !ev.voice) return 'No such voice message in this task.';
+  if (ev.voice.state !== 'pending') return 'This voice message is not being transcribed.';
+  if (!cancelVoice(ev.voice.id)) return 'This voice message is not being transcribed.';
+  return null;
 }
 
 /** "Transcribe again" on a voice message whose transcription failed (or heard nothing): the bubble shows

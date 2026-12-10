@@ -107,14 +107,14 @@ export async function checkCustomHost(url: string, shared = isMultiplayer(), loo
 }
 
 /** Transcribes a WAV with the person's cloud choice. */
-export async function cloudTranscribe(c: Cloud, person: string | null | undefined, wav: Buffer, language: string, words: string[], opts: { removeFillers?: boolean; filterSilence?: boolean } = {}): Promise<string> {
+export async function cloudTranscribe(c: Cloud, person: string | null | undefined, wav: Buffer, language: string, words: string[], opts: { removeFillers?: boolean; filterSilence?: boolean; signal?: AbortSignal } = {}): Promise<string> {
   const key = cloudKey(c.provider, person);
   if (!key && c.provider !== 'custom') throw new Error(`Add your ${CLOUD_LABELS[c.provider]} key in Settings › Voice.`);
   const { url, init } = cloudRequest(c, key, wav, language, words, opts);
   const custom = c.provider === 'custom';
   if (custom) await checkCustomHost(url);
   // A custom address follows no redirect (it could lead to an internal one) and its answer stays out of the error.
-  const res = await fetch(url, { ...init, ...(custom ? { redirect: 'error' as const } : {}), signal: AbortSignal.timeout(90_000) });
+  const res = await fetch(url, { ...init, ...(custom ? { redirect: 'error' as const } : {}), signal: opts.signal ? AbortSignal.any([AbortSignal.timeout(90_000), opts.signal]) : AbortSignal.timeout(90_000) });
   if (!res.ok) throw new Error(`${CLOUD_LABELS[c.provider]} ${res.status}${custom ? '' : `: ${(await res.text()).slice(0, 200)}`}`);
   const body = (await res.json()) as { text?: string };
   return (body.text ?? '').replace(/\s+/g, ' ').trim();
