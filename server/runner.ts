@@ -38,7 +38,7 @@ import { claudeSpawnerFor, engineRelay, freeUnit, runAs, stopRunAs, unitForTask,
 import type { RelayChild } from './relaychild.ts';
 import { ownerName, taskdeskTools } from './tools.ts';
 import { toolCallsOf } from './toolcalls.ts';
-import { builtinsFor, isBuiltinServer, PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
+import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pickServers, sessionServers, type McpPick } from './mcp.ts';
 import { proxyServer } from './mcpproxy.ts';
 import { cardTexts, echoesCard } from './cardecho.ts';
 import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
@@ -1600,7 +1600,7 @@ async function shareUploads(owner: Person, cwd: string, taskId: string, message:
 }
 
 
-type TaskServers = { servers: Record<string, McpServerConfig | ReturnType<typeof proxyServer>>; mcp: McpPick; personMcp: Awaited<ReturnType<typeof personSessionMcp>> | null; only: string[] | null; priv: boolean; keep: string[] | null };
+type TaskServers = { servers: Record<string, McpServerConfig | ReturnType<typeof proxyServer>>; mcp: McpPick; personMcp: Awaited<ReturnType<typeof personSessionMcp>> | null; only: string[] | null; priv: boolean };
 /**
  * The connectors of a task's session, the same for every engine: the folder's (or the person's kit) connectors, the
  * server browser, the Mac's Taskdesk Chrome, Cua Driver on the person's Mac. Claude Code takes them as they are; Codex
@@ -1674,22 +1674,9 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
       if (mcp.servers) delete mcp.servers[name];
     }
   }
-  // The folder's rule may also name which of Taskdesk's own connectors (server browser, browser_mac, cua_*, protected
-  // ones) its sessions get (McpRule.builtins); without that list they get all of them, as before.
-  const keep = onMac || incog ? null : builtinsFor(task.cwd, owner?.id ?? null);
-  if (keep) {
-    for (const name of Object.keys(servers)) {
-      if (!isBuiltinServer(name) || keep.includes(name)) continue;
-      delete servers[name];
-      if (mcp.servers) delete mcp.servers[name];
-    }
-  }
   updateTask(task.id, { mcp: { rule: mcp.rule, limited: !!mcp.servers, servers: mcp.servers ? Object.keys(mcp.servers).map((name) => ({ name, status: 'pending' })) : [] } });
-  return { servers, mcp, personMcp, only, priv, keep };
+  return { servers, mcp, personMcp, only, priv };
 }
-
-/** Protected connectors a folder rule's builtins list leaves out (null: every one). */
-const keepServers = <T,>(servers: Record<string, T>, keep: string[] | null): Record<string, T> => (keep ? Object.fromEntries(Object.entries(servers).filter(([n]) => keep.includes(n))) : servers);
 
 /** A session that a restart of the service need not end: Claude Code runs under the relay and is still there. */
 const detachable = (run: Run) => {
@@ -1752,7 +1739,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   const remote = isRemote(place);
   // The person's own Mac (macplace.ts): its own Claude setup and MCP servers, so none from here but the Taskdesk tools.
   const onMac = isMacPlace(place);
-  const { servers, mcp, personMcp, only, priv, keep } = await taskServers(task, run, owner, remote, onMac);
+  const { servers, mcp, personMcp, only, priv } = await taskServers(task, run, owner, remote, onMac);
   const log = (text: string) => addEvent(task.id, { kind: 'status', text });
   let cwd = task.cwd;
   let secrets: PlaceSecrets = { claude: null, gh: null };
@@ -1797,7 +1784,7 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       // Per mode (modelroute.ts): effort, Economy: Explore on Haiku and general-purpose on Sonnet, Sonnet fallback.
       ...(!incog ? sessionOpts : {}),
       systemPrompt: incog ? { type: 'preset', preset: 'claude_code' } : { type: 'preset', preset: 'claude_code', append: agentAppend(ownerName(task), agentDevices(task)) + (remote || onMac ? placeNote(place, task.cwd, cwd, ownerName(task)) : '') + (priv ? privateNote(ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + inboxAppend(task) + memText },
-      mcpServers: incog ? {} : { ...servers, ...(remote || onMac ? {} : keepServers(limitServers(vaultServers(task), only), keep)), taskdesk: taskdeskServer(task.id, run.outcome) },
+      mcpServers: incog ? {} : { ...servers, ...(remote || onMac ? {} : limitServers(vaultServers(task), only)), taskdesk: taskdeskServer(task.id, run.outcome) },
       // SDK 0.3.333 sends the servers in the initialize request, which needs Claude Code 2.1.326+. The person's Mac and
       // SSH places run their own Claude Code (a Mac had 2.1.278): there the old --mcp-config flag, which every version reads.
       ...(remote || onMac ? { mcpServersDelivery: 'argv' as const } : {}),
@@ -1926,12 +1913,12 @@ async function engineServers(task: Task, run: Run): Promise<string[]> {
     return [];
   }
   const owner = isMultiplayer() ? taskOwner(task) : null;
-  const { servers, personMcp, only, keep } = await taskServers(task, run, owner, false, false);
+  const { servers, personMcp, only } = await taskServers(task, run, owner, false, false);
   const raw: Record<string, unknown> = { ...servers };
   // Without a folder rule Claude Code reads the person's connectors from their ~/.claude.json; these engines get the
   // same list from the person's kit.
   if (owner && personMcp && !personMcp.strict && !only) for (const [n, c] of Object.entries(await personAllServers(owner).catch(() => ({})))) if (!(n in raw)) raw[n] = c;
-  Object.assign(raw, keepServers(limitServers(vaultServers(task), only), keep));
+  Object.assign(raw, limitServers(vaultServers(task), only));
   const out: Record<string, SdkServer> = {};
   for (const [name, cfg] of Object.entries(raw)) {
     const c = cfg as { type?: string; instance?: unknown; url?: string; headers?: Record<string, string>; headersHelper?: string };

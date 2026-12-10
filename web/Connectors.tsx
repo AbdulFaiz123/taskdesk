@@ -36,30 +36,6 @@ function Chips({ all, on, onToggle }: { all: ConnectorSettings['servers']; on: s
   );
 }
 
-/** Taskdesk's own connectors (server browser, browser on the computer, computer use, protected ones) for one folder:
- *  all on until the person turns one off (McpRule.builtins). */
-function BuiltinChips({ all, on, onChange }: { all: NonNullable<ConnectorSettings['builtins']>; on: string[] | undefined; onChange: (next: string[] | undefined) => void }) {
-  const tr = useT();
-  if (!all.length) return null;
-  const names = all.map((b) => b.name);
-  const kept = on ?? names;
-  return (
-    <div className="mcp-chips mcp-builtins">
-      <span className="mcp-local">{tr('Taskdesk')}</span>
-      {all.map((b) => (
-        <Chip on={kept.includes(b.name)} key={b.name} title={tr('{name}: added by Taskdesk; off keeps its tools out of this folder\'s sessions', { name: b.name })}
-          onClick={() => {
-            const next = toggle(kept, b.name);
-            onChange(names.every((n) => next.includes(n)) ? undefined : next);
-          }}>
-          {kept.includes(b.name) && <I.check />}
-          {tr(b.label)}
-        </Chip>
-      ))}
-    </div>
-  );
-}
-
 const toggle = (list: string[], name: string) => (list.includes(name) ? list.filter((n) => n !== name) : [...list, name]);
 
 /** Server mode: connectors that need a browser sign-in. The Connectors page (⇧L) signs in with one click; else
@@ -226,7 +202,6 @@ export function Connectors({
                 </button>
               </div>
               <Chips all={all} on={r.servers} onToggle={(n) => setRule(i, { servers: toggle(r.servers, n) })} />
-              <BuiltinChips all={data?.builtins ?? []} on={r.builtins} onChange={(b) => setRule(i, { builtins: b })} />
             </div>
           ))}
           <div className="mrow">

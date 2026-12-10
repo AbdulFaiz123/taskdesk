@@ -996,10 +996,9 @@ export type AccountInfo = {
   kit: boolean;
 };
 
-/** builtins: which of Taskdesk's own connectors the folder keeps (missing = all). */
-export type McpRule = { folder: string; servers: string[]; builtins?: string[] };
+export type McpRule = { folder: string; servers: string[] };
 /** rules: longest matching folder wins; default null = every connector. servers: all connectors (local = a process per session). */
-export type ConnectorSettings = { rules: McpRule[]; default: string[] | null; servers: { name: string; local: boolean }[]; builtins?: { name: string; label: string }[] };
+export type ConnectorSettings = { rules: McpRule[]; default: string[] | null; servers: { name: string; local: boolean }[] };
 
 /** When new turns go to the person's paired computer (server/placement.ts). */
 export type UseMac = 'off' | 'busy' | 'prefer';

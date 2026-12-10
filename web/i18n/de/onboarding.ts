@@ -292,11 +292,6 @@ export const DE_ONBOARDING: Record<string, string> = {
   "{n} on · {local} local": "{n} an · {local} lokal",
   "Remove this folder": "Diesen Ordner entfernen",
   "Every other folder": "Jeder andere Ordner",
-  "{name}: added by Taskdesk; off keeps its tools out of this folder's sessions": "{name}: von Taskdesk hinzugefügt; aus hält seine Tools aus den Sitzungen dieses Ordners heraus",
-  "Server browser": "Server-Browser",
-  "Browser on your computer": "Browser auf deinem Computer",
-  "Computer use (Mac)": "Computer-Steuerung (Mac)",
-  "Computer use (PC)": "Computer-Steuerung (PC)",
   "all {n} · {local} local": "alle {n} · {local} lokal",
   "No connectors on this server yet. Add them with {add} in a terminal on the server ({search} lists them); they show here after that.": "Noch keine Konnektoren auf diesem Server. Füge sie mit {add} in einem Terminal auf dem Server hinzu ({search} listet sie); danach erscheinen sie hier.",
 
