@@ -61,6 +61,8 @@ There is no "24 hours on edge" rule any more: the night is the cadence. When not
 
 **Stable: the release train.** Promotions to `stable` run on a fixed timetable, twice a week, so `stable` moves every few days and nobody has to decide when. The release agent (the Bot that runs the public repository) runs the train; the owner gave it a standing OK for every promotion whose gates hold, so it promotes without a card and reports afterwards. It asks first only when a gate fails and it still thinks the promotion should go, for a hotfix, and for a new minor version.
 
+- **Hold stable:** set the repository variable `STABLE_PROMOTE` to `off` (also `false` or `0`, any case; `gh variable set STABLE_PROMOTE --body off`) and every promotion to `stable`, by the train or by hand, ends red in its Gate step with the reason; the nightly beta goes on. Use it while a store reviews a build that a new stable would replace. Delete the variable to go on. Holds live in repository variables that the workflow checks itself, never only in an agent's notes, so no session can forget one.
+
 Train days: **Monday and Thursday, 09:30 (Europe/Berlin)**. Never on a Friday or a weekend: a bad release then sits until Monday. With a beta every night the newest beta is never 72 hours old, so stable takes the newest beta that is (`pickStableBeta`; `promote.yml -f to=stable` without `commit` picks it, `release-status.mjs` shows it as the stable candidate):
 
 - on `beta` for at least 72 hours (on Monday the beta of Friday 04:00 or older, on Thursday the one of Monday 04:00 or older);
