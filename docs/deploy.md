@@ -97,6 +97,9 @@ The recommended way: no SSH at all. You watch the install live and join from a p
      - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL https://taskdesk.dev/install.sh | bash; rm -f /root/.taskdesk-bootstrap.env']
    ```
 
+   The desktop app adds its own update channel (`TASKDESK_UPDATE_CHANNEL=beta` from a beta app), so the server installs
+   and follows the same channel as the app; the website's page leaves it out (stable).
+
    Where only a shell script fits (any `#!` field): the bash variant:
    `curl -fsSL https://taskdesk.dev/install.sh | TASKDESK_NETWORK=mesh TASKDESK_CLAIM=tdc1_… bash` (under
    `#!/bin/bash`). Without a user data field (Hostinger VPS, Contabo): paste that one line into the provider's browser

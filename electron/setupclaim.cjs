@@ -289,14 +289,25 @@
   }
 
   /** What to paste for a provider: the cloud-config, the script, or the script's one line (a browser terminal). */
-  function pasteFor(token, id) {
+  function pasteFor(token, id, channel = '') {
     const p = createOf(id);
-    if (p.kind === 'cloud') return userData(token);
-    const script = userData(token, 'bash');
-    return p.kind === 'bash' ? script : oneLine(token);
+    if (p.kind === 'cloud') return userData(token, 'cloud', channel);
+    const script = userData(token, 'bash', channel);
+    return p.kind === 'bash' ? script : oneLine(token, channel);
   }
   /** The script's one line, for a server's browser terminal (Hostinger VPS, Contabo: no user-data field). */
-  const oneLine = (token) => `curl -fsSL ${INSTALL_URL} | sudo TASKDESK_NETWORK=mesh TASKDESK_CLAIM=${parseToken(token).token} bash`;
+  const oneLine = (token, channel = '') => `curl -fsSL ${INSTALL_URL} | sudo TASKDESK_NETWORK=mesh ${channelEnv(channel)}TASKDESK_CLAIM=${parseToken(token).token} bash`;
+  /**
+   * The update channel the new server installs and follows (scripts/update-channel.sh): the desktop app's own, so a beta
+   * app makes a beta server (#1104). Only stable, beta or edge (`trunk` is edge); anything else or none: nothing, the
+   * installer's default (stable). The website's /setup page passes none.
+   */
+  function channelWord(channel) {
+    const c = String(channel || '').trim().toLowerCase();
+    if (c === 'trunk') return 'edge';
+    return ['stable', 'beta', 'edge'].includes(c) ? c : '';
+  }
+  const channelEnv = (channel) => (channelWord(channel) ? `TASKDESK_UPDATE_CHANNEL=${channelWord(channel)} ` : '');
 
   /**
    * One self-contained prompt for a coding agent (Claude Code, Codex) that creates the server at this provider with
@@ -393,12 +404,13 @@
     };
   }
 
-  /** The user data with the token inside: cloud-config (most providers) or a plain bash script. */
-  function userData(token, kind = 'cloud') {
+  /** The user data with the token inside: cloud-config (most providers) or a plain bash script; `channel` see channelWord. */
+  function userData(token, kind = 'cloud', channel = '') {
     parseToken(token);
     if (kind === 'bash') {
-      return `#!/bin/bash\n# Taskdesk on a new Ubuntu 24.04 server. Watch it: ${watchUrl(token)}\ncurl -fsSL ${INSTALL_URL} | TASKDESK_NETWORK=mesh TASKDESK_CLAIM=${token} bash\n`;
+      return `#!/bin/bash\n# Taskdesk on a new Ubuntu 24.04 server. Watch it: ${watchUrl(token)}\ncurl -fsSL ${INSTALL_URL} | TASKDESK_NETWORK=mesh ${channelEnv(channel)}TASKDESK_CLAIM=${token} bash\n`;
     }
+    const ch = channelWord(channel);
     return [
       '#cloud-config',
       `# Taskdesk on a new Ubuntu 24.04 server. Watch it: ${watchUrl(token)}`,
@@ -408,6 +420,7 @@
       '    content: |',
       '      TASKDESK_NETWORK=mesh',
       `      TASKDESK_CLAIM=${token}`,
+      ...(ch ? [`      TASKDESK_UPDATE_CHANNEL=${ch}`] : []),
       'runcmd:',
       `  - [bash, -c, 'set -a; . /root/.taskdesk-bootstrap.env; set +a; curl -fsSL ${INSTALL_URL} | bash; rm -f /root/.taskdesk-bootstrap.env']`,
       '',

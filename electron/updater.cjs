@@ -118,6 +118,42 @@ async function firstChannel({ env = process.env, file = channelFile(env), fsx = 
   return c;
 }
 
+/**
+ * The channel this app hands on to a server it sets up (#1104): the env or the channel file when they name one, else
+ * the build's own channel (startChannel, as firstChannel), so a new install knows it before its first update check
+ * writes the file. Nothing is written here. `get()` asks the pointers when needed (at most `wait` ms, then what is
+ * known); `now()` is the same without waiting (stable until the pointers answered).
+ */
+function ownChannel({ env = process.env, file = channelFile(env), fsx = fs, pointer, current, wait = 5000 }) {
+  let guess = null;
+  let asking = null;
+  const known = () => {
+    const fromEnv = channelOf(env.TASKDESK_UPDATE_CHANNEL);
+    if (fromEnv) return fromEnv;
+    let text = null;
+    try {
+      text = fsx.readFileSync(file, 'utf8');
+    } catch {}
+    return text !== null ? channelOf(text) || 'stable' : null;
+  };
+  const ask = () =>
+    (asking ??= (async () => {
+      const [stable, beta] = await Promise.all([pointer('stable'), pointer('beta')]);
+      guess = startChannel(current, versionOfTag(stable), versionOfTag(beta));
+    })()
+      .catch(() => {})
+      .finally(() => (asking = null)));
+  const now = () => known() || guess || 'stable';
+  async function get() {
+    if (known() || guess) return now();
+    let timer;
+    await Promise.race([ask(), new Promise((r) => (timer = setTimeout(r, wait)))]);
+    clearTimeout(timer);
+    return now();
+  }
+  return { now, get };
+}
+
 /** The build a pointer release (desktop-beta, desktop-stable) names: the tag in its body, else null. */
 function pointerTag(release) {
   const m = /<!--\s*desktop:\s*(desktop-v\d+\.\d+\.\d+)\s*-->/.exec(String(release?.body || ''));
@@ -659,4 +695,4 @@ function setupLinux({ app, net, shell, kind, appImage = process.env.APPIMAGE, lo
   };
 }
 
-module.exports = { shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, pointerTag, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };
+module.exports = { shownOf, channelOf, channelFile, updateChannel, setUpdateChannel, startChannel, firstChannel, ownChannel, pointerTag, releaseSource, squirrelEvent, pickRelease, pickMacRelease, macAssets, MAC_ZIP, MAC_FEED, newer, downloadedBytes, updateExe, windowsIdentity, handleSquirrelEvent, setup, linuxAsset, pickLinuxRelease, parseSums, swapAppImage, setupLinux, REPO, SQUIRREL_ID };

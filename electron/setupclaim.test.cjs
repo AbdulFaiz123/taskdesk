@@ -50,6 +50,22 @@ test('user data: cloud-config writes the env file, bash pipes the installer, bot
   assert.throws(() => c.userData('nope'));
 });
 
+test("user data: the server installs the desktop app's update channel (#1104)", async () => {
+  const t = await c.makeToken();
+  const cloud = c.userData(t, 'cloud', 'beta');
+  assert.match(cloud, new RegExp(`      TASKDESK_CLAIM=${t}\n      TASKDESK_UPDATE_CHANNEL=beta\nruncmd:`));
+  assert.match(c.userData(t, 'bash', 'edge'), new RegExp(`TASKDESK_NETWORK=mesh TASKDESK_UPDATE_CHANNEL=edge TASKDESK_CLAIM=${t} bash`));
+  assert.match(c.oneLine(t, 'stable'), new RegExp(`sudo TASKDESK_NETWORK=mesh TASKDESK_UPDATE_CHANNEL=stable TASKDESK_CLAIM=${t} bash$`));
+  assert.match(c.userData(t, 'cloud', 'trunk'), /TASKDESK_UPDATE_CHANNEL=edge\n/);
+  for (const id of ['hetzner', 'hostinger']) assert.match(c.pasteFor(t, id, 'beta'), /TASKDESK_UPDATE_CHANNEL=beta/);
+  // No channel or an unknown word (the website's /setup page passes none): nothing, the installer's default.
+  for (const ch of [undefined, '', 'nightly; rm -rf /']) {
+    assert.ok(!c.userData(t, 'cloud', ch).includes('TASKDESK_UPDATE_CHANNEL'));
+    assert.ok(!c.userData(t, 'bash', ch).includes('TASKDESK_UPDATE_CHANNEL'));
+    assert.ok(!c.oneLine(t, ch).includes('TASKDESK_UPDATE_CHANNEL'));
+  }
+});
+
 test('the view: waiting, running, failed with the fix of the provider, ready, joined, expired', () => {
   const now = 1_800_000_000_000;
   assert.equal(c.viewOf(null).phase, 'waiting');

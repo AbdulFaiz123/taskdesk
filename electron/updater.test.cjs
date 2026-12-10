@@ -362,6 +362,37 @@ test('firstChannel: env and an existing file win; a missing file gets the build 
   assert.equal(files.get('/c'), 'garbage\n');
 });
 
+test('ownChannel: a new beta install hands on beta before its first update check, writes nothing (#1104)', async () => {
+  const { ownChannel } = require('./updater.cjs');
+  const files = new Map();
+  const fsx = {
+    readFileSync: (f) => { if (!files.has(f)) throw new Error('ENOENT'); return files.get(f); },
+    writeFileSync: () => assert.fail('nothing written'),
+    mkdirSync: () => {},
+  };
+  let asked = 0;
+  const pointer = async (n) => (asked++, n === 'stable' ? 'desktop-v0.3.60' : 'desktop-v0.3.64');
+  const own = ownChannel({ env: {}, file: '/c', fsx, pointer, current: '0.3.64' });
+  assert.equal(own.now(), 'stable', 'not asked yet');
+  assert.equal(await own.get(), 'beta', 'the Beta download, no channel file');
+  assert.equal(own.now(), 'beta');
+  assert.equal(await own.get(), 'beta');
+  assert.equal(asked, 2, 'the pointers once');
+  files.set('/c', 'edge\n');
+  assert.equal(own.now(), 'edge', 'the file (Settings › Care, the update check) wins');
+  assert.equal(ownChannel({ env: { TASKDESK_UPDATE_CHANNEL: 'stable' }, file: '/c', fsx, pointer, current: '0.3.64' }).now(), 'stable');
+  // Offline: stable for now, asked again next time.
+  let up = false;
+  const flaky = async (n) => { if (!up) throw new Error('offline'); return pointer(n); };
+  const later = ownChannel({ env: {}, file: '/none', fsx, pointer: flaky, current: '0.3.64' });
+  assert.equal(await later.get(), 'stable');
+  up = true;
+  assert.equal(await later.get(), 'beta');
+  // A pointer that never answers: get() gives up after `wait`.
+  const hung = ownChannel({ env: {}, file: '/none', fsx, pointer: () => new Promise(() => {}), current: '0.3.64', wait: 20 });
+  assert.equal(await hung.get(), 'stable');
+});
+
 test('releaseSource.pointer names the build of a pointer release', async () => {
   const api = 'https://api.github.com/repos/o/r';
   const src = releaseSource({ fetch: fakeGitHub({ [`${api}/releases/tags/desktop-beta`]: { body: '<!-- desktop: desktop-v0.3.64 -->' } }).fetch, repo: 'o/r' });
