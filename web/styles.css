@@ -1815,7 +1815,7 @@ input.switch:disabled { opacity: 0.5; }
 @media (max-width: 520px) { .bug-parts { flex-direction: column; } .bug-shot { flex-basis: auto; } }
 
 /* Only the Mac app has the window buttons in the page's corner; Windows and Linux keep the system's title bar. */
-.electron.mac-app { --mac-buttons: 84px; }
+.electron.mac-app { --mac-buttons: 84px; --mac-titlebar: 40px; }
 .electron .lightbox-bar,
 .electron .settings-top,
 .electron .wdg-full-head,
@@ -2310,7 +2310,7 @@ button.mrow.team-more { border-top: 1px solid var(--line); }
 
 /* Claude usage of the account new tasks use, under the CPU/RAM line; a click opens the accounts (⇧A). */
 
-:root { --netbar-h: 30px; --bar-h: 44px; --foot-h: 49px; --mac-buttons: 0px; --bot-tint: #8a8f98; }
+:root { --netbar-h: 30px; --bar-h: 44px; --foot-h: 49px; --mac-buttons: 0px; --frame-inset: calc(var(--mac-buttons) + 108px); --bot-tint: #8a8f98; }
 /* A Bot's task in the lists: its face in a small tile before the title, its name in the second line. */
 .srow-botname { font-weight: 500; color: var(--ink-muted); }
 .srow-now .srow-botname { color: var(--ink-muted); }
