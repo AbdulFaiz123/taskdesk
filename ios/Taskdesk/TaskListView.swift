@@ -573,6 +573,8 @@ struct TaskListView: View {
     @AppStorage("todoGroupFilter") private var todoFilter = "all"
     /// Folded headings of the to-do list (Overdue, Today, …), "|"-separated, on this device.
     @AppStorage("todoFoldedBuckets") private var foldedBuckets = ""
+    /// By due date (default) or by priority (web/todos.ts `todos:by`), on this device.
+    @AppStorage("todoGroupBy") private var todoBy = "due"
     /// Folded groups of the Bots section (a company, or "Bots" while there are no companies), "|"-separated, on this device.
     @AppStorage("botFoldedGroups") private var foldedBotGroups = ""
 
@@ -585,8 +587,18 @@ struct TaskListView: View {
             .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             .listRowBackground(Color.clear).listRowSeparator(.hidden)
         let now = Date()
-        ForEach(TodoRules.buckets, id: \.self) { b in
-            let inB = rows.filter { TodoRules.bucket($0.due, now: now) == b }
+        let byPrio = todoBy == "priority"
+        if !rows.isEmpty {
+            Picker(tr("Group the to-dos"), selection: $todoBy) {
+                Text(tr("By due date")).tag("due")
+                Text(tr("By priority")).tag("priority")
+            }
+            .pickerStyle(.segmented)
+            .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
+            .listRowBackground(Color.clear).listRowSeparator(.hidden)
+        }
+        ForEach(byPrio ? TodoRules.prioBuckets : TodoRules.buckets, id: \.self) { b in
+            let inB = rows.filter { (byPrio ? TodoRules.prioBucket($0.priority) : TodoRules.bucket($0.due, now: now)) == b }
             if !inB.isEmpty {
                 let folded = foldedBuckets.split(separator: "|").contains { $0 == b }
                 Button {
@@ -602,7 +614,7 @@ struct TaskListView: View {
                         if folded { Text("\(inB.count)").font(.caption) }
                         Spacer()
                     }
-                    .foregroundStyle(b == "Overdue" ? Palette.danger : Palette.inkFaint)
+                    .foregroundStyle(b == "Overdue" || b == "Urgent" ? Palette.danger : Palette.inkFaint)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)

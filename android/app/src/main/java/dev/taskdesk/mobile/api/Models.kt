@@ -305,6 +305,8 @@ data class ChatEvent(
     /** The task an agent does it in ("Let an agent do it"). */
     val agentTask: String? = null,
     val at: Double = 0.0,
+    /** 0 none, 1 urgent … 4 low (the issue's; older servers leave it out). */
+    val priority: Int = 0,
 )
 /** One issue (server/issues.ts `Issue`, GET /api/issues). `assignee`: a person id, "agent" or null (nobody yet). */
 @Serializable data class Issue(

@@ -434,4 +434,7 @@ export const DE_TODOS: Record<string, string> = {
   "Reply all (in a mail)": "Allen antworten (in einer Mail)",
   "Forward (in a mail)": "Weiterleiten (in einer Mail)",
   "Mark unread and back to the list": "Als ungelesen markieren, zurück zur Liste",
+  "Group the to-dos": "To-dos gruppieren",
+  "By due date": "Nach Fälligkeit",
+  "By priority": "Nach Priorität",
 };

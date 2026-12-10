@@ -201,6 +201,8 @@ struct TodoGroup: Codable, Hashable, Identifiable { var id: String; var name: St
 struct OwnTodo: Codable, Hashable, Identifiable {
     var id: String; var text: String; var notes: String?; var group: String?; var due: String?; var remind: [Int]?
     var done: Bool?; var doneAt: Double?; var taskId: String?; var agentTask: String?; var at: Double
+    /// 0 none, 1 urgent … 4 low (the issue's; older servers leave it out).
+    var priority: Int? = nil
 }
 struct TodosPage: Codable { var todos: [OwnTodo]; var groups: [TodoGroup] }
 /// Issues (server/issues.ts, docs/todos.md): the to-dos grown into an issue tracker, shared with the team.

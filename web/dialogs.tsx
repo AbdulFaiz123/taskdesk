@@ -79,6 +79,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['S / P', 'Next status / priority'],
     ['A / M / X', 'Start with an agent / I do it / done'],
     ['F', 'Mine, all or the agents’ to-dos'],
+    ['O', 'Order: priority, manual, due date, created, updated, title'],
     ['⌫, then Z', 'Delete, undo'],
     ['V', 'Board or list'],
     ...(caps.bots ? ([['#Bots', ''], ['G B', 'All Bots'], ['⇧N', 'Hire a Bot'], ['⇧G  (on a Bot)', 'Bot settings: name, job, budget, level'], ['⇧E  (on a Bot)', 'Add work to its work list']] as [string, string][]) : []),

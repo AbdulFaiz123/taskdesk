@@ -348,5 +348,18 @@
  "{n} need you": "{n} brauchen dich",
  "{n} of {total}": "{n} von {total}",
  "{time} before": "{time} vorher",
- "No model": "Kein Modell"
+ "No model": "Kein Modell",
+ "By {name}": "Nach {name}",
+ "Add notes…": "Notizen hinzufügen…",
+ "Properties": "Eigenschaften",
+ "In a week": "In einer Woche",
+ "Pick a date…": "Datum wählen…",
+ "No due date": "Kein Fälligkeitsdatum",
+ "{n} tags": "{n} Tags",
+ "Ordering": "Reihenfolge",
+ "Manual": "Manuell",
+ "Created": "Erstellt",
+ "Updated": "Geändert",
+ "Group the to-dos": "To-dos gruppieren",
+ "By priority": "Nach Priorität"
 }
