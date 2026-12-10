@@ -8,7 +8,7 @@
 // From ⌘K › Welcome tour: optional computer permissions, then the three cards and tips. (No shortcut practice.)
 import { Button } from "./ui/parts.tsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type InstallStatus, type OnboardingState, type SetupInfo } from './api.ts';
+import { api, type InstallItem, type InstallStatus, type OnboardingState, type SetupInfo } from './api.ts';
 import { I } from './icons.tsx';
 import { isMultiplayer } from './team.ts';
 import { ConnectModel, TOUR_MODEL_NEXT } from './TourModel.tsx';
@@ -32,6 +32,8 @@ type Screen = 'where' | 'hello' | 'install' | 'model' | 'github' | 'import' | 'c
 // the model, and computer use where the Mac app can show its permissions (Mac, Electron): first the question whether
 // agents may use apps on this computer ('computer', yes recommended); only a yes shows the permissions ('access').
 const MAC: Screen[] = canAllowMac() ? ['computer', 'access'] : [];
+/** The tour's install step: Cua Driver comes only with the yes to computer use, never before it. */
+const TOUR_INSTALL: InstallItem['id'][] = ['claude', 'gh', 'clt'];
 const FIRST_RUN: Screen[] = ['hello', 'install', 'model', ...MAC];
 /** On a server (server/onboarding.ts SERVER_STEPS): no install step (its admin installs what it needs); the model,
  *  GitHub, what the person's computer has to bring along (connectors, keys, memory, rules; this app's own screen),
@@ -242,6 +244,8 @@ export function Onboarding({
       void api.saveSettings({ features: { computerUse: on } }).catch(() => {});
       // The setup checklist follows: a no declines its computer-use item, so its agent does not ask again.
       void api.setupItem('cua', on ? 'unskip' : 'decline').catch(() => {});
+      // Yes: Cua Driver installs now, so it is there by the permissions screen (which has Install too, if this run waits).
+      if (on && onMac) void api.install(['cua']).catch(() => {});
       const i = SCREENS.indexOf(screen);
       const to = !on && SCREENS[i + 1] === 'access' ? i + 2 : i + 1;
       if (to > SCREENS.length - 1) return end();
@@ -469,7 +473,8 @@ export function Onboarding({
                 ? tr('Next you connect the model your agents think with.')
                 : tr('Agents need a few free tools on this computer. Taskdesk installs them for you, one after the other. You can watch here; nothing else on this computer changes.')}
             </p>
-            <InstallList onStatus={setInst} enterStarts />
+            {/* Cua Driver is not here: only the yes to computer use installs it (pickComputer, the permissions screen). */}
+            <InstallList only={TOUR_INSTALL} onStatus={setInst} enterStarts />
             {installReady ? (
               <Footer onNext={next} onBack={back} />
             ) : (
