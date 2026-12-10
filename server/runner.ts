@@ -44,6 +44,7 @@ import { cardTexts, echoesCard } from './cardecho.ts';
 import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
 import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES } from './computercua.ts';
 import { computerUseOn } from '../web/features.ts';
+import { claudeRun } from '../web/modeloptions.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
 import { browserExpected, browserFor, browserReady, macOnline, onHandBack, profileFor, sensitiveAfterTurn, setCallingTask } from './browser.ts';
 import { MCP_TOKEN_HEADER, issuedMcpToken, mcpTokenFor, personHome, restoreMcpToken } from './authz.ts';
@@ -1721,12 +1722,19 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
   const own = sessionOn(provider, task.model, owner, place);
   const settings = own ? own.settings : claudeSettings(provider);
   if (own) Object.assign(login.env, own.secrets);
+  // The person's picks of the model's options (web/modeloptions.ts): effort, settings flags, an ultrathink prefix.
+  // Only on Claude's own provider (other models behind Claude Code may not take them).
+  const traitRun = provider.kind === 'claude' ? claudeRun(task.model, task.traits) : { settings: {} as Record<string, boolean>, prefix: '' };
+  const traitSettings = Object.keys(traitRun.settings).length ? traitRun.settings : null;
   // A resumed session goes on from its last entry, or from the point the person rewound to.
   const resumeAt = task.sessionId && !run.fresh ? (getTask(task.id)?.resumeAt ?? null) : null;
   // undefined: a session from before Taskdesk tracked this (the parent of the next message is not known).
   if (!attach) {
     run.lastUuid = task.sessionId ? (run.fresh ? (task.lastUuid ?? undefined) : (resumeAt ?? getTask(task.id)?.lastUuid ?? undefined)) : null;
-    run.inbox.push(await uploadsForSession(task, place, owner, message, incog), evIds, false);
+    // "Ultrathink" (web/modeloptions.ts) goes in front of the turn's first message only, never into the chat's events;
+    // not in front of a slash command, which must stay first.
+    const first = traitRun.prefix && !message.trimStart().startsWith('/') ? traitRun.prefix + message : message;
+    run.inbox.push(await uploadsForSession(task, place, owner, first, incog), evIds, false);
     // Messages queued after a "Send now" one stay queued: the agent reads them at its next step, as before.
     for (const p of run.inbox.held.splice(0)) run.inbox.push(p.text, p.evIds);
   }
@@ -1783,6 +1791,9 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       settingSources: incog ? [] : ['user', 'project', 'local'],
       // Per mode (modelroute.ts): effort, Economy: Explore on Haiku and general-purpose on Sonnet, Sonnet fallback.
       ...(!incog ? sessionOpts : {}),
+      // The person's own effort for this task (Task.traits) wins over the mode's.
+      // Without a pick and without the mode's: the recommended level (Medium for Claude).
+      ...(traitRun.effort ? { effort: traitRun.effort } : traitRun.defaultEffort && !(sessionOpts as { effort?: string }).effort ? { effort: traitRun.defaultEffort } : {}),
       systemPrompt: incog ? { type: 'preset', preset: 'claude_code' } : { type: 'preset', preset: 'claude_code', append: agentAppend(ownerName(task), agentDevices(task)) + (remote || onMac ? placeNote(place, task.cwd, cwd, ownerName(task)) : '') + (priv ? privateNote(ownerName(task)) : '') + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + inboxAppend(task) + memText },
       mcpServers: incog ? {} : { ...servers, ...(remote || onMac ? {} : limitServers(vaultServers(task), only)), taskdesk: taskdeskServer(task.id, run.outcome) },
       // SDK 0.3.333 sends the servers in the initialize request, which needs Claude Code 2.1.326+. The person's Mac and
@@ -1803,7 +1814,8 @@ async function runClaude(task: Task, run: Run, provider: Provider, message: stri
       ...(sessionHooks(task, !!run.fresh, !remote && !onMac && !incog) ? { hooks: sessionHooks(task, !!run.fresh, !remote && !onMac && !incog) } : {}),
       env,
       // Private sessions keep their memory in their own folder, which the kit's memory sync never copies.
-      ...(!incog && (settings || priv || advisorModel || memSettings) ? { settings: { ...(settings ?? {}), ...(memSettings ?? {}), ...(priv ? privateSettings() : {}), ...(advisorModel ? { advisorModel } : {}) } } : {}),
+      // The task's option flags (Fast mode, Ultracode, Thinking; traitSettings) go in too, also in incognito.
+      ...((!incog && (settings || priv || advisorModel || memSettings)) || traitSettings ? { settings: { ...(!incog ? { ...(settings ?? {}), ...(memSettings ?? {}), ...(priv ? privateSettings() : {}), ...(advisorModel ? { advisorModel } : {}) } : {}), ...(traitSettings ?? {}) } } : {}),
       title: task.sessionId || incog ? undefined : `Taskdesk: ${task.title}${run.fresh ? ' (scheduled run)' : ''}`,
       stderr: (d) => {
         if (/error/i.test(d)) console.error(`[${task.id}] ${d.trim()}`);
@@ -2010,8 +2022,14 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
   const instructions = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + CODEX_NOTE;
   if (shared && !task.sessionId) message = `<developer_instructions>\n${instructions}\n</developer_instructions>\n\n${message}`;
   const relayed = shared && engineRelayOn();
+  // The person's picks of the model's options (web/modeloptions.ts codexOptions): reasoning level and service tier.
+  // Plain words only: the SDK puts the level into a `--config` argument as it is.
+  const pick = (v: unknown) => (typeof v === 'string' && /^[a-z][a-z0-9_-]{0,39}$/i.test(v) ? v : undefined);
+  const reasoningEffort = pick(task.traits?.reasoningEffort);
+  const serviceTier = pick(task.traits?.serviceTier);
   const codex = codexClient(task, provider, {
     ...(shared ? {} : { developer_instructions: instructions }),
+    ...(serviceTier && serviceTier !== 'default' ? { service_tier: serviceTier } : {}),
     mcp_servers: {
       ...connectors,
       taskdesk: { url: `http://127.0.0.1:${PORT}/mcp/${task.id}`, http_headers: headers, ...auth, tool_timeout_sec: 3600, startup_timeout_sec: 20, default_tools_approval_mode: 'approve' },
@@ -2025,6 +2043,8 @@ async function codexTurn(task: Task, run: Run, provider: Provider, message: stri
     approvalPolicy: 'never',
     networkAccessEnabled: true,
     webSearchMode: 'live',
+    // Any level the model lists (Codex's own `none` too, which the SDK's type leaves out).
+    ...(reasoningEffort ? { modelReasoningEffort: reasoningEffort as ThreadOptions['modelReasoningEffort'] } : {}),
   };
   const toolEvents = new Map<string, string>();
   run.toolEvents = toolEvents;

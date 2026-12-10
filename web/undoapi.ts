@@ -39,6 +39,15 @@ export const UNDO_TABLE: Record<string, Entry> = {
     what: (a) => (a[1] === "full" ? t("Context window 1M") : t("Context window 400k")),
     inverse: (api, a) => () => api.setContext(...([a[0], a[1] === "full" ? "default" : "full"] as never[])),
   },
+  setTraits: {
+    what: () => t("Changed the model options"),
+    inverse: (api, a) => () => api.setTraits(...([a[0], a[2] ?? {}, a[1]] as never[])),
+  },
+  setFavorites: {
+    what: () => t("Changed the favorite models"),
+    inverse: (api, a) => (Array.isArray(a[1]) ? () => api.setFavorites(...([a[1], a[0]] as never[])) : null),
+    why: () => t("Star the models again in the model picker."),
+  },
   todo: {
     what: (a) => (a[2] ? t("Ticked a to-do") : t("Unticked a to-do")),
     inverse: (api, a) => () => api.todo(...([a[0], a[1], !a[2]] as never[])),

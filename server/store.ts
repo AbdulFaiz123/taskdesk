@@ -1,4 +1,5 @@
 // Tasks and their chat events, kept as plain files in ~/.taskdesk.
+import type { Traits } from '../web/modeloptions.ts';
 import { unpublishTask } from './publish.ts';
 import { promptTitle } from './firsttitle.ts';
 import fs from 'node:fs';
@@ -63,6 +64,10 @@ export type Task = {
   /** The person's own context window for this task (tokens, e.g. 1M): the session compacts only near it. Missing = the
    *  default (COMPACT_WINDOW in env.ts, 400k). Set with the `context` action (⇧K); applies from the next turn. */
   contextWindow?: number;
+  /** The person's picks of the model's options (reasoning, Fast mode, Ultracode, service tier; web/modeloptions.ts).
+   *  Missing or {} = the model's defaults (or the routing mode's). Set with the `traits` action; applies from the next
+   *  turn. Claude (the Claude provider) and Codex read it in runner.ts. */
+  traits?: Traits;
   /** A priority task (`priority` action, ⇧X): pinned at the top of its list, its cards drop in as a pop-up over other
    *  tasks (web/Peek.tsx) and push as time-sensitive. `until` ends it by itself (null: until turned off); see
    *  `isPriority` in web/priority.ts. */
@@ -455,7 +460,7 @@ export const isTaskId = (id: unknown): id is string => typeof id === 'string' &&
 
 type TaskOrigin = Pick<Task, 'owner' | 'createdBy' | 'account' | 'accountPin' | 'parentTaskId' | 'mailHop'>;
 
-export function createTask(input: { id?: string; prompt: string; cwd: string; model: string; provider?: string; place?: string; title?: string; incognito?: boolean; channel?: 'whatsapp' | 'inbox'; route?: Route; systemFix?: boolean; quiet?: boolean; sideOf?: string } & TaskOrigin): Task {
+export function createTask(input: { id?: string; prompt: string; cwd: string; model: string; provider?: string; place?: string; title?: string; incognito?: boolean; channel?: 'whatsapp' | 'inbox'; route?: Route; systemFix?: boolean; quiet?: boolean; sideOf?: string; traits?: Traits } & TaskOrigin): Task {
   const now = Date.now();
   const task: Task = {
     // The app may pick the id itself (it shows the task before the service has it); never one that is taken.
@@ -484,6 +489,7 @@ export function createTask(input: { id?: string; prompt: string; cwd: string; mo
   if (input.systemFix) task.systemFix = true;
   if (input.quiet) task.quiet = true;
   if (input.sideOf) task.sideOf = input.sideOf;
+  if (input.traits && Object.keys(input.traits).length) task.traits = input.traits;
   // Multiplayer fields only when given: a single-user task stays exactly as before.
   for (const key of ['owner', 'createdBy', 'account', 'accountPin', 'parentTaskId', 'mailHop'] as const) {
     if (input[key] !== undefined) Object.assign(task, { [key]: input[key] });

@@ -144,9 +144,11 @@
     "btn-class": 5,
     "part-class": 2
   },
+  "web/ModelPicker.tsx": {
+    "svg-inline": 2
+  },
   "web/Models.tsx": {
-    "button-raw": 2,
-    "dialog-raw": 1
+    "button-raw": 1
   },
   "web/ModelsPage.tsx": {
     "btn-class": 1,
@@ -285,6 +287,9 @@
   },
   "web/css/head-menu-icons.css": {
     "selector-dup": 1
+  },
+  "web/css/modelpicker.css": {
+    "font-size-raw": 1
   },
   "web/css/new-divider.css": {
     "selector-dup": 1

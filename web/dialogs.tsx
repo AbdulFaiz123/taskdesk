@@ -5,7 +5,8 @@ import { I } from './icons.tsx';
 import { Badge, Button, Card, Empty, InfoTip, Notice, Progress } from './ui.tsx';
 import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
-import { AUTO_PICK, ModelPicker, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
+import { ModelPicker } from './ModelPicker.tsx';
+import { AUTO_PICK, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
 import { here, isServerMode, linkTarget } from './mode.ts';
 import { amAdmin, isMultiplayer } from './team.ts';
 import type { ReactNode } from 'react';
@@ -118,6 +119,8 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['S', 'Start now on this server (a task waiting for room)'],
     ['⇧R', 'Rewind: code, conversation or both'],
     ['⌃T', 'Show or hide the agent\'s steps above the reply box'],
+    ['⌘⇧M', 'Model of this task: the model picker'],
+    ['⌘⇧E', 'Reasoning of this task: how hard the model thinks'],
     ['⇧K', 'Context window of this task: 400k or 1M'],
     ['⇧X', 'Priority on or off: pinned at the top, its questions pop up over other tasks'],
     ['I', 'Pin or unpin the task: pinned tasks stay on top of the list'],

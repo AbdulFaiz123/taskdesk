@@ -10,7 +10,8 @@ import { api, signsIn, urlEditable, type Model, type ProviderKind, type Provider
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
 import { AddProvider, KIND_INFO, resetText } from './dialogs.tsx';
 import { Logo } from './Logo.tsx';
-import { AUTO_PICK, ModelPicker, isAutoPick, modelName, modelsUseRev, refreshModels, seedModels, setCachedUse, useModels } from './Models.tsx';
+import { ModelPicker } from './ModelPicker.tsx';
+import { AUTO_PICK, isAutoPick, modelName, modelsUseRev, refreshModels, seedModels, setCachedUse, useModels } from './Models.tsx';
 import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
 import { CloseButton, Surface } from './surface.tsx';

@@ -1,4 +1,5 @@
 import type { Reaction } from './reactions.ts';
+import type { OptionDescriptor, Traits } from './modeloptions.ts';
 import { serverText, t as tr } from './i18n.ts';
 // Client side of the Taskdesk service.
 import type { FeatureSettings } from './features.ts';
@@ -51,6 +52,8 @@ export type Task = {
   place?: string;
   /** The task's own context window (tokens); missing = the default 400k (server/env.ts). */
   contextWindow?: number;
+  /** The task's picks of its model's options (reasoning, speed, …; web/modeloptions.ts); missing = the model's defaults. */
+  traits?: Traits;
   /** A priority task (web/priority.ts): pinned at the top, its cards pop up over other tasks (Peek.tsx). */
   priority?: Priority | null;
   /** Smart order (server/rank.ts): 1 = most important in Needs you. */
@@ -212,7 +215,8 @@ export type Account = {
 };
 /** Private window: a Claude account of the Taskdesk server its sessions use first (server/accounts.ts MacAccountView). */
 export type ServerAccount = { id: string; name: string; plan: string; usage: Account['usage']; state: 'ok' | 'limited' | 'problem'; until: number | null; problem: string | null };
-export type Model = { provider: string; id: string; label: string };
+/** `options`: what the model lets the person set besides itself (reasoning, speed, …; web/modeloptions.ts). */
+export type Model = { provider: string; id: string; label: string; options?: OptionDescriptor[] };
 /** What an agent engine can do: the same shape as server/engines.ts `EngineCaps`. */
 export type EngineCaps = { label: string; rewind: boolean; forkSession: boolean; compact: boolean; liveMessages: boolean; incognito: boolean; elsewhere: boolean; sharedServer: boolean; contextSize: boolean };
 export type ProviderKind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'ollama' | 'lmstudio' | 'anthropic';
@@ -502,6 +506,9 @@ const rawApi = {
   setSeen: (id: string, unread = false) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/seen`, { unread }),
   setPinned: (id: string, on: boolean) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/pin`, { on }),
   setPriority: (id: string, on: boolean, minutes?: number) => call<{ ok: boolean; priority: Priority | null }>('POST', `/api/tasks/${id}/priority`, { on, ...(minutes ? { minutes } : {}) }),
+  // The task's whole set of model options (web/modeloptions.ts); {} = the model's defaults. `was`: the picks before,
+  // only for Undo (undoapi.ts); the service does not read it.
+  setTraits: (id: string, traits: Traits, _was?: Traits) => call<{ ok: boolean; traits: Traits | null }>('POST', `/api/tasks/${id}/traits`, { traits }),
   setContext: (id: string, window: 'full' | 'default') => call<{ ok: boolean; contextWindow: number | null }>('POST', `/api/tasks/${id}/context`, { window }),
   /** Compact the session now (Claude Code's /compact, ⇧C): the agent summarizes the conversation and goes on from it. */
   compact: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/compact`, {}),
@@ -511,7 +518,7 @@ const rawApi = {
   clear: (id: string) => call<{ ok: boolean; already?: boolean }>('POST', `/api/tasks/${id}/clear`, {}),
   /** A task that waits for room starts on this server now (server/placement.ts). */
   startNow: (id: string) => call<{ ok: boolean }>('POST', `/api/tasks/${id}/start-now`, {}),
-  create: (body: { prompt: string; cwd: string; model: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string; /** repeat on this schedule (web/repeat.ts); the first run is now */ repeat?: { cron: string; about?: string } }) => call<Task>('POST', '/api/tasks', body),
+  create: (body: { prompt: string; cwd: string; model: string; provider?: string; place?: string; id?: string; incognito?: boolean; voice?: string; /** repeat on this schedule (web/repeat.ts); the first run is now */ repeat?: { cron: string; about?: string }; /** the model's options (web/modeloptions.ts) */ traits?: Traits }) => call<Task>('POST', '/api/tasks', body),
   /** Hands a to-do to a new task: an own one (`id`) or one of a done card (`task` + `index`). The agent does it and ticks it. */
   todoTask: (todo: { id: string } | { task: string; index: number }, note?: string) => call<Task>('POST', '/api/tasks', { todo, ...(note?.trim() ? { prompt: note.trim() } : {}) }),
   /** `note`: the person's own text along with a picked option ("option + note", docs/cards.md). */
@@ -736,6 +743,9 @@ const rawApi = {
   fixSystem: () => call<Task>('POST', '/api/system/fix'),
   loadHistory: (days: number) => call<LoadHistory>('GET', `/api/system/history?days=${days}`),
   /** Working as its own tab (each person's own, every device; off = one Active tab). Returns the new state. */
+  /** The person's favorite models (the model picker's stars), the whole list in order. `was`: the list before, only for
+   *  Undo (undoapi.ts). */
+  setFavorites: (favorites: Favorite[], _was?: Favorite[]) => call<{ favorites: Favorite[] }>('POST', '/api/settings/favorites', { favorites }),
   setWorkingChip: (on: boolean) => call<{ on: boolean }>('POST', '/api/settings/working-chip', { on }).then((r) => r.on),
   /** Web Push of this browser (server/webpush.ts): the server's VAPID key, and whether this endpoint is subscribed. */
   webPush: (endpoint?: string) => call<{ publicKey: string | null; endpoint?: boolean }>('GET', `/api/webpush${endpoint ? `?endpoint=${encodeURIComponent(endpoint)}` : ''}`),
@@ -1012,7 +1022,9 @@ export type MemoryState = { mode: MemoryMode; setting: MemoryMode; dir: string; 
 export type Language = 'en' | 'de';
 /** The order of the person's subscriptions (Claude, ChatGPT, Google) for Automatic and when one runs out (server/fallback.ts). */
 export type Fallback = { by: 'order' | 'room'; order: string[] };
-export type Settings = { fallback?: Fallback; name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; gitSeen?: boolean };
+export type Settings = { fallback?: Fallback; name: string; onboardedAt: number | null; use: Use; keepAwake: boolean; awakeServer?: boolean; awakeComputerUse?: boolean; useMac?: UseMac; memory?: MemoryMode; onlyMine?: boolean; sameTask?: boolean; quietFyi?: boolean; smartOrder?: boolean; namesInAppLanguage?: boolean; bringToFront?: boolean; routeMode?: RouteMode; bots?: boolean; appsBoxClosed?: boolean; voice?: boolean; language?: Language; fullContext?: boolean; sidebar?: Sidebar; features?: FeatureSettings; gitSeen?: boolean; favorites?: Favorite[] };
+/** A model the person starred in the model picker (server/settings.ts Favorite). */
+export type Favorite = { provider: string; model: string };
 /** How the sidebar lists tasks (server/settings.ts Sidebar). */
 export type Sidebar = { sort: 'list' | 'groups' | 'folders'; folders: string[]; taskFolders: Record<string, string> };
 /** How Automatic picks (server/modelroute.ts). */

@@ -1,4 +1,5 @@
 // Tasks: the list, a new task, and everything done to one task (reply, cards, model, place, archive, terminals, …).
+import { claudeOptions, parseTraits, triggerDetail, type OptionDescriptor, type Traits } from '../../web/modeloptions.ts';
 import { pinsAfter } from '../../web/pins.ts';
 import { promptTitle } from '../firsttitle.ts';
 import { isAuto, ROUTE_START } from '../modelroute.ts';
@@ -18,7 +19,7 @@ import { folders, gitInfoAs } from './system.ts';
 import { FileError, changesOf, readPath, writePath } from '../taskfiles.ts';
 import { askSmall, nextCron, stateFileOf, cancelQueued, runJobNow, sendNow, forkAt, handoverNote, laterTitle, renameForLater, rewind, rewindPreview, retryVoiceMessage, send, startHeld, stop, isRunning, summarize } from '../runner.ts';
 import { ownerName } from '../tools.ts';
-import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, label as modelLabel } from '../providers.ts';
+import { engineOf, getProvider, runsElsewhere, inferProvider, listProviders, providerModels, label as modelLabel } from '../providers.ts';
 import { unsupported } from '../engines.ts';
 import { autoStart, defaultProvider, subscriptionOf } from '../modelready.ts';
 import { afterCardCommand, explainText, withNote } from '../asks.ts';
@@ -259,6 +260,7 @@ function actionOf(method: string, action: string | undefined, body: Record<strin
       return 'reply';
     case 'priority': // how the task reaches its person (pinned, pop-up, push): like a reminder
       return 'remind';
+    case 'traits': // the model's options (reasoning, speed, …): like a model change
     case 'context': // the task's context window: like a model change
     case 'compact': // compacting the session: a message into it
     case 'clear': // a new conversation (/clear): like a model change
@@ -700,6 +702,20 @@ function repeatOf(v: unknown): { cron: string; about?: string } | { error: strin
 /** The tasks a request may list: an agent's those it may read, a person's their own and their team's. */
 const listFor = (ctx: Ctx) => (ctx.actor.kind === 'agent' ? listTasks().filter((t) => can(ctx, t, 'read')) : tasksFor(ctx.person));
 
+/** Two sets of picks are the same (key order aside); missing = {}. */
+const sameTraits = (a: Traits | undefined, b: Traits | undefined) => {
+  const x = Object.entries(a ?? {});
+  return x.length === Object.keys(b ?? {}).length && x.every(([k, v]) => b?.[k] === v);
+};
+
+/** The options of the task's model (web/modeloptions.ts): Claude's table for the Claude provider, else what the
+ *  provider lists (Codex's `model/list`); [] when none. */
+async function taskOptions(task: Task): Promise<OptionDescriptor[]> {
+  const p = getProvider(task.provider);
+  if (p.kind === 'claude') return claudeOptions(task.model);
+  return (await providerModels(p).catch(() => [])).find((m) => m.id === task.model)?.options ?? [];
+}
+
 export function register(router: Router) {
   // What the agent hears when a Mac command of a card finished (as for a terminal command).
   setMacNotify((taskId, text, mode, askId) => void send(taskId, text, mode, 'system', askId));
@@ -738,6 +754,9 @@ export function register(router: Router) {
           if (was) return json(res, 200, was);
         }
         if (!prompt && !voice) return json(res, 400, { error: 'Write what the task is.' });
+        // The model's options picked on New task (web/modeloptions.ts), the same check as the `traits` action.
+        const traits = body.traits === undefined || body.traits === null ? undefined : parseTraits(body.traits);
+        if (traits === null) return json(res, 400, { error: 'traits: an object of at most 16 picks, each a string (at most 40 characters) or true/false' });
         // Repeat (New task screen, web/repeat.ts): the task starts now and Taskdesk adds a scheduled job for it in code
         // (addjob.ts, the same rules as the agent's `schedule` tool); no gate, so at most once an hour.
         const repeat = body.repeat === undefined || body.repeat === null ? null : repeatOf(body.repeat);
@@ -753,7 +772,7 @@ export function register(router: Router) {
           const asked = typeof body.id === 'string' ? body.id : undefined;
           const again = asked ? getTask(asked) : undefined;
           if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
-          const task = createTask({ id: asked, prompt, cwd: personHome(me), provider: 'claude', model, incognito: true, ...(autoIncognito ? { route: { pick: 'pending' } as const } : {}), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...origin(ctx) });
+          const task = createTask({ id: asked, prompt, cwd: personHome(me), provider: 'claude', model, traits, incognito: true, ...(autoIncognito ? { route: { pick: 'pending' } as const } : {}), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...origin(ctx) });
           addEvent(task.id, { kind: 'status', text: 'Incognito: the agent runs in an empty box. It knows nothing of you, your files or this server.' });
           if (voice) claimVoice(voice.id, task.id);
           void sendAs(ctx, task.id, prompt, 'continue', undefined, undefined, voice ?? undefined);
@@ -787,7 +806,7 @@ export function register(router: Router) {
         if (again) return again.prompt === prompt && again.owner === origin(ctx).owner ? json(res, 200, again) : json(res, 409, { error: 'This task id is taken.' });
         // The WhatsApp chat (whatsapp.ts) starts its task here too: it is marked, so the agent knows where it writes.
         const channel = body.channel === 'whatsapp' ? ({ channel: 'whatsapp', title: typeof body.title === 'string' && body.title.trim() ? body.title.trim().slice(0, 60) : 'WhatsApp' } as const) : {};
-        const task = createTask({ id: asked, prompt, cwd, provider, model, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: fromTodo.todo.text.slice(0, 90) } : {}), ...channel, ...origin(ctx) });
+        const task = createTask({ id: asked, prompt, cwd, provider, model, traits, ...(auto ? { route: { pick: 'pending' } as const } : {}), ...(place === AUTO ? {} : { place }), ...(voice && !prompt ? { title: VOICE_TITLE } : {}), ...(fromTodo ? { title: fromTodo.todo.text.slice(0, 90) } : {}), ...channel, ...origin(ctx) });
         // A task that runs in a git folder turns Developer on for its person (web/features.ts); off the request's path.
         if (!body.channel) void gitInfoAs(task.owner ? getPerson(task.owner) : undefined, task.cwd).then((g) => g.branch && noteGitFolder(task.owner ?? null), () => {});
         if (fromTodo) {
@@ -1126,6 +1145,20 @@ export function register(router: Router) {
           const seen = { ...(task.seen ?? {}), [ctx.person ?? '']: body.unread === true ? -1 : Date.now() };
           updateTask(task.id, { seen });
           return json(res, 200, { ok: true, seen });
+        }
+        if (action === 'traits') {
+          // The whole set of the model's options (web/modeloptions.ts); {} = back to the model's defaults (or the
+          // routing mode's). Applies from the next turn.
+          const traits = parseTraits(body.traits);
+          if (!traits) return json(res, 400, { error: 'traits: an object of at most 16 picks, each a string (at most 40 characters) or true/false' });
+          const want: Traits | undefined = Object.keys(traits).length ? traits : undefined;
+          if (sameTraits(want, task.traits)) return json(res, 200, { ok: true, traits: want ?? null });
+          updateTask(task.id, { traits: want });
+          const options = await taskOptions(task);
+          const detail = triggerDetail(options, want) || 'Default';
+          const when = isRunning(task.id) ? ' from the next message' : '';
+          activity(task.id, 'provider', `Reasoning: ${detail}${when}`, { by: byOf(ctx, task.id) });
+          return json(res, 200, { ok: true, traits: want ?? null });
         }
         if (action === 'context') {
           // `full`: the model's whole 1M window for this task; `default` (or anything else): back to 400k.

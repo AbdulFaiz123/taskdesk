@@ -16,13 +16,14 @@ import { fileURLToPath } from 'node:url';
 import { DATA_DIR } from './store.ts';
 import { cleanEnv } from './env.ts';
 import { caps, isServer } from './mode.ts';
-import { getPerson, isMultiplayer } from './people.ts';
+import { getPerson, isMultiplayer, listPeople } from './people.ts';
 import { runAs } from './runas.ts';
 import { AGY_SYSTEM, NOT_SIGNED_IN, agyBin, agyLoginArgs, googleModels, googleUsage, isGoogleModel, parseModels, parseUsage, type UsageWindow } from './antigravity.ts';
 import { readProviderKey } from './tokenstore.ts';
 import { deleteSecret, getSecret, setSecret } from '../kit/lib/secrets.mjs';
 import { claudeConfigured } from './accounts.ts';
 import { tierModels, type TierModel } from './fallback.ts';
+import { claudeOptions, codexOptions, type OptionDescriptor } from '../web/modeloptions.ts';
 
 import { ENGINES, can, type Engine, type EngineCaps } from './engines.ts';
 export type { Engine } from './engines.ts';
@@ -42,7 +43,8 @@ export type Provider = {
   /** A custom endpoint that takes no key (a keyless gateway on any address): the person chose "No key". */
   keyless?: boolean;
 };
-export type Model = { provider: string; id: string; label: string };
+/** `options`: what the model lets the person set besides itself (reasoning, speed, …; web/modeloptions.ts). */
+export type Model = { provider: string; id: string; label: string; options?: OptionDescriptor[] };
 /** `usage`: the plan's limits where the provider reports them (Antigravity, Codex, OpenRouter resetting key cap).
  * `limitedUntil`: when the provider itself hit a runtime limit and is skipped until (ms; fallback.ts `LimitBook`). */
 export type ProviderStatus = Provider & {
@@ -573,15 +575,37 @@ function codexRpc(bin: string, person: string | null | undefined, method: string
   });
 }
 
-/** Codex's own model list (`model/list`, as the person): ids with their description and the default. Empty when it does
- *  not answer. */
-async function codexModelList(person: string | null | undefined): Promise<TierModel[]> {
+/** One model of Codex's `model/list` (app-server protocol v2 `Model`, Codex 0.174): the fields Taskdesk reads. */
+type CodexListed = TierModel & { supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown; serviceTiers?: unknown; additionalSpeedTiers?: unknown };
+
+/** Codex's own model list (`model/list`, as the person): ids with their description, the default, and what each model
+ *  lets the person set (reasoning levels, service tiers; codexOptions). Empty when it does not answer. */
+async function codexModelList(person: string | null | undefined): Promise<CodexListed[]> {
   const bin = codexBin();
   if (!bin) return [];
-  const raw = (await codexRpc(bin, person, 'model/list', 8_000)) as { data?: { id?: unknown; displayName?: unknown; description?: unknown; isDefault?: unknown; hidden?: unknown }[] } | null | undefined;
+  type Raw = { id?: unknown; displayName?: unknown; description?: unknown; isDefault?: unknown; hidden?: unknown; supportedReasoningEfforts?: unknown; defaultReasoningEffort?: unknown; serviceTiers?: unknown; additionalSpeedTiers?: unknown };
+  const raw = (await codexRpc(bin, person, 'model/list', 8_000)) as { data?: Raw[] } | null | undefined;
   return (raw?.data ?? [])
     .filter((m) => typeof m.id === 'string' && m.hidden !== true)
-    .map((m) => ({ id: m.id as string, label: typeof m.displayName === 'string' ? m.displayName : undefined, description: typeof m.description === 'string' ? m.description : undefined, isDefault: m.isDefault === true }));
+    .map((m) => ({
+      id: m.id as string,
+      label: typeof m.displayName === 'string' ? m.displayName : undefined,
+      description: typeof m.description === 'string' ? m.description : undefined,
+      isDefault: m.isDefault === true,
+      supportedReasoningEfforts: m.supportedReasoningEfforts,
+      defaultReasoningEffort: m.defaultReasoningEffort,
+      serviceTiers: m.serviceTiers,
+      additionalSpeedTiers: m.additionalSpeedTiers,
+    }));
+}
+
+/** Whose Codex lists the models for everyone (`providerModels` has no person; the list is the same for everyone of a
+ *  plan): on a shared server the first person whose Codex reported a ChatGPT plan, else the first person; the one
+ *  account elsewhere. Undefined when nobody can run it. */
+function codexLister(): string | null | undefined {
+  if (!perPerson()) return null;
+  for (const [id, c] of codexPlans) if (id && c.plan && getPerson(id)) return id;
+  return listPeople()[0]?.id;
 }
 
 const tierCache = new Map<string, { at: number; tiers: { strong: string; fast: string } }>();
@@ -790,9 +814,32 @@ export async function providerModels(p: Provider): Promise<Model[]> {
   } catch {
     // offline or not running: only the favourites
   }
+  // Codex: its live list with each model's options (favourites first); only the favourites when it does not answer.
+  let codexListed: CodexListed[] = [];
+  // Demo: a sample of what Codex lists (no CLI behind it).
+  if (p.kind === 'codex' && DEMO)
+    codexListed = [
+      { id: 'gpt-5.5', label: 'GPT-5.5', supportedReasoningEfforts: ['low', 'medium', 'high', 'xhigh'], defaultReasoningEffort: 'medium', serviceTiers: ['fast'] },
+      { id: 'gpt-5.5-mini', label: 'GPT-5.5 mini', supportedReasoningEfforts: ['minimal', 'low', 'medium', 'high'], defaultReasoningEffort: 'medium' },
+    ] as CodexListed[];
+  if (p.kind === 'codex' && DEMO) ids.push(...codexListed.map((m) => m.id));
+  if (p.kind === 'codex' && !DEMO) {
+    const who = codexLister();
+    if (who !== undefined) codexListed = await codexModelList(who).catch(() => []);
+    ids.push(...codexListed.map((m) => m.id));
+  }
   if (p.kind === 'antigravity') ids.splice(0, ids.length, ...ids.filter(isGoogleModel));
   const agyLabel = (id: string) => [...agyModels.values()].flat().find((m) => m.id === id)?.label;
-  const models = [...new Set(ids)].map((id) => ({ provider: p.id, id, label: LABELS[id] ?? (p.kind === 'antigravity' ? agyLabel(id) : undefined) ?? (p.kind === 'openrouter' ? id : short(id)) }));
+  const optionsOf = (id: string): OptionDescriptor[] | undefined => {
+    if (p.kind === 'claude') return claudeOptions(id);
+    const listed = codexListed.find((m) => m.id === id);
+    return listed ? codexOptions(listed) : undefined;
+  };
+  const models = [...new Set(ids)].map((id): Model => {
+    const listed = codexListed.find((m) => m.id === id);
+    const options = optionsOf(id);
+    return { provider: p.id, id, label: LABELS[id] ?? (p.kind === 'antigravity' ? agyLabel(id) : undefined) ?? listed?.label ?? (p.kind === 'openrouter' ? id : short(id)), ...(options?.length ? { options } : {}) };
+  });
   modelCache.set(p.id, { at: Date.now(), models });
   return models;
 }
