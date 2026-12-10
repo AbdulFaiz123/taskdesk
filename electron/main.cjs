@@ -778,7 +778,8 @@ function meshHeaders() {
 const quitGuard = createQuitGuard({ log: (t) => console.log('[quit]', t) });
 const quitting = () => quitGuard.quitting();
 function ensureMesh() {
-  if (!MESH || meshNode || quitting()) return Promise.resolve();
+  // Never while a join runs: it holds (and may log out and replace) the state folder of this network.
+  if (!MESH || meshNode || quitting() || joining) return Promise.resolve();
   meshStarting ??= (async () => {
     try {
       // The saved port is taken by another program: take a free one, save it and start again on it (the page's own
@@ -832,6 +833,13 @@ function stopMesh() {
   meshNode = null;
   if (MAC && MESH) mesh.removeLive(MESH_LIVE);
 }
+/** stopMesh, and wait (up to 5 s) until the helper is gone and lets go of its state folder. */
+async function stopMeshAndWait() {
+  const child = meshNode?.child;
+  const ended = child && child.exitCode === null && child.signalCode === null ? new Promise((r) => child.once('exit', r)) : null;
+  stopMesh();
+  if (ended) await Promise.race([ended, new Promise((r) => setTimeout(r, 5000))]);
+}
 
 /**
  * A join code (pasted on the start page, or a taskdesk://join link): this computer joins the server's Taskdesk network
@@ -860,12 +868,21 @@ async function joinServer(code) {
   showingOffline = false;
   showOffline({ ...connect.pageState({ url: URL, reason: { kind: 'joining' }, mac: MAC }), host: mesh.serverName(j.target) });
   let node = null;
+  let state = null;
   try {
-    const prev = MESH && MESH.control === j.control ? MESH.port : null;
+    const same = !!MESH && MESH.control === j.control;
+    // A start of the same network's helper still under way (the app's first load, a retry) ends first, so the stop
+    // below finds it and it cannot take the port and folder in the middle of the join.
+    if (same) await meshStarting?.catch(() => {});
+    const prev = same ? MESH.port : null;
     const port = await mesh.freePort(prev || mesh.randomPort());
-    // The running helper of the same network holds the state folder: end it first.
-    if (MESH && MESH.control === j.control) stopMesh();
-    node = await mesh.start({ bin: mesh.helperPath(__dirname), control: j.control, target: j.target, key: j.key, state: mesh.stateDir(app.getPath('userData'), j.control), port, log: (l) => console.log('[mesh]', l) });
+    // The running helper of the same network holds the state folder: end it first (its logout below needs the folder).
+    if (same) await stopMeshAndWait();
+    // A join code always makes a new node, in a fresh folder: the old node's keys there would make the helper ignore
+    // the key and stay the old node, as the person it joined as before (#1112). The old folder stays until it worked.
+    state = mesh.stateDir(app.getPath('userData'), j.control);
+    const fresh = mesh.freshJoinDir(state);
+    node = await mesh.start({ bin: mesh.helperPath(__dirname), control: j.control, target: j.target, key: j.key, state: fresh, port, log: (l) => console.log('[mesh]', l) });
     // The app showed its own service until now (the welcome tour, the setup session): hand what the person set up here
     // to the server while the join helper is up, so the server goes on where this computer stopped instead of
     // starting its tour from zero (joinhandover.cjs). Never blocks the join: a failure only leaves the server's own
@@ -898,6 +915,14 @@ async function joinServer(code) {
       } catch {}
       await Promise.race([ended, new Promise((r) => setTimeout(r, 2000))]);
     }
+    // The node this computer had on that network (an earlier join, maybe as another person) leaves it, and the new
+    // node's folder takes its place. A failed logout does not stop the join: the server then lists the old node.
+    if (mesh.hasNode(state)) {
+      const out = await mesh.logout({ bin: mesh.helperPath(__dirname), control: j.control, state });
+      console.log(`[mesh] old node ${out.ok ? 'logged out' : `not logged out: ${out.why}`}`);
+    }
+    mesh.replaceState(state);
+    state = null;
     // A server this app created (Create my server): keep where it is (provider, id; never a token) for "Delete this server".
     const cloud = readSetup()?.cloud;
     server.writeMesh(SERVER_FILE, { control: j.control, target: j.target, port, cloud });
@@ -908,6 +933,12 @@ async function joinServer(code) {
     forgetSetup(); // a server set up without SSH: done once this computer is in
   } catch (err) {
     node?.stop();
+    // A join that did not work leaves the old node's folder as it was; its own fresh folder goes (once the helper ended).
+    if (state) setTimeout(() => {
+      try {
+        mesh.removeDir(mesh.joinDir(state));
+      } catch {}
+    }, 4000).unref?.();
     return fail(err);
   }
   // The smoke test (CI) checks the join on its own and starts the app again itself.

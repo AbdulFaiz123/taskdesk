@@ -2,6 +2,7 @@
 //
 //	taskdesk-net --control https://mesh.example.com --state <dir> --target taskdesk.mesh.internal:80 \
 //	  --hostname <device> [--authkey-stdin]
+//	taskdesk-net --control https://mesh.example.com --state <dir> --logout   (the node in <dir> leaves the network)
 //
 // The join key (first start only) comes on stdin, never on the command line (ps shows it). Once the node is up it
 // prints one JSON line on stdout: {"listen":"127.0.0.1:<port>","secret":"<hex>","ip":"100.x.y.z"}; the app then loads
@@ -29,6 +30,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/taskdeskdev/taskdesk/mesh/meshclient"
 	"tailscale.com/feature/buildfeatures"
@@ -57,10 +59,28 @@ func main() {
 	listen := flag.String("listen", "127.0.0.1:0", "local proxy address (loopback)")
 	keyStdin := flag.Bool("authkey-stdin", false, "read the one-time join key from the first line of stdin")
 	verbose := flag.Bool("v", false, "log the node's own messages to stderr")
+	logout := flag.Bool("logout", false, "take the node in --state off the network (before a new join) and exit")
 	flag.Parse()
 	if open := listensOutside(); len(open) > 0 {
 		fmt.Fprintf(os.Stderr, "taskdesk-net: built without the tags of cmd/taskdesk-net/build-tags, it would listen outside loopback: %s\n", strings.Join(open, ", "))
 		os.Exit(2)
+	}
+
+	if *logout {
+		// The app's Change Server / a new join code: the node this computer had on that network leaves it before the
+		// new one joins in a fresh folder (meshclient.Logout, #1112). Prints "logged out" on success.
+		logf := func(string, ...any) {}
+		if *verbose {
+			logf = log.Printf
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := meshclient.Logout(ctx, meshclient.Config{ControlURL: *control, StateDir: *state, Hostname: *hostname, Logf: logf}); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println("logged out")
+		return
 	}
 
 	in := bufio.NewReader(os.Stdin)
