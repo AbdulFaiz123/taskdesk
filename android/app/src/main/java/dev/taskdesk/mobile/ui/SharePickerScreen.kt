@@ -1,6 +1,17 @@
 package dev.taskdesk.mobile.ui
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +47,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import dev.taskdesk.mobile.FileNames
 import dev.taskdesk.mobile.Pins
 import dev.taskdesk.mobile.ShareTargets
 import dev.taskdesk.mobile.Store
@@ -115,18 +127,29 @@ fun SharePickerScreen(
     }
 }
 
-/** What was shared, in one line: the file's name or how many, and the start of the text. */
+/** What was shared, in one row like the iPhone's SharePicker: an image's thumbnail, the file's name or how many, and the start of the text. */
 @Composable
 private fun SharePreview(share: Store.Shared) {
     val p = LocalPalette.current
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        if (share.uris.isNotEmpty()) {
-            val name = share.uris.singleOrNull()?.lastPathSegment?.substringAfterLast('/')
-            Text(
-                if (share.uris.size == 1) "📎 " + (name ?: tr("1 file")) else "📎 " + tr("{count} files", "count" to share.uris.size.toString()),
-                fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+    val ctx = LocalContext.current
+    // The first image's thumbnail, read off the main thread (null for other files and while it loads).
+    val thumb by produceState<ImageBitmap?>(null, share.uris) {
+        value = withContext(Dispatchers.IO) { share.uris.firstNotNullOfOrNull { FileNames.thumbnail(ctx, it, 176) }?.asImageBitmap() }
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        thumb?.let {
+            Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.size(44.dp).clip(RoundedCornerShape(8.dp)))
+            Spacer(Modifier.width(12.dp))
         }
-        if (share.text.isNotBlank()) Text(share.text, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (share.uris.isNotEmpty()) {
+                val one = share.uris.singleOrNull()
+                Text(
+                    if (one != null) "📎 " + FileNames.of(ctx, one) else "📎 " + tr("{count} files", "count" to share.uris.size.toString()),
+                    fontWeight = FontWeight.SemiBold, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (share.text.isNotBlank()) Text(share.text, style = MaterialTheme.typography.bodySmall, color = p.inkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
     }
 }

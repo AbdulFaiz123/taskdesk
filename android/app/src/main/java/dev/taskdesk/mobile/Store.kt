@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
-import android.provider.OpenableColumns
 import dev.taskdesk.mobile.api.AccountUsage
 import dev.taskdesk.mobile.api.Api
 import dev.taskdesk.mobile.api.ApiException
@@ -370,9 +369,7 @@ class Store(app: Application) : AndroidViewModel(app) {
     /** Saves one shared or picked file on the Taskdesk; its path goes into the message. */
     private suspend fun upload(api: Api, uri: Uri): String {
         val cr = ctx.contentResolver
-        val name = runCatching {
-            cr.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
-        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+        val name = FileNames.of(ctx, uri)
         val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { cr.openInputStream(uri)?.use { it.readBytes() } }
             ?: throw IllegalStateException(tr("Could not read {name}.", "name" to name))
         if (bytes.size > MAX_UPLOAD) throw IllegalStateException(tr("{name} is larger than 50 MB.", "name" to name))

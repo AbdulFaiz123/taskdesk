@@ -566,6 +566,8 @@ class MainActivity : ComponentActivity() {
                     @Suppress("DEPRECATION") listOfNotNull(intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
                 }
                 if (text.isNotBlank() || uris.isNotEmpty()) {
+                    // The files' names now, while the share's read grant is surely there ("Share to…", chips, upload).
+                    FileNames.remember(this, uris)
                     store.share(Store.Shared(text, uris))
                     if (store.pairing.value == null) Toast.makeText(this, tr("Connect this phone to your Taskdesk first."), Toast.LENGTH_LONG).show()
                 }
