@@ -4060,12 +4060,13 @@ export function App() {
         hint: tr("Low-impact reports of workflows and Bots stay out of Needs you"),
         run: toggleQuietFyi,
       },
-      // One command per sidebar row: hide it, or show it again (web/sidehide.ts).
+      // One command per sidebar row: hide it, or show it again (web/sidehide.ts). Not `side-…`: that is the side
+      // pane's (side-todos, side-chat), and a second command with the same id shows twice in ⌘K and runs the other one.
       ...SIDE_ROWS.map((row) => {
         const hidden = sideHidden.includes(row);
         const name = tr(SIDE_ROW_NAME[row]);
         return {
-          id: `side-${row}`,
+          id: `sidebar-${row}`,
           label: hidden ? tr("Sidebar: show {name}", { name }) : tr("Sidebar: hide {name}", { name }),
           group: "Taskdesk",
           hint: hidden ? tr("Brings the row back into the sidebar") : tr("Its page still opens with its keys"),
