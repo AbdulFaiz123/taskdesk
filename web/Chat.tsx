@@ -25,6 +25,7 @@ import { remindAtOf } from "./when.ts";
 import { pickName, splitPicks, type PickedShown } from "./picker.ts";
 import { ArtifactCards, artifactsIn, isArtifact, PICKED_EVENT, type PickedDetail } from "./Artifact.tsx";
 import { I } from "./icons.tsx";
+import { Badge, Button, IconButton } from "./ui.tsx";
 import { record } from "./undo.ts";
 import { isServerMode } from "./mode.ts";
 import { WidgetCard } from "./Widget.tsx";
@@ -35,7 +36,7 @@ import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { providerCan, useModels } from "./Models.tsx";
 import { creditBalance, creditFallbacks, freeFallbacks } from "./defaultModel.ts";
 import { Md, ago, duration, kTok, tildify } from "./md.tsx";
-import { MacCmd, SiteLoginRequests } from "./Mac.tsx";
+import { MacCmd, NotRun, SiteLoginRequests } from "./Mac.tsx";
 import { answeredBy, authorOf, canDo, isMine, isMultiplayer, myId, nameOrYou, onlyText, personName, type OwnerAction } from "./team.ts";
 import { Avatar } from "./Team.tsx";
 import { askIsOpen, cardAnswers, cardFolded, foldLineText, NO_FOLD, openCardOf, sentAfterCard, type CardFold, dockOf, doneAnswers, replyArchiveOf, answeredBelow, wantsText, type CardAnswer, type DoneAnswer } from "./dock.ts";
@@ -834,6 +835,8 @@ export function AskCard({
   const tr = useT();
   const [open, setOpen] = useState(false);
   const ran = runs.filter((r) => r?.exitCode === 0).length;
+  // Answered (a written answer, an option) while some of its commands never ran: say so, it is not done.
+  const notRun = ev.answered && !ev.closed ? ev.commands.filter((_, i) => !runs[i] && !ev.mac?.[i]).length : 0;
   if (!open)
     return (
       <div className="card ask faded folded">
@@ -843,6 +846,7 @@ export function AskCard({
           </span>
           <span className="fold-q">{ev.question}</span>
           {!ev.closed && by && <span className="card-by">{tr("Answered by {name}", { name: nameOrYou(by) })}</span>}
+          {notRun > 0 && <Badge tone="warn" size="sm" className="not-run">{notRun === 1 && ev.commands.length === 1 ? tr("Command not run") : tr("{n} of {count} commands not run", { n: notRun, count: ev.commands.length })}</Badge>}
           <span className="chev">
             <I.chevron />
           </span>
@@ -899,6 +903,7 @@ export function AskCard({
                   tip=""
                   onRun={() => {}}
                   cardButtons={ev.proposal?.kind === "mac"}
+                  notRun={notRun > 0}
                 />
               );
             return (
@@ -906,6 +911,7 @@ export function AskCard({
                 <div className="cmd-label">
                   {c.label}
                   {c.secret && <span className="badge">{tr("secret")}</span>}
+                  {notRun > 0 && !run && <NotRun />}
                   {run && (
                     <span
                       className={`cmd-state ${ok ? "ok" : "failed"}`}
@@ -1531,6 +1537,10 @@ export function Chat(props: {
   onFork?: (eventId: string) => void;
   /** Take a queued message back (it hides at once). */
   onCancelQueued?: (eventId: string) => void;
+  /** Retry on a message that did not get through (optimistic.ts `retry`). */
+  onRetryUnsent?: (eventId: string) => void;
+  /** Edit on a message that did not get through: out of the chat, its text back into the reply box. */
+  onDiscardUnsent?: (eventId: string) => string | null;
   onArchive: () => void;
   /** Phone width: the chat is a page of its own; this goes back to the list (the back chevron). */
   onBack?: () => void;
@@ -1940,7 +1950,9 @@ export function Chat(props: {
   // Edit a queued message (like Claude's desktop app): it leaves the queue and comes back into the reply box, with its
   // quote above the box and its files as tiles (images renumbered after those already there); text in the box stays below.
   const editQueued = (ev: Extract<ChatEvent, { kind: "user" }>) => {
-    cancelQueued(ev.id);
+    if (ev.local) {
+      if (props.onDiscardUnsent?.(ev.id) == null) return;
+    } else cancelQueued(ev.id);
     const { files: paths, refs } = splitAttachments(ev.text);
     const images = [...refs.entries()].sort((a, b) => a[0] - b[0]).map(([, path]) => path);
     const others = paths.filter((p) => !images.includes(p));
@@ -2346,9 +2358,22 @@ export function Chat(props: {
             {replies[ev.id].length === 1 ? tr("1 reply") : tr("{n} replies", { n: replies[ev.id].length })}
           </button>
         )}
-        {ev.local && (
+        {ev.local && !ev.sendState && (
           <div className="msg-actions show">
             <span className="msg-queued" data-tip={tr("Shown now; it reaches the server in the background")}>{tr("Sending")}</span>
+          </div>
+        )}
+        {ev.local && ev.sendState === "failed" && (
+          <div className="msg-actions show msg-unsent" role="status">
+            <Badge tone="bad" size="sm" tip={tr("It did not reach the server (the connection dropped or Taskdesk restarted). Retry sends it again.")}>{tr("Not sent")}</Badge>
+            {live && (
+              <Button variant="ghost" size="sm" onClick={() => props.onRetryUnsent?.(ev.id)} tip={tr("Send it again")}>
+                {tr("Retry")}
+              </Button>
+            )}
+            <IconButton size="sm" onClick={() => editQueued(ev)} tip={tr("Edit: back into the reply box")} label={tr("Edit")}>
+              <I.pencil />
+            </IconButton>
           </div>
         )}
         {ev.queued && !ev.sendingNow && !sendingNow.has(ev.id) && live && (isMine(task) || !isMultiplayer() || ev.person === myId()) && (

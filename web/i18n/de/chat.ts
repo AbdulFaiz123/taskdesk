@@ -510,4 +510,12 @@ export const DE_CHAT: Record<string, string> = {
   "{n}m": "{n} Min.",
   "{n}h": "{n} Std.",
   "{n}d": "{n} Tg.",
+  // A message that did not reach the service (optimistic.ts, unsent.ts)
+  "It did not reach the server (the connection dropped or Taskdesk restarted). Retry sends it again.": "Sie hat den Server nicht erreicht (die Verbindung brach ab oder Taskdesk startete neu). „Nochmal“ sendet sie erneut.",
+  "Send it again": "Erneut senden",
+  "Edit: back into the reply box": "Bearbeiten: zurück ins Antwortfeld",
+  // A past card whose commands never ran (it was answered by a message)
+  "Command not run": "Befehl nicht ausgeführt",
+  "{n} of {count} commands not run": "{n} von {count} Befehlen nicht ausgeführt",
+  "The card was answered without running this command": "Die Karte wurde beantwortet, ohne diesen Befehl auszuführen",
 };

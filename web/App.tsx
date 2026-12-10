@@ -133,7 +133,7 @@ import { MemoryPage } from "./Memory.tsx";
 import { history as undoHistory, isMuted, quote, record, recordCant, undoLast } from "./undo.ts";
 import { SideHide } from "./SideHide.tsx";
 import { readHidden, setHidden, SIDE_HIDDEN_KEY, SIDE_ROW_NAME, SIDE_ROWS, type SideRow } from "./sidehide.ts";
-import { canResume, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
+import { canResume, KeptUnsent, patches, TaskActions, useOptimisticEvents, useOptimisticTasks } from "./optimistic.ts";
 import { stepFromLeft, upNext } from "./inbox.ts";
 
 /**
@@ -354,12 +354,17 @@ export function App() {
   const eventsRef = useRef(serverEvents);
   eventsRef.current = serverEvents;
   // What the chat shows: the service's events plus my messages and answers it does not have yet (instant UI).
-  const { events, send: sendNow, patch: patchNow } = useOptimisticEvents(serverEvents);
+  // Text of messages still "Not sent" when the page goes: back into the reply box (keepDraft, below).
+  const keepRef = useRef<(taskId: string, text: string) => void>(() => {});
+  const keepUnsent = useCallback((taskId: string, text: string) => keepRef.current(taskId, text), []);
+  const { events, send: sendNow, patch: patchNow, retry: retryUnsent, discard: discardUnsent, loaded: chatLoaded, forget: forgetUnsent } = useOptimisticEvents(serverEvents, keepUnsent);
+  const chatLoadedRef = useRef(chatLoaded);
+  chatLoadedRef.current = chatLoaded;
   const selectedRef = useRef(selected);
   const switchTabRef = useRef<(v: View) => void>(() => {});
   selectedRef.current = selected;
   // Loads of chat events: at most two at a time, the open task jumps the queue.
-  const evLoads = useRef({ queue: [] as string[], busy: new Set<string>(), running: 0 });
+  const evLoads = useRef({ queue: [] as string[], busy: new Set<string>(), running: 0, tries: new Map<string, number>() });
   const loadEvents = useCallback((id: string, first = false, again = false) => {
     const q = evLoads.current;
     if (q.busy.has(id)) {
@@ -379,15 +384,24 @@ export function App() {
         const before = new Set((eventsRef.current[next] ?? []).map((e) => e.id));
         api
           .events(next)
-          .then((evs) =>
+          .then((evs) => {
             setEvents((all) => {
               // Live events that came while this load ran are not in its answer yet: keep them.
               const have = new Set(evs.map((e) => e.id));
               const extra = (all[next] ?? []).filter((e) => !have.has(e.id) && !before.has(e.id));
               return { ...all, [next]: extra.length ? [...evs, ...extra] : evs };
-            }),
-          )
-          .catch(() => {})
+            });
+            // The chat as the service has it now: my messages still marked "Sending" settle against it (unsent.ts).
+            chatLoadedRef.current(next);
+            q.tries.delete(next);
+          })
+          .catch(() => {
+            // A load after a reconnect must not get lost (the service may still be starting): try again a few times.
+            const n = (q.tries.get(next) ?? 0) + 1;
+            if (!again || n > 5) return void q.tries.delete(next);
+            q.tries.set(next, n);
+            setTimeout(() => loadEvents(next, next === selectedRef.current, true), 1000 * 2 ** n);
+          })
           .finally(() => {
             q.running--;
             q.busy.delete(next);
@@ -1384,7 +1398,8 @@ export function App() {
       });
       made = sendNow(t.id, text, "continue", undefined, () => addNow(t, create), voice);
       made.catch((e: Error) => {
-        // Failed: the task goes, the draft comes back in the composer with the error.
+        // Failed: the task goes, the draft comes back in the composer with the error (no "Not sent" bubble left behind).
+        if (e instanceof KeptUnsent) forgetUnsent(t.id);
         try {
           localStorage.setItem("new-draft", text);
         } catch {
@@ -1394,7 +1409,7 @@ export function App() {
         setCreating(true);
       });
     },
-    [sendNow, addNow],
+    [sendNow, addNow, forgetUnsent],
   );
   // Fork: the new task (chat up to the message, the message in its reply box) shows and opens at once.
   const forkTask = useCallback(
@@ -2804,6 +2819,7 @@ export function App() {
     }
     window.dispatchEvent(new CustomEvent("taskdesk:draft", { detail: { taskId, text: t } }));
   }, []);
+  keepRef.current = keepDraft;
   // Z on a message: a message the agent has not read yet (queued) is taken back and goes into the reply box again;
   // one it read cannot be (undo.ts).
   const patchNowRef = useRef(patchNow);
@@ -2980,6 +2996,7 @@ export function App() {
       await mutate(task.id, step.kind === "new" ? patches.archive() : patches.reply("continue"), () =>
         step.kind === "new" ? call() : sendNow(task.id, withNote(step.reply?.trim() || step.label, note), "continue", undefined, call),
       ).catch((e) => {
+        if (e instanceof KeptUnsent) return;
         keepDraft(task.id, note);
         flash((e as Error).message);
       });
@@ -3038,6 +3055,8 @@ export function App() {
       noteSent();
       if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false, false, true);
       await p.catch((e) => {
+        // Still in the chat as "Not sent" with Retry: no copy in the reply box.
+        if (e instanceof KeptUnsent) return;
         keepDraft(task.id, text);
         flash(tr("Not sent: {error}", { error: (e as Error).message }));
       });
@@ -3065,6 +3084,7 @@ export function App() {
       noteSent();
       if (mode === "continue" && task.status === "input") decided(task, tr("Sent"), false, false, true);
       void p.catch((e) => {
+        if (e instanceof KeptUnsent) return;
         if (text) keepDraft(task.id, text);
         flash(tr("Voice message not sent: {error}", { error: (e as Error).message }));
 
@@ -3082,6 +3102,7 @@ export function App() {
       void mutate(task.id, patches.reply("continue"), () =>
         sendNow(task.id, text, "continue", askId, () => api.reply(task.id, reply, "continue", askId, note)),
       ).catch((e) => {
+        if (e instanceof KeptUnsent) return;
         keepDraft(task.id, note);
         flash(tr("Not sent: {error}", { error: (e as Error).message }));
       });
@@ -5474,6 +5495,8 @@ export function App() {
       onCommand={runCommand}
       onFork={(evId) => forkTask(task, evId)}
       onCancelQueued={(evId) => void patchNow(task.id, evId, { hidden: "cancelled" }, () => api.cancelQueued(task.id, evId)).catch((e: Error) => flash(e.message))}
+      onRetryUnsent={(evId) => void retryUnsent(task.id, evId).catch((e: Error) => !(e instanceof KeptUnsent) && flash(tr("Not sent: {error}", { error: e.message })))}
+      onDiscardUnsent={(evId) => discardUnsent(task.id, evId)}
       onArchive={() => void archive()}
       onBack={phone ? () => setPhoneChat(false) : undefined}
       onNext={(i, note) => void pickNext(i, note)}
