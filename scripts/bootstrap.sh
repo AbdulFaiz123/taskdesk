@@ -66,7 +66,10 @@ if [ -n "${TASKDESK_CLAIM:-}" ]; then
       fi
       (umask 077 && printf '%s\n' "$TASKDESK_CLAIM" >"$CLAIM")
       # Another relay or none (TASKDESK_SETUP_RELAY=off|https://…) for the claim timer too (taskdesk-claim.service).
-      rm -f /etc/taskdesk/claim.env
+      # Always a file, empty for the default relay: lib.sh up to v0.3.2 (the stable release then) ran a sed on it under
+      # `set -e`, so a missing claim.env ended mesh-first.sh silently at its first step and the setup page hung after
+      # "Install". Every reader takes an empty file as "the default relay".
+      (umask 077 && : >/etc/taskdesk/claim.env)
       case "${TASKDESK_SETUP_RELAY:-}" in
         '') ;;
         off | https://*) if printf '%s' "$TASKDESK_SETUP_RELAY" | grep -Eqx 'off|https://[A-Za-z0-9.:/_~%-]+'; then
