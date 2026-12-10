@@ -318,9 +318,6 @@ struct TaskDetailView: View {
                 // A plain VStack: a LazyVStack with a bottom anchor drops rows and jumps while the keyboard or a card changes height.
                 VStack(alignment: .leading, spacing: 14) {
                     Color.clear.frame(height: 0).id("top")
-                    if let t = task, let brief = t.brief {
-                        Text(brief).font(.footnote).foregroundStyle(Palette.inkFaint).padding(.bottom, 2)
-                    }
                     if showSkeleton { ChatSkeleton().transition(.opacity) }
                     // Scrolled up to the oldest shown row: the next page loads by itself, and the chat stays where it was.
                     // (Where it really is on screen, not onAppear: in this plain VStack every row "appears" at once.)
