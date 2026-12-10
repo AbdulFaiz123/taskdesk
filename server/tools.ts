@@ -23,7 +23,7 @@ import { isMultiplayer, getPerson } from './people.ts';
 import { asPerson, getSettings, userName } from './settings.ts';
 import { isServer, sudoBlocked } from './mode.ts';
 import { Router } from './routes/router.ts';
-import { type AskEv, answerFirst, commandNotShown, sudoCardError } from './asks.ts';
+import { type AskEv, answerFirst, commandNotShown, replacedUnseen, sudoCardError } from './asks.ts';
 import { type ChatEvent, type Command, type Link, type NextStep, type Option, type Task, type Todo, addEvent, addPreview, broadcast, getEvents, getTask, listTasks, patchEvent, updateTask } from './store.ts';
 import { isEmoji, reactTarget, toggleReaction } from '../web/reactions.ts';
 import { approvedOption, parseApproval, renewOption } from './approval.ts';
@@ -414,7 +414,11 @@ function taskdeskToolDefs(taskId: string, outcome: () => ToolOutcome): ToolDef[]
         // Only one card is open at a time: the new card replaces the earlier open ones. Not a card whose command waits for
         // the computer: closing it would drop the job (it runs when the computer is back, then that card closes itself).
         const older = openAsks(taskId).filter((a) => a.id !== ev.id && !waitsForComputer(a));
-        for (const a of older) closeAsk(taskId, a.id, 'Replaced by a newer card.');
+        const evs = getEvents(taskId);
+        for (const a of older) {
+          closeAsk(taskId, a.id, 'Replaced by a newer card.');
+          if (replacedUnseen(evs, a)) patchEvent(taskId, a.id, { hidden: 'replaced' });
+        }
         const replaced = older.length
           ? `\nOnly one card is open at a time, so this card replaced your earlier open ${older.length === 1 ? 'card' : 'cards'}:\n${older.map((a) => `- ${a.question}`).join('\n')}\nIf ${n} must still answer one of them and this card does not ask it, call ask_user once more with everything on one card. Else end your turn.`
           : '';
