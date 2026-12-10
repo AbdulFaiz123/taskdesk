@@ -1,10 +1,11 @@
 // One mail's body in the Inbox's thread view, like Superhuman and Gmail (docs/inbox.md, "Reading"). HTML mail shows as
 // the sender made it, in a sandboxed frame (no scripts, no forms, links open in a new tab; a Content-Security-Policy
-// allows only images, styles and fonts), cleaned first: scripts, frames, forms, event handlers, tracking pixels.
+// allows only images through Taskdesk's proxy (server/mailimg.ts), inline styles and inline fonts), cleaned first:
+// scripts, frames, forms, event handlers, remote stylesheets, tracking pixels.
 // Quoted earlier mail, the signature and the footer after the sign-off fold behind "···" (rules in mailview.ts).
 // Plain-text mail (and Slack) shows with links and the same fold.
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { isSignoff, linkify, styledHtml, trimText } from "./mailview.ts";
+import { isSignoff, linkify, proxyCss, styledHtml, trimText } from "./mailview.ts";
 import { useT } from "./i18n.ts";
 
 // Containers of quoted earlier mail and signatures that mail apps mark (Gmail, Apple Mail, Outlook, Thunderbird, Yahoo).
@@ -23,14 +24,41 @@ const SIGNATURES = [".gmail_signature", "[data-smartmail='gmail_signature']", "#
 const FROM_HERE = ["#divRplyFwdMsg", "#appendonsend", "hr#stopSpelling", "div[style*='border-top:solid #E1E1E1']", "div[style*='border-top: solid #E1E1E1']", "div[style*='border-top:solid #B5C4DF']"]; // design-lint: allow Outlook's own quote colours, matched in mail HTML
 
 // SVG animation can set an href without an href attribute (animate, set), so it goes whole.
-const DROP = "script, iframe, frame, frameset, object, embed, applet, form, input, button, select, textarea, meta, link:not([rel=stylesheet]), base, audio, video, noscript, animate, set, animateMotion, animateTransform, foreignObject";
+// Remote stylesheets go too: loading them would tell the sender the mail was opened.
+const DROP = "script, iframe, frame, frameset, object, embed, applet, form, input, button, select, textarea, meta, link, base, audio, video, noscript, animate, set, animateMotion, animateTransform, foreignObject";
 /** Links keep only these schemes: a click on anything else (taskdesk://, file:, an app's own scheme) would reach the app. */
 const SAFE_LINK = /^(https?:|mailto:|tel:|#)/i;
 
-/** The mail's HTML made safe to show and split into what shows and what folds. Runs in the page (DOMParser). */
-export function prepareHtml(html: string): { body: string; trimmed: boolean; styled: boolean } {
+/** The mail's HTML made safe to show and split into what shows and what folds. Runs in the page (DOMParser).
+ *  `images`: the server's proxied path for each remote image address (server/mailimg.ts); an address not in it does
+ *  not load (the frame's Content-Security-Policy blocks every other remote address too). */
+export function prepareHtml(html: string, images: Record<string, string> = {}, origin = location.origin): { body: string; trimmed: boolean; styled: boolean } {
   const doc = new DOMParser().parseFromString(html, "text/html");
   doc.querySelectorAll(DROP).forEach((e) => e.remove());
+  const via = (u: string) => (images[u.trim()] ? origin + images[u.trim()] : null);
+  for (const el of doc.querySelectorAll("[src], [srcset], [background], [poster], [style], style")) {
+    if (el.tagName === "STYLE") {
+      el.textContent = proxyCss(el.textContent ?? "", via);
+      continue;
+    }
+    const src = el.getAttribute("src");
+    if (src && /^https?:/i.test(src.trim())) {
+      const p = via(src);
+      if (p) el.setAttribute("src", p);
+      else el.removeAttribute("src");
+    }
+    if (el.hasAttribute("srcset")) el.removeAttribute("srcset"); // src is enough; each candidate would be one more fetch
+    for (const a of ["background", "poster"]) {
+      const v = el.getAttribute(a);
+      if (v && /^https?:/i.test(v.trim())) {
+        const p = via(v);
+        if (p) el.setAttribute(a, p);
+        else el.removeAttribute(a);
+      }
+    }
+    const st = el.getAttribute("style");
+    if (st && /url\(/i.test(st)) el.setAttribute("style", proxyCss(st, via));
+  }
   for (const el of doc.querySelectorAll("*")) {
     for (const a of [...el.attributes]) {
       const n = a.name.toLowerCase();
@@ -140,15 +168,15 @@ export function TrimToggle({ open, onToggle }: { open: boolean; onToggle: () => 
   );
 }
 
-export function HtmlMail({ html }: { html: string }) {
+export function HtmlMail({ html, images }: { html: string; images?: Record<string, string> }) {
   const dark = useDark();
-  const prepared = useMemo(() => prepareHtml(html), [html]);
+  const prepared = useMemo(() => prepareHtml(html, images), [html, images]);
   const [open, setOpen] = useState(false);
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(60);
   const doc = useMemo(
     () =>
-      `<!doctype html><html${open ? ' class="td-open"' : ""}><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: http: data:; style-src 'unsafe-inline' https:; font-src https: data:"><base target="_blank"><style>${css(prepared.styled, dark)}</style></head><body>${prepared.body}</body></html>`,
+      `<!doctype html><html${open ? ' class="td-open"' : ""}><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${location.origin}/mailimg/ data:; style-src 'unsafe-inline'; font-src data:"><base target="_blank"><style>${css(prepared.styled, dark)}</style></head><body>${prepared.body}</body></html>`,
     [prepared, dark, open],
   );
   // The frame grows with its content (same origin without scripts: the page reads its height).

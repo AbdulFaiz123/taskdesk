@@ -14,7 +14,10 @@
 //                                              a new message from someone else starts the thread's session (research + draft)
 //   GET    /api/inbox/threads/:id              the whole thread
 //   POST   /api/inbox/threads/:id              { state?, draft?, waits?, researching?, unread?, snoozeUntil?, summary? }
-//   POST   /api/inbox/threads/:id/send         { text? } → Gmail and Slack: Taskdesk sends it (inboxsync.ts); others: the thread's session
+//   POST   /api/inbox/threads/:id/gmail        { op: star|unstar|trash|untrash|labels, add?, remove? } the person's own, in Gmail
+//   GET    /api/inbox/threads/:id/labels       the channel's Gmail labels (?fresh=1)
+//   GET    /api/inbox/threads/:id/mail         the mail as it looks (HTML with proxied images, recipients, files, labels)
+//   POST   /api/inbox/threads/:id/send         { text?, mode?, msg?, to?, cc?, files? } → Gmail and Slack: Taskdesk sends it (inboxsync.ts); others: the thread's session
 //   POST   /api/inbox/threads/:id/sent         { messageId?, url? } | { error } (the session's report); without a draft
 //                                              { text, messageId?, url?, state? }: a message the agent sent itself, shown at once
 //   POST   /api/inbox/threads/:id/research     research and draft now
@@ -22,10 +25,11 @@
 //   DELETE /api/inbox/threads/:id
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
-import { mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, sendInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
+import { gmailInCode, gmailLabels, type GmailOp, mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, sendInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
 import { threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { send, stop } from '../runner.ts';
+import { imageLinks } from '../mailimg.ts';
 import { userName } from '../settings.ts';
 import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import os from 'node:os';
@@ -216,7 +220,22 @@ export function register(router: Router) {
           const t = findThread(person, id);
           const src = t && readInbox(person).sources.find((s) => s.id === t.source);
           if (!t || !src) return json(res, 404, { error: 'No such thread' });
-          return json(res, 200, await readMailInCode(person, t, src));
+          const mail = await readMailInCode(person, t, src);
+          // Remote images load through Taskdesk (mailimg.ts): each address of the mail signed for this person.
+          return json(res, 200, mail.ok && mail.messages ? { ...mail, messages: mail.messages.map((m) => (m.html ? { ...m, images: imageLinks(person, m.html) } : m)) } : mail);
+        }
+        // Star, trash and labels in Gmail itself (the person's own click; never an agent's).
+        if ((parts[4] === 'gmail' && method === 'POST') || (parts[4] === 'labels' && method === 'GET')) {
+          const t = findThread(person, id);
+          const src = t && readInbox(person).sources.find((s) => s.id === t.source);
+          if (!t || !src) return json(res, 404, { error: 'No such thread' });
+          if (parts[4] === 'labels') return json(res, 200, await gmailLabels(person, src, url.searchParams.get('fresh') === '1'));
+          if (by === 'agent') return json(res, 403, { error: 'Only the person stars, trashes or labels a mail.' });
+          const body = await readBody(req);
+          const op = body.op as GmailOp;
+          if (!['star', 'unstar', 'trash', 'untrash', 'labels'].includes(op)) return json(res, 400, { error: 'Unknown action' });
+          const r = await gmailInCode(person, t, src, op, body.add, body.remove);
+          return r.ok ? json(res, 200, { ok: true }) : json(res, 400, { error: r.error ?? 'Gmail did not take it' });
         }
         if (parts.length === 4 && method === 'POST') {
           const body = await readBody(req);
@@ -245,7 +264,7 @@ export function register(router: Router) {
           const was = stateOf(findThread(person, id));
           const body = await readBody(req);
           // The person's own compose: Reply (sender only), Reply all, Forward, and recipients they typed (mail only).
-          const how: SendHow = { mode: body.mode as SendHow['mode'], msg: body.msg as string, to: body.to as string, cc: body.cc as string };
+          const how: SendHow = { mode: body.mode as SendHow['mode'], msg: body.msg as string, to: body.to as string, cc: body.cc as string, files: body.files };
           if (how.mode === 'forward') {
             const cur = findThread(person, id);
             const src = cur && readInbox(person).sources.find((s) => s.id === cur.source);
@@ -255,7 +274,9 @@ export function register(router: Router) {
             const text = typeof body.text === 'string' ? body.text.slice(0, 20000) : '';
             const r = await sendInCode(person, sendInput(cur, src, text, how));
             if (!r.ok) return json(res, 400, { error: r.error ?? 'Could not forward' });
-            return json(res, 200, recordSent(person, id, { messageId: r.messageId, url: r.url, text: `Fwd → ${how.to}${text.trim() ? `\n\n${text}` : ''}`, to: how.to }));
+            const sent = recordSent(person, id, { messageId: r.messageId, url: r.url, text: `Fwd → ${how.to}${r.files ? ` (${r.files === 1 ? '1 attachment' : `${r.files} attachments`})` : ''}${text.trim() ? `\n\n${text}` : ''}`, to: how.to });
+            // Attachments too big to go along: the app names them.
+            return json(res, 200, r.skipped?.length ? { ...sent, skipped: r.skipped } : sent);
           }
           const { thread, source } = requestSend(person, id, body.text);
           if (sendsInCode(source)) {

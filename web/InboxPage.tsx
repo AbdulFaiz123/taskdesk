@@ -39,11 +39,12 @@ import { quote, recordCant, undoable } from "./undo.ts";
 import { getLang, langLocale, t as tMod, useT, useTN, whenAt } from "./i18n.ts";
 import { RemindDialog } from "./dialogs.tsx";
 import { HtmlMail, TextMail } from "./MailBody.tsx";
+import { LabelPicker, type MailLabel } from "./MailLabels.tsx";
 import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
 
 type MailMsg = NonNullable<Awaited<ReturnType<typeof api.inboxMail>>["messages"]>[number];
 /** What the compose under the thread does: Reply (sender), Reply all, or Forward; `msg` the message it answers. */
-type Compose = { mode: "reply" | "all" | "forward"; msg?: string; to?: string; cc?: string; edited?: boolean };
+type Compose = { mode: "reply" | "all" | "forward"; msg?: string; to?: string; cc?: string; edited?: boolean; /** forward: attachments the person took out (their numbers) */ drop?: number[] };
 
 /** Dates and times: German in German, else the browser's own (as before). */
 const loc = (): string | string[] => (getLang() === "en" ? [] : langLocale());
@@ -807,6 +808,11 @@ export function InboxThreadPane(props: {
   const [mail, setMail] = useState<Map<string, MailMsg> | null>(null);
   const [compose, setCompose] = useState<Compose>({ mode: "all" });
   const [fwdText, setFwdText] = useState("");
+  // The thread's Gmail labels (STARRED, Label_…) from the mail read, changed at once by S and L; and their names.
+  const [labels, setLabels] = useState<Set<string> | null>(null);
+  const [labelNames, setLabelNames] = useState<MailLabel[]>([]);
+  const [labeling, setLabeling] = useState(false);
+  const labelBtn = useRef<HTMLSpanElement>(null);
   const [details, setDetails] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const toBox = useRef<HTMLInputElement>(null);
@@ -826,6 +832,8 @@ export function InboxThreadPane(props: {
     setOpened(new Set());
     setUnfold(false);
     setMail(null);
+    setLabels(null);
+    setLabeling(false);
     setCompose({ mode: "all" });
     setFwdText("");
     setDetails(null);
@@ -836,7 +844,13 @@ export function InboxThreadPane(props: {
     if (!isMail || !msgCount) return;
     let live = true;
     api.inboxMail(id).then(
-      (r) => live && r.ok && setMail(new Map((r.messages ?? []).map((m) => [m.id, m]))),
+      (r) => {
+        if (!live || !r.ok) return;
+        setMail(new Map((r.messages ?? []).map((m) => [m.id, m])));
+        setLabels(new Set(r.labels ?? []));
+        // Names for the thread's own labels (the server keeps the list 10 minutes).
+        if ((r.labels ?? []).some((l) => l.startsWith("Label_"))) api.inboxLabels(id).then((x) => live && x.ok && setLabelNames(x.labels ?? []), () => {});
+      },
       () => {},
     );
     return () => {
@@ -900,14 +914,18 @@ export function InboxThreadPane(props: {
       const to = (compose.to ?? "").trim();
       if (!to.includes("@")) return flash(tr("Name who to forward it to.")), toBox.current?.focus();
       setPosting(true);
-      api.inboxSend(t.id, fwdText, { mode: "forward", msg: compose.msg, to, cc: compose.cc }).then(
+      // The message forwarded (as shown in the compose) and its attachments the person kept.
+      const ms = threadOrder(full?.messages ?? t.messages);
+      const of = (compose.msg && ms.find((m) => m.id === compose.msg)) || [...ms].reverse().find((m) => !m.fromMe) || ms.at(-1);
+      const files = (of && mail?.get(of.id)?.files ? mail.get(of.id)!.files : []).map((_, i) => i).filter((i) => !compose.drop?.includes(i));
+      api.inboxSend(t.id, fwdText, { mode: "forward", msg: of?.id, to, cc: compose.cc, files }).then(
         (r) => {
           setPosting(false);
           setFull(r);
           setFwdText("");
           setCompose({ mode: "all" });
           cant(tr("Forwarded {name}", { name: quote(t.subject || who(t)) }), tr("It went out already."));
-          flash(tr("Forwarded to {who}", { who: to }));
+          flash(r.skipped?.length ? tr("Forwarded to {who}. Too big to go along: {files}", { who: to, files: r.skipped.join(", ") }) : tr("Forwarded to {who}", { who: to }));
         },
         (e: Error) => (setPosting(false), flash(e.message)),
       );
@@ -928,7 +946,7 @@ export function InboxThreadPane(props: {
       },
       (e: Error) => (setPosting(false), flash(e.message)),
     );
-  }, [t, draft, source, flash, goNext, tr, compose, fwdText, isMail]);
+  }, [t, draft, source, flash, goNext, tr, compose, fwdText, isMail, full, mail]);
   const saveDraft = useCallback(() => {
     if (!t || !dirty) return;
     const old = t.draft?.text ?? null;
@@ -964,6 +982,62 @@ export function InboxThreadPane(props: {
     setCompose({ mode, msg });
     window.setTimeout(() => (mode === "forward" ? toBox.current : box.current)?.focus(), 0);
   }, []);
+  // S: star in Gmail (Z takes it back).
+  const starred = !!labels?.has("STARRED");
+  const star = useCallback(() => {
+    if (!t || !labels) return;
+    const on = !labels.has("STARRED");
+    const set = (v: boolean) =>
+      setLabels((l) => {
+        const n = new Set(l ?? []);
+        if (v) n.add("STARRED");
+        else n.delete("STARRED");
+        return n;
+      });
+    set(on);
+    const name = quote(t.subject || who(t));
+    undoable(on ? tr("Starred {name}", { name }) : tr("Unstarred {name}", { name }), () => api.inboxGmail(t.id, on ? "star" : "unstar"), () => (set(!on), api.inboxGmail(t.id, on ? "unstar" : "star"))).then(
+      () => flash(on ? tr("Starred") : tr("Star removed"), { undo: true }),
+      (e: Error) => (set(!on), flash(e.message)),
+    );
+  }, [t, labels, flash, tr]);
+  // #: into Gmail's trash and out of the Inbox (Z brings it back from the trash).
+  const trash = useCallback(() => {
+    if (!t) return;
+    const before = { state: t.state, unread: t.unread, snoozeUntil: t.snoozeUntil ?? null };
+    const back = reopen(t.id);
+    undoable(
+      tr("Moved {name} to the trash", { name: quote(t.subject || who(t)) }),
+      () => api.inboxGmail(t.id, "trash").then(() => api.inboxEditThread(t.id, { state: "done", unread: false })),
+      () => (back(), api.inboxGmail(t.id, "untrash").then(() => api.inboxEditThread(t.id, before))),
+    ).then(() => flash(tr("Moved to the trash"), { undo: true }), (e: Error) => flash(e.message));
+    goNext();
+  }, [t, flash, goNext, reopen, tr]);
+  // L: one label on or off, in Gmail at once.
+  const setLabel = useCallback(
+    (lid: string, add: boolean) => {
+      if (!t) return;
+      const set = (v: boolean) =>
+        setLabels((l) => {
+          const n = new Set(l ?? []);
+          if (v) n.add(lid);
+          else n.delete(lid);
+          return n;
+        });
+      set(add);
+      const name = labelNames.find((l) => l.id === lid)?.name ?? "";
+      undoable(
+        add ? tr("Added the label {label}", { label: name }) : tr("Removed the label {label}", { label: name }),
+        () => api.inboxGmail(t.id, "labels", add ? { add: [lid] } : { remove: [lid] }),
+        () => (set(!add), api.inboxGmail(t.id, "labels", add ? { remove: [lid] } : { add: [lid] })),
+      ).catch((e: Error) => (set(!add), flash(e.message)));
+    },
+    [t, flash, tr, labelNames],
+  );
+  const openLabels = useCallback(() => {
+    setLabeling(true);
+    if (t) api.inboxLabels(t.id).then((x) => x.ok && setLabelNames(x.labels ?? []), () => {});
+  }, [t]);
   const markUnread = useCallback(() => {
     if (!t) return;
     putAway(t, tr("Marked unread"), { unread: true }, reopen(t.id)).then(() => flash(tr("Marked unread"), { undo: true }), (e: Error) => flash(e.message));
@@ -1009,13 +1083,16 @@ export function InboxThreadPane(props: {
       if (k === "Enter" && !props.inList) return take(), startCompose("all");
       if (k === "f" && isMail) return take(), startCompose("forward");
       if (k === "u") return take(), markUnread();
+      if (k === "s" && isMail && labels) return take(), star();
+      if (k === "l" && isMail && labels) return take(), openLabels();
+      if (k === "#" && isMail) return take(), trash();
       if (k === "e") return take(), done();
       if (k === "h") return take(), setSnoozing(true);
       if (k === "a") return take(), ask();
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [list, id, t, sendIt, saveDraft, done, ask, goNext, flash, props, reopen, startCompose, markUnread, isMail]);
+  }, [list, id, t, sendIt, saveDraft, done, ask, goNext, flash, props, reopen, startCompose, markUnread, isMail, labels, star, openLabels, trash]);
 
   if (!t) {
     return (
@@ -1105,7 +1182,7 @@ export function InboxThreadPane(props: {
                 <dd>{new Date(m.at).toLocaleString(loc())}</dd>
               </dl>
             )}
-            {mm?.html ? <HtmlMail html={mm.html} /> : <TextMail text={readable(mm?.text || m.text)} />}
+            {mm?.html ? <HtmlMail html={mm.html} images={mm.images} /> : <TextMail text={readable(mm?.text || m.text)} />}
             {mm?.files.length ? (
               <div className="ib-files">
                 {mm.files.map((f, i) => (
@@ -1167,6 +1244,7 @@ export function InboxThreadPane(props: {
   const cCc = compose.edited || compose.mode === "forward" ? (compose.cc ?? "") : worked.cc;
   const editRcpt = (f: { to?: string; cc?: string }) => setCompose((c) => ({ ...c, to: cTo, cc: cCc, ...f, edited: true }));
   const fwd = compose.mode === "forward";
+  const fwdFiles = (fwd && answered && mail?.get(answered.id)?.files) || [];
   return (
     <section className="ib-thread" aria-label={tr("Conversation")}>
       <header className="ib-thread-head">
@@ -1190,6 +1268,24 @@ export function InboxThreadPane(props: {
               <I.mailForward />
             </IconButton>
           </>
+        )}
+        {isMail && labels && (
+          <>
+            <IconButton label={starred ? tr("Remove the star") : tr("Star##mail")} tip={starred ? tr("Remove the star · S") : tr("Star · S")} on={starred} className="ib-star" onClick={star}>
+              <I.star />
+            </IconButton>
+            <span className="ib-labels-anchor" ref={labelBtn}>
+              <IconButton label={tr("Labels")} tip={tr("Labels · L")} on={labeling} onClick={() => (labeling ? setLabeling(false) : openLabels())}>
+                <I.tag />
+              </IconButton>
+              {labeling && <LabelPicker threadId={t.id} on={labels} at={labelBtn.current?.getBoundingClientRect() ?? null} onChange={setLabel} onClose={() => setLabeling(false)} />}
+            </span>
+          </>
+        )}
+        {isMail && (
+          <IconButton label={tr("Move to the trash")} tip={tr("Move to the trash · #")} onClick={trash}>
+            <I.trash />
+          </IconButton>
         )}
         <IconButton label={tr("Mark unread")} tip={tr("Mark unread · U")} onClick={markUnread}>
           <I.mailUnread />
@@ -1228,6 +1324,18 @@ export function InboxThreadPane(props: {
             {t.people.length ? ` · ${t.people.join(", ")}` : ""}
             {full && full.messages.length > 1 ? ` · ${tr("{n} messages", { n: full.messages.length })}` : ""}
           </span>
+          {labels && labelNames.some((l) => labels.has(l.id)) && (
+            <span className="ib-label-chips">
+              {labelNames
+                .filter((l) => labels.has(l.id))
+                .map((l) => (
+                  <span key={l.id} className="ib-label-chip">
+                    <span className="ib-label-dot" style={l.color ? { background: l.color } : undefined} />
+                    {l.name}
+                  </span>
+                ))}
+            </span>
+          )}
         </div>
         {t.summary && (
           <div className="ib-summary">
@@ -1318,6 +1426,23 @@ export function InboxThreadPane(props: {
               {answered && (
                 <div className="ib-fwd-of muted">
                   <I.mailForward /> {tr("Forwarded message from {who} · {when}", { who: nameOf(answered), when: timeFull(answered.at, now) })}
+                </div>
+              )}
+              {fwdFiles.length > 0 && (
+                <div className="ib-files ib-fwd-files">
+                  {fwdFiles.map((f, i) => {
+                    const out = !!compose.drop?.includes(i);
+                    const flip = () => setCompose((c) => ({ ...c, drop: out ? (c.drop ?? []).filter((x) => x !== i) : [...(c.drop ?? []), i] }));
+                    return (
+                      <span key={`${f.name}-${i}`} className={`ib-file ${out ? "out" : ""}`} title={f.mime}>
+                        <I.clip /> {f.name}
+                        {f.size ? <span className="muted"> · {fileSize(f.size)}</span> : null}
+                        <button /* design-lint: allow the small × inside an attachment chip */ type="button" className="ib-file-x" onClick={flip} aria-label={out ? tr("Attach {name} again", { name: f.name }) : tr("Leave out {name}", { name: f.name })} data-tip={out ? tr("Attach again") : tr("Leave out")}>
+                          {out ? <I.plus /> : <I.close />}
+                        </button>
+                      </span>
+                    );
+                  })}
                 </div>
               )}
             </>

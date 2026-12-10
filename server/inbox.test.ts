@@ -309,6 +309,9 @@ test('Send is exactly once: a second Send while one runs is refused, nobody chan
   const own = sync.sendInput({ ext: 'g1', messages: [{ id: 'm9', from: 'A', at: 1, text: 'x' }] }, mail, 'x', { mode: 'forward', msg: 'm9', to: 'boss@example.com\r\nBcc: evil@example.com', cc: ' ' });
   assert.deepEqual([own.mode, own.msg, own.to, 'cc' in own], ['forward', 'm9', 'boss@example.com Bcc: evil@example.com', false]);
   assert.equal('msg' in sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x', { msg: 'elsewhere' }), false);
+  // A forward's kept attachments: whole numbers only, once each; not for a reply.
+  assert.deepEqual(sync.sendInput({ ext: 'g1', messages: [] }, mail, '', { mode: 'forward', to: 'b@example.com', files: [2, 0, 2, -1, 1.5, '3', 500] }).files, [2, 0]);
+  assert.equal('files' in sync.sendInput({ ext: 'g1', messages: [] }, mail, 'x', { mode: 'reply', files: [0] }), false);
   // A send stopped in the middle (a restart) does not block Send for ever.
   inbox.updateThread(null, th.id, { draft: 'again' }, 'person');
   inbox.requestSend(null, th.id);

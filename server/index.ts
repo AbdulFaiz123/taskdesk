@@ -46,6 +46,7 @@ import { MCP_TOKEN_HEADER, can, canAttachTerminal, isAdmin, mcpAllowed, visibleT
 import { PREVIEW_PREFIX, servePreview } from './preview.ts';
 import { DEMO, DIST, Router, allowedHost, allowedOrigin, json, markSocketConn, readBody, requestHost, requestUrl, viaSocket } from './routes/router.ts';
 import { serveMedia, sendMedia } from './routes/media.ts';
+import { MAIL_IMG, serveMailImage } from './mailimg.ts';
 import * as tasks from './routes/tasks.ts';
 import * as accounts from './routes/accounts.ts';
 import * as connectors from './routes/connectors.ts';
@@ -233,6 +234,16 @@ const onRequest: http.RequestListener = (req, res) => {
       res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
       res.end('Forbidden: open Taskdesk through its Tailscale name with a login of this server.');
     }
+    return;
+  }
+  if (url.pathname.startsWith(MAIL_IMG)) {
+    // A mail's remote image through Taskdesk (mailimg.ts): an <img> in the mail frame cannot send the x-taskdesk
+    // header, so the Host check and the signature made for this person are the key.
+    if (!allowedHost(req)) {
+      res.writeHead(403).end();
+      return;
+    }
+    void serveMailImage(ctx.person, req, res, url.pathname).catch(() => res.headersSent || res.writeHead(502).end());
     return;
   }
   if (url.pathname === '/media') {

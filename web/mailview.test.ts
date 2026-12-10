@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { firstName, linkify, parseAddrs, recipientsLine, replyRecipients, styledHtml, trimText } from "./mailview.ts";
+import { firstName, linkify, matchLabels, proxyCss, parseAddrs, recipientsLine, replyRecipients, styledHtml, trimText } from "./mailview.ts";
 
 test("parseAddrs keeps quoted commas and bare addresses", () => {
   assert.deepEqual(parseAddrs('"Stecher, Stefanie - LBV" <s@example.com>, jakob@example.com'), [
@@ -49,4 +49,15 @@ test("replyRecipients: Reply goes to the sender, Reply all adds the others, neve
 test("styledHtml tells newsletters from plain mail", () => {
   assert.equal(styledHtml('<table width="600" bgcolor="#fff">'), true);
   assert.equal(styledHtml("<div dir=ltr>Hi<br>there</div>"), false);
+});
+
+test("proxyCss: remote url()s through Taskdesk, unknown ones emptied; matchLabels: every word, any order", () => {
+  const via = (u: string) => (u === "https://example.com/a.png" ? "/mailimg/s/a" : null);
+  assert.equal(proxyCss(`div{background:url('https://example.com/a.png') no-repeat}`, via), `div{background:url("/mailimg/s/a") no-repeat}`);
+  assert.equal(proxyCss(`background-image: url( "http://tracker.example/p.gif" )`, via), "background-image: none");
+  assert.equal(proxyCss("background:url(data:image/png;base64,AA==)", via), "background:url(data:image/png;base64,AA==)");
+  const all = [{ id: "Label_1", name: "Kunden/Offen" }, { id: "Label_2", name: "Rechnungen" }];
+  assert.deepEqual(matchLabels(all, "offen kun").map((l) => l.id), ["Label_1"]);
+  assert.deepEqual(matchLabels(all, "").length, 2);
+  assert.deepEqual(matchLabels([{ id: "a", name: "Contracts" }, { id: "b", name: "Travel" }], "tra").map((l) => l.id), ["b", "a"]);
 });
