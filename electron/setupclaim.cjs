@@ -243,7 +243,7 @@
    */
   const SIZE = '4 vCPU and 8 GB memory';
   const CREATE = [
-    { id: 'digitalocean', name: 'DigitalOcean', where: 'North America, Europe, Asia and Australia', url: 'https://cloud.digitalocean.com/droplets/new?image=ubuntu-24-04-x64&size=s-4vcpu-8gb', kind: 'cloud', field: 'Advanced options › Add initialization scripts', plan: 's-4vcpu-8gb (4 vCPU, 8 GB)', prefilled: true },
+    { id: 'digitalocean', name: 'DigitalOcean', where: 'North America, Europe, Asia and Australia', url: 'https://cloud.digitalocean.com/droplets/new?image=ubuntu-24-04-x64&size=s-4vcpu-8gb', kind: 'cloud', field: 'Additional Options › Startup scripts', plan: 's-4vcpu-8gb (4 vCPU, 8 GB)', prefilled: true },
     { id: 'vultr', name: 'Vultr', where: 'Data centers worldwide', url: 'https://my.vultr.com/deploy/', kind: 'cloud', field: 'Cloud-init user data', plan: '' },
     { id: 'linode', name: 'Akamai (Linode)', where: 'Data centers worldwide', url: 'https://cloud.linode.com/linodes/create', kind: 'cloud', field: 'Add user data', plan: 'Linode 8 GB' },
     { id: 'lightsail', name: 'AWS Lightsail', where: 'AWS regions worldwide', url: 'https://lightsail.aws.amazon.com/', kind: 'bash', field: 'Add launch script', plan: '', fw: 'aws' },
