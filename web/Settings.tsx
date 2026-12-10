@@ -21,6 +21,7 @@ export type SettingsId =
   | "behavior"
   | "logins"
   | "passwords"
+  | "github"
   | "connectors"
   | "folders"
   | "mac"

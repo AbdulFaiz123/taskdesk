@@ -284,6 +284,8 @@ export const logoKey = (p: Pick<ProviderStatus, 'kind' | 'agent'>) => (p.kind ==
 export const urlEditable = (p: Pick<ProviderStatus, 'kind' | 'editableUrl'>) => p.editableUrl ?? !['claude', 'openrouter', 'codex', 'antigravity', 'acp'].includes(p.kind);
 export type Use = { provider: string; model: string } | null;
 /** `kind: 'remind'`: a reminder the agent suggests (`at`, see remindAtOf in when.ts); `reply` goes to the agent when it is due. */
+/** `GET`/`POST /api/github/app` (server/github.ts `GithubApp`). */
+export type GithubAppState = { slug: string; clientId: string; own: boolean; installUrl: string; signedIn: boolean; changed?: boolean; signedOut?: boolean };
 export type BugReportRow = { id: string; at: number; kind: 'bug' | 'idea'; source: string; status: string; text: string; summary: string | null; task: string | null; githubTask?: string | null };
 /** `more`: a rare choice of a "Taskdesk suggests" card, shown in its ⋯ menu (the key still works). */
 export type Option = { label: string; reply?: string; description?: string; kind?: 'remind'; at?: string; more?: boolean };
@@ -791,6 +793,10 @@ const rawApi = {
     if (openInBrowser && typeof window !== 'undefined') window.open('https://github.com/login/device', '_blank', 'noopener');
     return call<{ terminalId: string }>('POST', '/api/github/login', { star });
   },
+  /** The GitHub App the sign-in uses: Taskdesk Agents, or the person's own (Settings › GitHub). */
+  githubApp: () => call<GithubAppState>('GET', '/api/github/app'),
+  /** Uses the person's own GitHub App (`null`: back to Taskdesk Agents); another app signs them out (`signedOut`). */
+  setGithubApp: (app: { slug: string; clientId: string } | null) => call<GithubAppState>('POST', '/api/github/app', app ?? { reset: true }),
   siteLoginsRemoveMac: () => call<{ ok: boolean }>('POST', '/api/site-logins/mac/remove', {}),
   /** Sets up this computer for the vaults (its Secure Enclave key); the person's own click. */
   computerSetUp: (replace = false) => call<{ ok: boolean; host: string }>('POST', '/api/site-logins/computer', { replace }),

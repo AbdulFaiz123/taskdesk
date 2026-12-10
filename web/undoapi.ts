@@ -182,6 +182,8 @@ export const UNDO_TABLE: Record<string, Entry> = {
   deleteKey: { what: () => t("Deleted a key"), why: SECRET },
   replaceSecret: { what: () => t("Replaced a key"), why: SECRET },
   loginAgain: { what: () => t("Signed in again"), why: SECRET },
+  // The GitHub App of the sign-in: a change drops the old app's token, so going back needs a new sign-in too.
+  setGithubApp: { what: () => t("Changed the GitHub App"), why: () => t("Set the other app again in Settings › GitHub and sign in again.") },
   // Server browser
   browserRoute: { what: () => t("Changed where a site goes out"), why: () => t("Change it again in the browser's settings.") },
   setSensitiveSites: { what: () => t("Changed the sensitive sites"), why: () => t("Change the list again.") },

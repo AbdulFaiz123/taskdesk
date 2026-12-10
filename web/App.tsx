@@ -101,6 +101,7 @@ import { WhatsAppPage, waStateText } from "./WhatsApp.tsx";
 import { MessengerPage } from "./Messenger.tsx";
 import { SetupRail, useSetupChecklist } from "./SetupChecklist.tsx";
 import { PasswordsPage } from "./Passwords.tsx";
+import { GithubSettings } from "./GithubSettings.tsx";
 import { ImportComputer } from "./ImportComputer.tsx";
 import { vaultAction } from "./PasswordVaults.tsx";
 import { SETUP_ITEMS_EVENT, progress, setupBoxShown, showSetup } from "./setupItems.ts";
@@ -4982,6 +4983,7 @@ export function App() {
           { id: "folders" as const, label: tr("Per folder"), group: "Access", parent: "logins" as const },
         ]
       : [{ id: "connectors" as const, label: devOn ? tr("Connectors per folder") : tr("Connectors"), group: "Access", keys: "⇧M" }]),
+    { id: "github" as const, label: "GitHub", group: "Access" },
     ...(pwEntry ? [{ id: "passwords" as const, label: tr("Passwords"), group: "Access", ...pwEntry }] : []),
     ...(has("browser", caps) ? [{ id: "browser" as const, label: server ? tr("Server browser") : tr("Taskdesk Chrome"), group: "Access", keys: "⇧B" }] : []),
     ...(server ? [{ id: "mac" as const, label: tr("Your computer"), group: "Devices", keys: "⇧D", state: macPage?.side === "server" && macPage.pending ? "Wants to connect" : macState, warn: macPage?.side === "server" && !!macPage.pending }] : []),
@@ -5373,6 +5375,8 @@ export function App() {
         );
       case "folders":
         return folderConnectors;
+      case "github":
+        return <GithubSettings flash={flash} onSignIn={() => void startTerm(tr("GitHub: sign in"), () => api.githubLogin(starOnSignIn), true)} />;
       case "passwords":
         return <PasswordsPage flash={flash} />;
       case "mac":

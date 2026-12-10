@@ -39,6 +39,7 @@ const SECTION_WORDS: Partial<Record<SettingsId, string>> = {
   connectors: "connectors integrations mcp tools folder apps services",
   folders: "connectors per folder project mcp",
   passwords: "passwords vaults 1password bitwarden keepass logins credentials cards",
+  github: "github git gh sign in repositories repos app",
   mac: "computer mac laptop desktop pc pair run commands",
   phone: "iphone android mobile phone app pair qr",
   chats: "personal assistant chat apps messengers whatsapp telegram slack discord email channel",
@@ -167,6 +168,14 @@ export const SETTINGS_INDEX: SettingsEntry[] = [
   { section: "logins", label: "Other keys", group: "Connectors", words: "secrets env keys key store scripts deploys", only: ["mp"] }, // i18n-ignore
   { section: "folders", label: "Per folder", words: "connectors per folder project", only: ["mp"] }, // i18n-ignore
   { section: "connectors", label: "Per folder", group: "Connectors per folder", words: "connectors per folder project", only: ["single"] }, // i18n-ignore
+  // GitHub (the sign-in and its GitHub App)
+  { section: "github", label: "Signed in", words: "github sign in login gh git account" }, // i18n-ignore
+  { section: "github", label: "GitHub App", words: "github app taskdesk agents installation" }, // i18n-ignore
+  { section: "github", label: "Repositories", words: "github repos pick install access" }, // i18n-ignore
+  { section: "github", label: "Use your own GitHub App", words: "own github app self host self-hosted client id slug device flow" }, // i18n-ignore
+  { section: "github", label: "App slug", group: "Use your own GitHub App", words: "github app slug name" }, // i18n-ignore
+  { section: "github", label: "Client ID", group: "Use your own GitHub App", words: "github app client id iv23 oauth" }, // i18n-ignore
+  { section: "github", label: "Back to Taskdesk Agents", group: "Use your own GitHub App", words: "default reset github app" }, // i18n-ignore
   // Passwords (server)
   { section: "passwords", label: "Your devices", group: "Passwords", words: "devices phone computer mac key link linked set up this computer approve", find: "Your devices", only: ["server"] }, // i18n-ignore
   { section: "passwords", label: "This computer", group: "Your devices", words: "computer mac set up passwords vaults key secure enclave device", only: ["server"] }, // i18n-ignore

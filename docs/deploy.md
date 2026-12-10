@@ -63,7 +63,9 @@ to do here. With the plain user data: after 10 to 15 minutes, `ssh root@<the mac
 a QR code: paste the code into the desktop app's start page (Windows, Linux; on a Mac File › Change Server…, or open
 the link), or scan the QR code with the phone app. You are in as the
 server's first person and its admin. The welcome tour connects your model account and walks you through the rest:
-GitHub for your repos, the server browser for sign-ins, passwords, the phone app.
+GitHub for your repos, the server browser for sign-ins, passwords, the phone app. GitHub goes through Taskdesk's GitHub
+App by default; for production, register your own app first and set it in Settings › GitHub
+([github-app.md](github-app.md)).
 
 A code is good for one device for 30 minutes. Every SSH login shows a fresh one until your first device joined, and
 `sudo taskdesk-join` makes one any time. Your next devices: Settings › Places › Taskdesk network in the app (C a computer, P a
