@@ -194,6 +194,8 @@ const DE = {
     'Dein Netzwerk ist an, aber der Server antwortet nicht über das Taskdesk-Netzwerk. Deine Aufgaben laufen auf dem Server weiter.',
   'Joining the Taskdesk network…': 'Trete dem Taskdesk-Netzwerk bei …',
   'This computer is joining your server’s network. This takes a few seconds.': 'Dieser Computer tritt dem Netzwerk deines Servers bei. Das dauert ein paar Sekunden.',
+  'macOS may then ask whether Taskdesk may find devices on your local network: that is only needed when your server is on your own network (at home or in the office).':
+    'macOS fragt danach eventuell, ob Taskdesk Geräte in deinem lokalen Netzwerk finden darf: Das braucht es nur, wenn dein Server in deinem eigenen Netzwerk steht (zu Hause oder im Büro).',
   'You are offline': 'Du bist offline',
   'Taskdesk connects again by itself when your network is back. Your tasks keep running on the server.':
     'Taskdesk verbindet sich von selbst wieder, sobald dein Netzwerk zurück ist. Deine Aufgaben laufen auf dem Server weiter.',
@@ -201,7 +203,7 @@ const DE = {
     'Dein Netzwerk ist an, aber der Server antwortet nicht. Prüfe, ob Tailscale (oder dein VPN) verbunden ist. Deine Aufgaben laufen auf dem Server weiter.',
   'The Taskdesk server has a problem': 'Der Taskdesk-Server hat ein Problem',
   'It answered with an error. It is probably restarting after an update.': 'Er hat mit einem Fehler geantwortet. Wahrscheinlich startet er nach einem Update neu.',
-  'This takes a few seconds.': 'Das dauert ein paar Sekunden.',
+  'The Taskdesk service on this computer is starting. The first start can take up to a minute.': 'Der Taskdesk-Dienst auf diesem Computer startet. Der erste Start kann bis zu einer Minute dauern.',
   'Taskdesk connects again by itself. Your tasks keep running on the server.': 'Taskdesk verbindet sich von selbst wieder. Deine Aufgaben laufen auf dem Server weiter.',
   'Retry now': 'Jetzt erneut versuchen',
   'Tasks on this Mac don’t need the server.': 'Aufgaben auf diesem Mac brauchen den Server nicht.',
