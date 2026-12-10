@@ -647,6 +647,7 @@ export function serve({ hosts, port = gatewayPort(), single, runCommand = () => 
 
 /** For the systemd unit: waits for the Tailscale address (tailscaled may come up later), then serves. */
 export async function serveWhenReady({ port = gatewayPort() } = {}) {
+  if (!tailnetAddresses().length) console.error('gateway: waiting up to 5 minutes for a Tailscale address')
   for (let i = 0; !tailnetAddresses().length && i < 60; i++) await new Promise(r => setTimeout(r, 5000))
   if (!tailnetAddresses().length) console.error('gateway: no Tailscale address; serving on 127.0.0.1 only')
   const me = ownPerson()
