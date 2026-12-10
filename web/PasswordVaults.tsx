@@ -1,7 +1,8 @@
 // Settings › Passwords, the top half: Taskdesk's own vaults (server/pwstore.ts, docs/passwords.md). Each vault has a
 // level (fills at once / asks you on your phone / never for agents), its items (logins, cards, notes), an import from
 // any common password manager's export file, and copying a connected vault in (once or kept in sync).
-// Keys on this page: N new vault, I import a file, C set up this computer (or give the linked phone its vaults),
+// Keys on this page: N new vault, I import a file, C set up this computer (or give the linked phone its vaults, or
+// bind its key to the signed helper),
 // / search the open vault, Esc closes the open item.
 import { keyAway } from "./surface.tsx";
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
@@ -144,9 +145,13 @@ function Devices({ page, flash, reload }: { page: Extract<PwPage, { available: t
   };
   const setUp = () => run(api.computerSetUp(), tr("This computer is set up for your vaults."));
   const share = () => run(api.computerShare(), tr("Your phone has this computer's vaults now."));
-  // C: set up this computer, or give the linked phone its vaults (also ⌘K "Set up this computer for passwords").
+  // A key of before (in the key file) swapped for one bound to the signed helper: only when no vault lives only here
+  // (the new key cannot open the old key's copies; the phone gives its own again after a new pairing).
+  const canBind = !!c && !c.bound && !!page.computerCanBind && !c.onlyHere;
+  const bind = () => run(api.computerSetUp(true), tr("This computer's key is bound to Taskdesk's signed helper now."));
+  // C: set up this computer, give the linked phone its vaults, or bind the key (also ⌘K "Set up this computer for passwords").
   const act = useRef<() => void>(() => {});
-  act.current = () => (busy ? undefined : !c ? (page.computerCan ? setUp() : undefined) : c.linked && c.toShare > 0 ? share() : undefined);
+  act.current = () => (busy ? undefined : !c ? (page.computerCan ? setUp() : undefined) : c.linked && c.toShare > 0 ? share() : canBind ? bind() : undefined);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (keyAway() || typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -171,9 +176,18 @@ function Devices({ page, flash, reload }: { page: Extract<PwPage, { available: t
         label={tr("This computer")}
         sub={
           c
-            ? c.linked
-              ? tr("{host}, linked with your phone", { host: c.host })
-              : tr("{host}, on its own (link it on the phone: Settings › Your computer › Pair)", { host: c.host })
+            ? [
+                c.linked
+                  ? tr("{host}, linked with your phone", { host: c.host })
+                  : tr("{host}, on its own (link it on the phone: Settings › Your computer › Pair)", { host: c.host }),
+                c.bound
+                  ? tr("Key bound to Taskdesk's signed helper: its Touch ID approvals count on their own")
+                  : page.computerCanBind
+                    ? c.onlyHere
+                      ? tr("Give your phone the vaults only this computer holds first, then bind the key")
+                      : tr("Bind the key to Taskdesk's signed helper, so its Touch ID approvals count on their own")
+                    : tr("Its Touch ID approvals count only with the Computer guard on (update Taskdesk there for the signed helper)"),
+              ].join(" · ")
             : page.computerCan
               ? tr("Keeps the key in its Secure Enclave; approves with Touch ID")
               : tr("Connect this computer to Taskdesk first (⇧D), with Taskdesk up to date there")
@@ -182,6 +196,11 @@ function Devices({ page, flash, reload }: { page: Extract<PwPage, { available: t
         {c && c.linked && c.toShare > 0 && (
           <Button size="sm" kbd="C" disabled={busy} onClick={share} tip={tr("Give your phone the vaults only this computer holds (Touch ID there) · C")}>
             {tr("Give phone {n} vaults", { n: c.toShare })}
+          </Button>
+        )}
+        {c && canBind && !(c.linked && c.toShare > 0) && (
+          <Button size="sm" kbd="C" disabled={busy} onClick={bind} tip={tr("Make a new key bound to Taskdesk's signed helper (Touch ID); pair the phone again afterwards to link it · C")}>
+            {tr("Bind key")}
           </Button>
         )}
         {c ? (

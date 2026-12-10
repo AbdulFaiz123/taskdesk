@@ -19,7 +19,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { WebSocket } from 'ws';
 import { relayPasskey } from './macbrowser.ts';
-import { hasLoginsHelper, loginsAskHere, loginsDismissHere, loginsKeyFile, loginsKeyForPairing, registerHere, shareHere } from './loginsmac.ts';
+import { hasLoginsHelper, loginsAskHere, loginsDismissHere, loginsKeyFile, loginsKeyForPairing, registerHere, shareHere, canBindHere, refreshBind } from './loginsmac.ts';
 import { dismissAsk, onAsk, onChange, onRead, doneFile, onRun, setConfig, startItems, syncNow, tokensFile, shareWithPhone, configDue, trustedLoginsKey } from './macitemlogins.ts';
 import { channelServer, meshHeaders, refusePrivatePath } from './private.ts';
 import { ACTIONS, actionArgv, checkAction } from './macactions.ts';
@@ -249,8 +249,9 @@ function connect(server: string) {
     beat.unref();
     retry = 2_000;
     status.error = null;
-    // caps "spawn": this Mac runs whole task sessions for the server (procs below).
-    send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version ?? '', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : [])], guard: guardInfo(), home: os.homedir(), ...machine() });
+    // caps "spawn": this Mac runs whole task sessions for the server (procs below). "logins-bind": the logins helper
+    // here is the signed bundle (asked first, at most 3 s).
+    void Promise.race([refreshBind().catch(() => false), new Promise((r) => setTimeout(r, 3_000))]).then(() => send({ t: 'hello', host: process.env.TASKDESK_MAC_NAME || os.hostname().replace(/\.local$/, ''), version: process.env.npm_package_version ?? '', agent: AGENT, platform: process.platform, caps: ['spawn', 'resume', 'passkey', 'guard', 'guard-ask', 'guard-pair2', 'logins-ask', 'items', ...(hasHelper() ? ['guard-set'] : []), ...(hasLoginsHelper() ? ['logins-key', 'logins-share'] : []), ...(canBindHere() ? ['logins-bind'] : [])], guard: guardInfo(), home: os.homedir(), ...machine() }));
     stats = setInterval(() => send({ t: 'stats', ...machine() }), 60_000);
     stats.unref();
   });
@@ -305,7 +306,7 @@ function connect(server: string) {
     // here: the vaults only this computer holds, sealed to the phone this computer trusts (the guard pairing).
     else if (m.t === 'logins-key' && typeof m.id === 'string') {
       const id = m.id;
-      void registerHere().then((r) => send({ t: 'guard-result', id, ...r }));
+      void registerHere((m as { rebind?: unknown }).rebind === true).then((r) => send({ t: 'guard-result', id, ...r }));
     } else if (m.t === 'logins-share' && typeof m.id === 'string') {
       const id = m.id;
       const phoneKey = trustedLoginsKey((m as { key?: unknown }).key);

@@ -176,8 +176,8 @@ export type PwItem = { id: string; archived: boolean; versions: number; kind: 'l
 export type PwSecrets = { username?: string; password?: string; otp?: string; notes?: string; card?: { name?: string; number: string; expMonth?: string; expYear?: string; cvc?: string; zip?: string } };
 /** The person's computer as a device of its own for the vaults (server/computerkey.ts): set up, linked with the phone,
  *  and how many of its vaults the phone has no copy of yet. */
-export type PwComputer = { host: string; linked: boolean; toShare: number };
-export type PwPage = { available: false } | { available: true; vaults: PwVault[]; formats: { id: string; label: string; how: string }[]; phone: boolean; computer?: PwComputer | null; computerCan?: boolean; connected: { slug: string; name: string; manager: string; tier: string; items: number | null }[] };
+export type PwComputer = { host: string; linked: boolean; toShare: number; bound?: boolean; onlyHere?: number };
+export type PwPage = { available: false } | { available: true; vaults: PwVault[]; formats: { id: string; label: string; how: string }[]; phone: boolean; computer?: PwComputer | null; computerCan?: boolean; computerCanBind?: boolean; connected: { slug: string; name: string; manager: string; tier: string; items: number | null }[] };
 export type PwPreview = { format: string; label: string; logins: number; cards: number; notes: number; skipped: number; warnings: string[]; folders: string[] };
 /** `where: 'mac'`: runs on the person's Mac over the Mac channel after their click (server mode). */
 export type Command = { label: string; command: string; cwd?: string; secret?: boolean; where?: 'mac'; action?: { name: string; args?: Record<string, string> } };

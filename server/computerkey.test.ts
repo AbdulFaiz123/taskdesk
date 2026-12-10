@@ -216,3 +216,23 @@ test('the computer\'s share request: only well-formed boxes; keep boxes never op
   await answered;
   assert.equal(seen[0].purpose, undefined);
 });
+
+test('set up again binds the key: the computer is asked to rebind, and a bound key is stored as bound', async () => {
+  const P = 'hana';
+  const old = key();
+  const bound = key();
+  const msgs: Record<string, unknown>[] = [];
+  ck._setCall(
+    async (_person, msg) => {
+      msgs.push(msg);
+      // What macagent.ts answers (registerHere): the signed helper made a new key in its keychain group.
+      return msg.rebind ? { ok: true, publicKey: bound.pub, host: 'hanas-mac', bound: true } : { ok: true, publicKey: old.pub, host: 'hanas-mac', bound: false };
+    },
+    () => true,
+  );
+  assert.equal((await ck.setUpComputer(P)).bound, undefined);
+  const m = await ck.setUpComputer(P, true);
+  assert.deepEqual(msgs.map((x) => x.rebind), [false, true]);
+  assert.equal(m.publicKey, bound.pub);
+  assert.equal(sl.macKeyOf(P)!.bound, true);
+});

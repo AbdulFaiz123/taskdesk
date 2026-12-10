@@ -118,11 +118,18 @@ export function register(router: Router) {
           phone: !!phoneKeyOf(p),
           // This computer as a device of its own (computerkey.ts): set up, linked with the phone, and whether its
           // Taskdesk can set it up now (connected, with the Touch ID helper).
+          // `bound`: the key lives with Taskdesk's signed helper (its approvals count without the Computer guard);
+          // `onlyHere`: vaults only this computer holds (a new key would lose them, so "Bind" waits until the phone
+          // has them too).
           computer: (() => {
             const m = macKeyOf(p);
-            return m?.at ? { host: m.host, linked: macLinked(p), toShare: macShareNeeds(p).length } : null;
+            if (!m?.at) return null;
+            const onlyHere = overviewOf(p).filter((v) => v.onComputer && !v.onPhone).length;
+            return { host: m.host, linked: macLinked(p), toShare: macShareNeeds(p).length, bound: m.bound === true, onlyHere };
           })(),
           computerCan: isServer() && macHasCap(p || null, 'logins-key'),
+          // The computer runs the signed helper now: "Bind" can swap a key of before for a bound one.
+          computerCanBind: isServer() && macHasCap(p || null, 'logins-bind'),
           connected: vaultsOf(p)
             .filter((v) => v.manager !== 'taskdesk')
             .map((v) => ({ slug: v.slug, name: v.name, manager: v.manager ?? 'onepassword', tier: v.tier, items: v.index?.length ?? null })),

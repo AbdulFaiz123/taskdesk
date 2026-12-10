@@ -26,9 +26,10 @@ export const _setCall = (fn: Call, cap: typeof macHasCap) => ((call = fn), (hasC
  *  (its copies go). */
 export async function setUpComputer(person: string, replace = false) {
   if (!hasCap(macPerson(person), 'logins-key')) throw new Error('Your computer is not connected, or Taskdesk there is too old for this: update it, then try again.');
-  const r = await call(macPerson(person), { t: 'logins-key' }, 30_000, 'logins-key');
+  // `rebind`: with "Set up again" a signed helper swaps a key of before for one bound to it (an older computer ignores it).
+  const r = await call(macPerson(person), { t: 'logins-key', rebind: replace }, 30_000, 'logins-key');
   if (!r.ok || !r.publicKey) throw new Error(r.error || 'The computer made no key.');
-  const mac = registerComputerKey(person, { publicKey: r.publicKey, host: r.host }, replace);
+  const mac = registerComputerKey(person, { publicKey: r.publicKey, host: r.host, bound: r.bound }, replace);
   // A phone that is linked already gets this computer's vaults at once (none yet on a new key; it costs nothing).
   void shareToPhone(person);
   return mac;

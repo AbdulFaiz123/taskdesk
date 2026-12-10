@@ -82,6 +82,10 @@ export type MacKey = {
    *  own vaults and approves them with Touch ID without a phone. A paired phone signs the same key later (`text`,
    *  `signature`) and seals its own vaults to it too (linking). Missing: added by the phone after the pairing. */
   by?: 'computer';
+  /** The key lives in the keychain group of Taskdesk's signed helper (native/loginskey.swift, docs/logins.md "Bound to
+   *  the signed helper"): no other program on the computer can use it, so its Touch ID approvals count without the
+   *  Computer guard (loginsonmac.ts). Missing: a key in the key file (a helper built on the computer). */
+  bound?: true;
 };
 /** The vaults the person's Mac holds a read+write token for (macitemlogins.ts reports them by slug: item vaults and
  *  free vaults set up since login_change). Only used to refuse a change the Mac could not make, before anyone is asked. */
@@ -349,8 +353,8 @@ export function setMacKey(person: string, input: { publicKey: unknown; text: unk
   }
   for (const [v, s] of next) if (s) v.sealedMac = s;
   else delete v.sealedMac;
-  const by = c.mac?.publicKey === p.loginsKey ? c.mac.by : undefined;
-  c.mac = { publicKey: p.loginsKey, host: p.host, requestedAt: p.at, at: now, text: input.text, signature: input.signature, ...(by ? { by } : {}) };
+  const same = c.mac?.publicKey === p.loginsKey ? c.mac : undefined;
+  c.mac = { publicKey: p.loginsKey, host: p.host, requestedAt: p.at, at: now, text: input.text, signature: input.signature, ...(same?.by ? { by: same.by } : {}), ...(same?.bound ? { bound: true as const } : {}) };
   save();
   return c.mac;
 }
@@ -362,7 +366,7 @@ export function setMacKey(person: string, input: { publicKey: unknown; text: unk
  * same key's signature and its own vaults later (`setMacKey`). Another key than the one set up only with `replace`
  * (its copies go: they open only with the old key).
  */
-export function registerComputerKey(person: string, input: { publicKey: unknown; host: unknown }, replace = false, now = Date.now()): MacKey {
+export function registerComputerKey(person: string, input: { publicKey: unknown; host: unknown; bound?: unknown }, replace = false, now = Date.now()): MacKey {
   const publicKey = input.publicKey;
   if (typeof publicKey !== 'string') throw new Error('No key.');
   const raw = Buffer.from(publicKey, 'base64');
@@ -370,15 +374,18 @@ export function registerComputerKey(person: string, input: { publicKey: unknown;
   keyCode(publicKey);
   const c = cfgOf(person);
   const host = String(input.host ?? '').replace(/[\r\n]+/g, ' ').trim().slice(0, 80) || 'Computer';
+  const bound = input.bound === true ? { bound: true as const } : {};
   if (c.mac?.publicKey === publicKey) {
     if (!c.mac.at) c.mac.at = now;
     c.mac.host = host;
+    // The helper says it again on each setup: a key is bound or not for its whole life (the same public key).
+    if (input.bound === true) c.mac.bound = true;
     save();
     return c.mac;
   }
   if (c.mac && !replace) throw new Error(`${c.mac.host} is set up for passwords already with another key. Remove it first (Settings › Passwords), then set up this computer.`);
   if (c.mac) for (const v of c.vaults) delete v.sealedMac;
-  c.mac = { publicKey, host, requestedAt: now, at: now, by: 'computer' };
+  c.mac = { publicKey, host, requestedAt: now, at: now, by: 'computer', ...bound };
   save();
   return c.mac;
 }
