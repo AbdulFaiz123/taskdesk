@@ -1965,7 +1965,8 @@ export function App() {
             const i = list.findIndex((t) => t.id === msg.task.id);
             if (i === -1) return [msg.task, ...list];
             const next = list.slice();
-            next[i] = msg.task;
+            // A live message leaves the slash commands out while they did not change (server/index.ts liveTask).
+            next[i] = "commands" in msg.task ? msg.task : { ...msg.task, commands: list[i].commands };
             return next;
           });
         } else if (msg.type === "task-deleted") {

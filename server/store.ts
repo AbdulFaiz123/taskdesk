@@ -16,10 +16,13 @@ import { addPrs, prsIn } from '../web/prs.ts';
 import { doneTodosOf, isPlanTool, nowOf, openTodosOf, planOf, type PlanItem } from './now.ts';
 
 import type { SessionCommand } from '../web/slash.ts';
+import { fromDisk, intern, keepOnly, listsKey, toDisk } from './taskfile.ts';
 
 export const DATA_DIR = process.env.TASKDESK_DATA ?? path.join(os.homedir(), '.taskdesk');
 import type { Reaction } from '../web/reactions.ts';
 const TASKS_FILE = path.join(DATA_DIR, 'tasks.json');
+/** The sessions' slash-command lists, each once (taskfile.ts). */
+const COMMANDS_FILE = path.join(DATA_DIR, 'task-commands.json');
 const EVENTS_DIR = path.join(DATA_DIR, 'events');
 fs.mkdirSync(EVENTS_DIR, { recursive: true });
 
@@ -328,16 +331,29 @@ type Listener = (msg: unknown) => void;
 const listeners = new Set<Listener>();
 
 function load(): Task[] {
+  let list: Task[];
   try {
-    return JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8')) as Task[];
+    list = JSON.parse(fs.readFileSync(TASKS_FILE, 'utf8')) as Task[];
   } catch {
     return [];
   }
+  let commands: Record<string, unknown[]> = {};
+  try {
+    commands = JSON.parse(fs.readFileSync(COMMANDS_FILE, 'utf8')) as Record<string, unknown[]>;
+  } catch {}
+  return fromDisk(list as (Task & { commandsRef?: string })[], commands);
 }
 
 // A failed write (disk full, ENOSPC) must never stop the service: a crash ends every running session and the
 // taskdesk tool call in flight (a report_done card is lost). Tasks and events stay in memory; writes retry.
 let tasksDirty = false;
+/** The set of lists task-commands.json has (listsKey), so it is written only when that changes. */
+let commandsKey: string | null = null;
+function writeAtomic(file: string, text: string) {
+  const tmp = `${file}.tmp`;
+  fs.writeFileSync(tmp, text);
+  fs.renameSync(tmp, file);
+}
 const unwritten = new Map<string, string>();
 const broken = new Set<string>();
 let retryTimer: NodeJS.Timeout | null = null;
@@ -369,9 +385,16 @@ function flush(withTasks = true): boolean {
       unwritten.delete(taskId);
     }
     if (tasksDirty && withTasks) {
-      const tmp = `${TASKS_FILE}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(tasks, null, 2));
-      fs.renameSync(tmp, TASKS_FILE);
+      const disk = toDisk(tasks);
+      const key = listsKey(disk.commands);
+      // The lists first: a tasks.json on disk never names a list task-commands.json does not have.
+      if (key !== commandsKey) {
+        writeAtomic(COMMANDS_FILE, JSON.stringify(disk.commands));
+        commandsKey = key;
+        keepOnly(disk.commands);
+      }
+      // No indent: the file is rewritten after every task change, and the indent was a fifth of its size and time.
+      writeAtomic(TASKS_FILE, JSON.stringify(disk.tasks));
       tasksDirty = false;
     }
     if (lastWriteError) console.error('store: writes work again');
@@ -389,6 +412,9 @@ function appendEventLine(taskId: string, line: string) {
   flush(false);
 }
 
+/** At most one tasks.json write per this many ms. Events are appended at once (flush(false)), so a crash loses at most
+ *  this much of the task list's own fields; a normal exit writes at once (the 'exit' hook below). */
+const SAVE_EVERY = Number(process.env.TASKDESK_SAVE_MS ?? 1000);
 let saveTimer: NodeJS.Timeout | null = null;
 function save() {
   tasksDirty = true;
@@ -396,8 +422,12 @@ function save() {
   saveTimer = setTimeout(() => {
     saveTimer = null;
     flush();
-  }, 50);
+  }, SAVE_EVERY);
 }
+/** Whatever is still unsaved goes to disk when the process ends (process.exit after a drain, a crash's exit). */
+process.on('exit', () => {
+  if (tasksDirty || unwritten.size) flush();
+});
 
 export function onChange(fn: Listener) {
   listeners.add(fn);
@@ -481,6 +511,7 @@ export function updateTask(id: string, patch: Partial<Task>): Task | undefined {
   // the task needs the person now. One that was already there when it was put away keeps it in Later.
   const result = (p: Task['pending'] | undefined) => p === 'done' || p === 'error';
   if ('pending' in patch && result(patch.pending) && !result(task.pending) && task.remindAt && task.remindAt > now && !('remindAt' in patch)) patch = { ...patch, remindAt: null };
+  if (Array.isArray(patch.commands) && patch.commands.length) patch = { ...patch, commands: intern(patch.commands) };
   Object.assign(task, patch, { updatedAt: now });
   if (viewOf(task, now) !== viewBefore) task.viewAt = now;
   // The Now line belongs to a turn: gone when the agent stops.

@@ -338,12 +338,30 @@ const clients = new Map<import('ws').WebSocket, Ctx>();
 const ownerOf = (taskId: string) => getTask(taskId)?.owner;
 // Hook for live messages: a message with a `person` field goes to that person only; `ui` to the task's owner
 // (authz.ts visibleTo). Terminals and the browser live view have their own sockets, checked below.
+/** The slash-command list each task's live message last carried. A task changes many times a turn (its Now line,
+ *  busy, costs) and the list (about 34 KB) rarely, so a `task` message carries it only when it changed; the app keeps
+ *  the one it has (App.tsx). An empty list says it is gone. A window that connects later reads the whole task when it
+ *  opens it (GET /api/tasks/<id>). */
+const sentCommands = new Map<string, unknown>();
+function liveTask(msg: unknown): unknown {
+  const m = msg as { type?: string; id?: string; task?: { id: string; commands?: unknown[] } };
+  if (m.type === 'task-deleted' && m.id) sentCommands.delete(m.id);
+  if (m.type !== 'task' || !m.task) return msg;
+  const now = m.task.commands?.length ? m.task.commands : undefined;
+  if (sentCommands.get(m.task.id) === now && sentCommands.has(m.task.id)) {
+    const { commands: _, ...rest } = m.task;
+    return { ...m, task: rest };
+  }
+  sentCommands.set(m.task.id, now);
+  return now ? msg : { ...m, task: { ...m.task, commands: [] } };
+}
 onChange((msg) => {
   // The WhatsApp chat's task and events reach only its owner's app (it opens from Bots there).
   const m = msg as { taskId?: string; task?: { id?: string }; id?: string };
   const hidden = getTask(m.taskId ?? m.task?.id ?? m.id ?? '');
   const privateTo = isHiddenTask(hidden) ? (hidden?.owner ?? null) : undefined;
-  const data = JSON.stringify(msg);
+  if (!clients.size) return;
+  const data = JSON.stringify(liveTask(msg));
   for (const [c, ctx] of clients) if (visibleTo(ctx, msg, ownerOf) && (privateTo === undefined || privateTo === null || ctx.person === null || ctx.person === privateTo)) c.send(data);
 });
 

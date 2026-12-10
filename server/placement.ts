@@ -172,7 +172,7 @@ export function serverLoad(): ServerLoad {
   } catch {
     // no PSI
   }
-  return { cpus: os.cpus().length, cpuPct5: cpuOver(samples), memAvailableMb: availableMb(), memTotalMb: Math.round(os.totalmem() / 2 ** 20), psiFull60: psi };
+  return { cpus: os.availableParallelism(), cpuPct5: cpuOver(samples), memAvailableMb: availableMb(), memTotalMb: Math.round(os.totalmem() / 2 ** 20), psiFull60: psi };
 }
 
 // ---- The folder on the server ----

@@ -185,7 +185,7 @@ function sampleNow(): LoadSample | null {
     at: Date.now(),
     cpu: s.cpuAvg,
     load: round1(os.loadavg()[0]),
-    cores: os.cpus().length,
+    cores: os.availableParallelism(),
     mem: s.memTotal ? Math.round((100 * s.memUsed) / s.memTotal) : 0,
     memGb: Math.round(s.memTotal / 1024 ** 3),
     disk: s.total ? Math.round((100 * (s.total - s.free)) / s.total) : 0,

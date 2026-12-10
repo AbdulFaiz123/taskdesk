@@ -529,7 +529,7 @@ function machine() {
   return {
     memTotalMb,
     memAvailableMb: s?.memTotal ? Math.round((s.memTotal - s.memUsed) / MB) : availableMb(),
-    cpus: os.cpus().length,
+    cpus: os.availableParallelism(),
     load: Math.round(os.loadavg()[0] * 100) / 100,
     ...(s ? { cpuPct: s.cpuAvg, ...(s.total ? { diskFree: s.free, diskTotal: s.total } : {}) } : {}),
   };
