@@ -97,6 +97,7 @@ import { watchTasks } from './issues.ts';
 import { watchTaskApprovals } from './taskapprovals.ts';
 import { startStreams } from './streams.ts';
 import { ensureRetro } from './retro.ts';
+import { startTaskTmpSweep } from './tasktmp.ts';
 import { requestRelogin } from './relogin.ts';
 import { onAccountRejected, setReloginStarter } from './accounts.ts';
 import { send as sendToTask } from './runner.ts';
@@ -552,6 +553,8 @@ server.listen(PORT, '127.0.0.1', () => {
   const retro = () => { try { ensureRetro(); } catch (e) { console.error('retro:', e); } try { careSweep(); } catch (e) { console.error('care:', e); } };
   retro();
   setInterval(retro, 3_600_000).unref();
+  // Shared server: the /tmp folders of archived and deleted tasks go (tasktmp.ts).
+  startTaskTmpSweep();
   // Claude rejected an account's login: sign it in again by itself (relogin.ts); the tasks already use the next account.
   const relogin = (a: { id: string; email: string; owner: string }, person: string | null, force = false) =>
     requestRelogin(a, (taskId, text) => sendToTask(taskId, text, 'continue', 'system'), { force, person });

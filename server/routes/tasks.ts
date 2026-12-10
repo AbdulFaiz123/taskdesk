@@ -34,7 +34,7 @@ import { AUTO, choosePlace } from '../auto.ts';
 import type { Ctx } from '../ctx.ts';
 import { actorPerson, can, ctxPerson, deniedMessage, dropMcpToken, insideHome, isAdmin, personHome, trackTerminal, type Action } from '../authz.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
-import { purgeBox, runAs, stopRunAs, unitForTask } from '../runas.ts';
+import { purgeBox, purgeTaskTmp, runAs, stopRunAs, tmpKeyForTask, unitForTask, wrapperHasTaskTmp } from '../runas.ts';
 import { boxFor, incognitoAvailable, INCOGNITO_ONLY_HERE } from '../incognito.ts';
 import { keepSeparate, keepTogether, mergeMessage, proposeMacMove } from '../streams.ts';
 import { MAC_PLACE } from '../macplace.ts';
@@ -1562,6 +1562,12 @@ export function register(router: Router) {
           if (task.incognito) {
             const unit = unitForTask(task.id);
             void Promise.allSettled([stopRunAs(unit), stopRunAs(`${unit}-ctl`)]).then(() => purgeBox(boxFor(task.id))).catch((e) => console.error(String(e)));
+          }
+          // Shared server: the task's own /tmp goes too (runas.ts --tmp), once its units have ended.
+          const tmpOwner = !task.incognito && isMultiplayer() && task.owner ? getPerson(task.owner) : undefined;
+          if (tmpOwner && wrapperHasTaskTmp()) {
+            const unit = unitForTask(task.id);
+            void Promise.allSettled([stopRunAs(unit), stopRunAs(`${unit}-ctl`)]).then(() => purgeTaskTmp(tmpOwner, tmpKeyForTask(task.id))).catch((e) => console.error(String(e)));
           }
           return json(res, 200, { ok: true });
         }

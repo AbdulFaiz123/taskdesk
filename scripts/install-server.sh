@@ -568,6 +568,10 @@ if [ "$MP" = 1 ] || { [ -z "$MP" ] && [ -f "$DROPIN" ]; }; then
   BOXES=/var/lib/tdx
   install -d -m 0711 -o root -g root "$BOXES"
   RW="$RW $BOXES"
+  # Each task's own /tmp and /var/tmp (taskdesk-as --tmp, issue #1141): the wrapper makes them here, the same way.
+  TASK_TMP=/var/lib/taskdesk-tmp
+  install -d -m 0700 -o root -g root "$TASK_TMP"
+  RW="$RW $TASK_TMP"
   install -d -m 0755 "$(dirname "$DROPIN")"
   cat >"$DROPIN.new" <<CONF
 # Written by Taskdesk's install-server.sh (TASKDESK_MULTIPLAYER=1). Agents run as each person's td-* user through
