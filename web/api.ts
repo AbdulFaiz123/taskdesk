@@ -206,7 +206,16 @@ export type Account = {
   active: boolean;
   expired: boolean;
   /** `noFiveHour`: only a weekly limit (e.g. Claude Ultra): no 5-hour bar. */
-  usage: { fiveHour: UsageWindow | null; sevenDay: UsageWindow | null; at: number; noFiveHour?: boolean } | null;
+  usage: {
+    fiveHour: UsageWindow | null;
+    sevenDay: UsageWindow | null;
+    at: number;
+    noFiveHour?: boolean;
+    /** Weekly limits of one model (e.g. Fable); `capPct`: its share of the weekly limit. */
+    scoped?: (UsageWindow & { label: string; capPct?: number })[];
+    /** Extra usage: money in minor units (cents); null = not known. */
+    extra?: { enabled: boolean; reason: string | null; usedMinor: number | null; limitMinor: number | null; currency: string | null; canBuy: boolean | null; canToggle: boolean | null };
+  } | null;
   source: 'live' | 'cached' | 'none';
   /** Server mode: the account hit its usage limit; new tasks skip it until then (ms). */
   limitedUntil?: number | null;

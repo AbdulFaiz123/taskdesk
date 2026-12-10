@@ -195,6 +195,7 @@ export function Help({ onClose, server = false, caps: given, whatsapp = false }:
     ['⇧W', 'Keep awake'],
     ['⌥⌘P', 'Private sessions'],
     ['#Settings pages', ''],
+    ['J / K   or   ↑ / ↓  (AI models)', 'Next or previous provider'],
     ['D  (Usage)', 'Last 7 / 14 / 30 days'],
     ['M  (Usage)', 'One calendar month'],
     ['← / →  (Usage, month)', 'Month before / after'],
@@ -314,6 +315,7 @@ export function UsageBars({ usage }: { usage: NonNullable<Account['usage']> }) {
         <Bar label="5 h" w={usage.fiveHour} />
       )}
       <Bar label={tr('Week')} w={usage.sevenDay} />
+      {usage.scoped?.map((s) => <Bar key={s.label} label={tr('{model} · week', { model: s.label })} w={s} />)}
     </span>
   );
 }
