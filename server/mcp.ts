@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { McpServerConfig } from '@anthropic-ai/claude-agent-sdk';
 import { cleanMcp, getSettings, type McpRule, type McpSettings } from './settings.ts';
-import { isMultiplayer, type Person } from './people.ts';
+import { getPerson, isMultiplayer, type Person } from './people.ts';
 import { DATA_DIR } from './store.ts';
 import { kitHome, listConnectors, type KitPerson } from './kit.ts';
 
@@ -218,4 +218,15 @@ export async function personNamedServers(person: Person, names: string[]): Promi
   const out: Record<string, McpServerConfig> = {};
   for (const name of names) if (NAME.test(name) && (!have || have.includes(name))) out[name] = gatewayServer(person, name);
   return out;
+}
+
+/** A connector Taskdesk adds to a session itself (not one of the person's own): the server browser and its other
+ *  profiles, the computer's browser, computer use. Protected connectors are checked by name (`builtinsFor`). */
+export const isBuiltinServer = (name: string) => name === 'browser' || name.startsWith('browser_') || name === 'cua_mac' || name === 'cua_pc';
+
+/** The Taskdesk-added connectors a folder's rule keeps (`McpRule.builtins`); null = all, as without the field. */
+export function builtinsFor(cwd: string, person: string | null): string[] | null {
+  const p = person && isMultiplayer() ? getPerson(person) : null;
+  const rule = p ? ruleFor(cwd, personRules(p.id).rules, kitHome(p)) : ruleFor(cwd);
+  return rule?.builtins ?? null;
 }

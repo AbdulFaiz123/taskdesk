@@ -19,7 +19,9 @@ import { botsOn } from './bots.ts';
 import { careReportsOf, type CareReports } from './care.ts';
 
 /** A folder (and everything below it) and the connectors (MCP servers) its sessions get. */
-export type McpRule = { folder: string; servers: string[] };
+/** builtins: the connectors Taskdesk adds itself (the server browser, the computer's browser, computer use,
+ *  protected connectors) that this folder keeps; missing = all of them, as before. */
+export type McpRule = { folder: string; servers: string[]; builtins?: string[] };
 /** rules: the longest matching folder wins. default: the connectors for folders without a rule; null = all. */
 export type McpSettings = { rules: McpRule[]; default: string[] | null };
 
@@ -117,8 +119,8 @@ const names = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((x): x is
 export function cleanMcp(v: unknown): McpSettings {
   const o = (v && typeof v === 'object' ? v : {}) as { rules?: unknown; default?: unknown };
   const rules = (Array.isArray(o.rules) ? o.rules : [])
-    .filter((r): r is { folder: string; servers: unknown } => !!r && typeof (r as McpRule).folder === 'string')
-    .map((r) => ({ folder: r.folder.trim(), servers: names(r.servers) }));
+    .filter((r): r is { folder: string; servers: unknown; builtins?: unknown } => !!r && typeof (r as McpRule).folder === 'string')
+    .map((r) => ({ folder: r.folder.trim(), servers: names(r.servers), ...(Array.isArray(r.builtins) ? { builtins: names(r.builtins) } : {}) }));
   return { rules, default: o.default == null ? null : names(o.default) };
 }
 

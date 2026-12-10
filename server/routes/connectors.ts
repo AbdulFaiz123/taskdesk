@@ -13,7 +13,9 @@ import { fromThisMachine, localRefused } from '../identity.ts';
 import { cleanMcp, getSettings, saveSettings } from '../settings.ts';
 import { forgetPersonServers, personRules, savePersonRules, userServers } from '../mcp.ts';
 import { getPerson, isMultiplayer, type Person } from '../people.ts';
-import { publicHosts } from '../mode.ts';
+import { isServer, publicHosts } from '../mode.ts';
+import { CUA_CONNECTORS } from '../computercua.ts';
+import { taskVaults } from '../vaultmcp.ts';
 import { APP_RETURN, refreshLogins, takeAppLogin } from '../logins.ts';
 import { googleRoute } from '../googlesignin.ts';
 import { KitError, addConnector, deleteKey, gatewayStatus, keyNames, listConnectors, loginFinish, loginStart, removeConnector, searchConnectors, setKey } from '../kit.ts';
@@ -146,6 +148,18 @@ export async function googleSignin(ctx: Ctx, req: http.IncomingMessage, res: htt
   return true;
 }
 
+/** Taskdesk's own connectors a folder rule can keep or leave out (McpRule.builtins): the server browser, the Mac's
+ *  Taskdesk Chrome, Cua Driver on the person's computer and their protected connectors. */
+function builtinServers(person: string | null): { name: string; label: string }[] {
+  const out: { name: string; label: string }[] = [];
+  if (isServer()) {
+    out.push({ name: 'browser', label: 'Server browser' }, { name: 'browser_mac', label: 'Browser on your computer' });
+    for (const n of CUA_CONNECTORS) out.push({ name: n, label: n === 'cua_mac' ? 'Computer use (Mac)' : 'Computer use (PC)' });
+  }
+  for (const v of taskVaults({ owner: person ?? undefined })) out.push({ name: v.name, label: `Protected: ${v.name}` });
+  return out;
+}
+
 export function register(router: Router) {
   router.add(async (ctx, req, res, url) => {
     const { parts, method } = route(req, url);
@@ -160,19 +174,19 @@ export function register(router: Router) {
         // The person's folder rules; servers = their registered connectors.
         const servers = async () =>
           (await listConnectors(p, false).catch(() => [])).filter((c) => c.state === 'registered').map((c) => ({ name: c.name, local: c.kind === 'local' }));
-        if (method === 'GET') return json(res, 200, { ...personRules(p.id), servers: await servers() });
+        if (method === 'GET') return json(res, 200, { ...personRules(p.id), servers: await servers(), builtins: builtinServers(p.id) });
         if (method === 'POST') {
           const body = await readBody(req);
-          return json(res, 200, { ...savePersonRules(p.id, body), servers: await servers() });
+          return json(res, 200, { ...savePersonRules(p.id, body), servers: await servers(), builtins: builtinServers(p.id) });
         }
         return false;
       }
       // Connectors per folder: which MCP servers the sessions in a folder get.
       const servers = DEMO ? DEMO_SERVERS : userServers();
-      if (method === 'GET') return json(res, 200, { ...getSettings().mcp, servers });
+      if (method === 'GET') return json(res, 200, { ...getSettings().mcp, servers, builtins: DEMO ? [] : builtinServers(null) });
       if (method === 'POST') {
         const body = await readBody(req);
-        return json(res, 200, { ...saveSettings({ mcp: cleanMcp(body) }).mcp, servers });
+        return json(res, 200, { ...saveSettings({ mcp: cleanMcp(body) }).mcp, servers, builtins: DEMO ? [] : builtinServers(null) });
       }
     }
     if (parts[1] === 'oauth-callback' && method === 'POST') {
