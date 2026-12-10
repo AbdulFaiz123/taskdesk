@@ -57,13 +57,21 @@ jobs:
       - name: Taskdesk network from the cache
         # scripts/mesh-android.sh builds again only when its stamp (mesh/ and the scripts) does not match, so a stale
         # or missing cache only means a fresh build.
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: meshcache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: android/app/build/mesh
           key: mesh-android-${{ runner.os }}-${{ hashFiles('mesh/**/*.go', 'mesh/go.mod', 'mesh/go.sum', 'scripts/mesh-go.sh', 'scripts/mesh-android.sh') }}
       - name: Taskdesk network (gomobile .aar)
         # mesh/mobile for the app (MeshNode.kt): the Go of mesh/go.mod (SHA-256 checked) and its gomobile, the NDK pinned in the script.
         run: ../scripts/mesh-android.sh
+      - name: Taskdesk network into the cache
+        # Saved right after the build, so a parallel run on master that starts later finds it.
+        if: steps.meshcache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: android/app/build/mesh
+          key: ${{ steps.meshcache.outputs.cache-primary-key }}
       - name: Build and unit tests
         # The runner image has the Android SDK (ANDROID_HOME); AGP fetches the platform it needs.
         run: ./gradlew --no-daemon assembleDebug testDebugUnitTest
