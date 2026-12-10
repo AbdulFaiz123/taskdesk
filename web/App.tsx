@@ -1962,6 +1962,8 @@ export function App() {
       retry = null;
       ws = new WebSocket(wsUrl("/ws?batch=1"));
       ws.onopen = () => {
+        // Reached the service once: the desktop app stops waiting to show its start page (electron/connect.cjs afterLoad).
+        document.documentElement.dataset.live = "1";
         attempt = 0;
         since = null;
         lastMsg = Date.now();

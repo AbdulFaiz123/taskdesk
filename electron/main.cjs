@@ -577,6 +577,12 @@ let changingServer = false;
 let lastKickstart = 0;
 const PROBE_MS = 6000;
 const LOAD_MS = 30_000;
+// What a start with no internet yet used to leave behind as an empty window, and what does it now (connect.cjs):
+//  - the Taskdesk network's helper waits up to a minute for its control server: the window waits 10 s for it, then
+//    the start page says why and retries (the helper keeps starting meanwhile; the next try waits on the same start);
+//  - the server's page began to load but its files hang: the start page again after 10 s (longer on later tries);
+//  - the page loaded but never reached the server (its first calls fail): afterLoad() below shows the start page full
+//    screen instead of an empty app, and the retry loads the app again once the server answers.
 
 // The address of the app's own page in the main window (the start page or the setup page, both data: URLs). Only a
 // navigation from that page may start the setup actions (taskdesk-setup://…): a server's page cannot.
@@ -702,6 +708,8 @@ function ensureMesh() {
         );
       }
       computer?.retryNow();
+      // Up after the window stopped waiting for it (connect.MESH_WAIT_MS): load the server now, not at the next try.
+      retryNow();
     } finally {
       meshStarting = null;
     }
@@ -808,7 +816,7 @@ async function load() {
   retryTimer = null;
   let status = null;
   try {
-    await ensureMesh();
+    await withTimeout(ensureMesh(), connect.MESH_WAIT_MS);
     if (!verifyLocalOwner()) throw new Error('Local service is not ready');
     const res = await fetch(`${URL}/`, { method: 'GET', headers: meshHeaders(), cache: 'no-store', signal: AbortSignal.timeout(PROBE_MS) });
     if (!res.ok) {
@@ -817,14 +825,14 @@ async function load() {
     }
     if (!win) return;
     if (!verifyLocalOwner()) throw new Error('Local service is not ready');
-    await withTimeout(win.loadURL(meshNode ? mesh.firstPage(URL, meshNode.secret) : URL), LOAD_MS, () => win?.webContents.stop());
+    await withTimeout(win.loadURL(meshNode ? mesh.firstPage(URL, meshNode.secret) : URL), connect.loadTimeout(attempt), () => win?.webContents.stop());
     attempt = 0;
     showingOffline = false;
     void checkServiceVersion();
   } catch {
     const reason = connect.reasonOf({ url: URL, online: net.isOnline(), status, mesh: !!MESH });
     // A server elsewhere: look whether the internet itself is gone (netcheck.cjs), so the page says which.
-    if (reason.kind === 'unreachable' || reason.kind === 'offline') reason.net = await netReport().catch(() => null);
+    if (connect.wantsNetCheck(reason, !!MESH)) reason.net = await netReport().catch(() => null);
     if (win) scheduleRetry(reason);
   } finally {
     loading = false;
@@ -988,7 +996,8 @@ function createWindow() {
     hung = null;
   });
   // The page loaded but drew nothing (a script that failed, a stuck start): check a while after each load.
-  win.webContents.on('did-finish-load', () => setTimeout(checkDrawn, 15_000));
+  // Also when it drew its frame but never reached the server (no internet at start): watchPage.
+  win.webContents.on('did-finish-load', watchPage);
   // Back from sleep or from a hidden window, Chromium sometimes keeps a blank surface: paint again.
   win.on('show', () => win?.webContents.invalidate());
   win.on('restore', () => win?.webContents.invalidate());
@@ -1133,13 +1142,47 @@ function openPrivate() {
   void loadPrivate();
 }
 
-async function checkDrawn() {
+// After each load of the server's page: did it draw, and did it reach the server? (connect.afterLoad decides.)
+// web/App.tsx marks <html data-live> once its live connection opened.
+const PAGE_STATE_JS = `({ drawn: document.getElementById('root')?.childElementCount || 0, live: document.documentElement.dataset.live === '1' })`;
+let pageWatch = null;
+function stopPageWatch() {
+  clearInterval(pageWatch);
+  pageWatch = null;
+}
+function watchPage() {
+  stopPageWatch();
   if (!win || !sameOrigin(win.webContents.getURL())) return;
-  const drawn = await win.webContents.executeJavaScript(`document.getElementById('root')?.childElementCount || 0`).catch(() => 0);
-  if (!drawn && win) {
-    console.log('[window] page drew nothing, loading again');
-    load();
+  const since = Date.now();
+  let asking = false;
+  pageWatch = setInterval(async () => {
+    if (!win || !sameOrigin(win.webContents.getURL())) return stopPageWatch();
+    if (asking) return; // a page that hangs answers nothing: the unresponsive guard handles it
+    asking = true;
+    const state = await win.webContents.executeJavaScript(PAGE_STATE_JS).catch(() => null);
+    asking = false;
+    if (!pageWatch || !win) return;
+    const plan = connect.afterLoad({ ...(state || {}), elapsed: Date.now() - since });
+    if (plan === 'wait') return;
+    stopPageWatch();
+    if (plan === 'reload') {
+      console.log('[window] page drew nothing, loading again');
+      void load();
+    } else if (plan === 'offline') void startFailed();
+  }, 1000);
+}
+// The page loaded but never reached the server: the start page full screen (it says why and retries; the retry loads
+// the app again). Not when the server answers and only the live connection fails: then the app's own bar says so.
+async function startFailed() {
+  if (!win || loading || retryTimer) return;
+  const reason = connect.reasonOf({ url: URL, online: net.isOnline(), mesh: !!MESH });
+  if (connect.wantsNetCheck(reason, !!MESH)) {
+    reason.net = await netReport(true).catch(() => null);
+    if (reason.net?.verdict === 'ok') return;
   }
+  if (!win || loading || retryTimer || !sameOrigin(win.webContents.getURL())) return;
+  console.log(`[window] the page never reached the server (${reason.net?.verdict || reason.kind}): start page`);
+  scheduleRetry(reason);
 }
 
 // Update Now, step by step (web/updateprogress.ts shows it): from the click until the new version runs, the window
