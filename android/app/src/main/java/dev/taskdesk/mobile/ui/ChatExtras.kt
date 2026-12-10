@@ -160,6 +160,14 @@ fun QueuedBar(sendingNow: Boolean, enabled: Boolean, onSendNow: () -> Unit, onCa
     }
 }
 
+/** Under a voice bubble on the service: Cancel while it transcribes (the engine stops, the agent gets the audio and the
+ *  task goes on), else Transcribe again (the saved recording once more; the agent gets the text). */
+@Composable
+fun VoiceActionBar(cancel: Boolean, busy: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    // Off while the call runs, so a second tap does not send it twice.
+    TextButton(onClick = onClick, enabled = enabled && !busy) { Text(if (cancel) tr("Cancel") else tr("Transcribe again"), style = MaterialTheme.typography.labelMedium) }
+}
+
 /** A voice message this phone has not handed over yet: sending, or not sent with Retry and Delete. */
 @Composable
 fun OutboxBubble(item: VoiceOutbox.Item, onRetry: () -> Unit, onDelete: () -> Unit) {

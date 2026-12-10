@@ -57,6 +57,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.layout.Spacer
 import dev.taskdesk.mobile.Drafts
 import dev.taskdesk.mobile.VoiceOutbox
+import dev.taskdesk.mobile.VoiceRules
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -219,6 +220,8 @@ fun ChatScreen(
     var remindAt by remember { mutableStateOf(false) }
     // Queued messages: Send now waits for the agent to take it (the row then loses its queued mark); Cancel hides it at once.
     var sendingNow by remember(task?.id) { mutableStateOf(emptySet<String>()) }
+    // Voice bubbles whose Cancel or Transcribe again was tapped and has not come back yet.
+    var voiceBusy by remember(task?.id) { mutableStateOf(emptySet<String>()) }
     val outbox by VoiceOutbox.items.collectAsState()
     val unsent = task?.let { t -> outbox.filter { it.taskId == t.id && it.newTask == null && !it.sent } }.orEmpty()
     val scope = rememberCoroutineScope()
@@ -424,6 +427,20 @@ fun ChatScreen(
                         }) else null,
                     )
                 }
+                // A voice message on the service: Cancel while it transcribes, Transcribe again once it failed, was
+                // cancelled or heard nothing (POST voice-cancel / voice-retry {event}; VoiceRules.kt, as on the web; #1254).
+                val voiceAction = e.voice?.let { VoiceRules.look(it).action }
+                if (e.kind == "user" && voiceAction != null && task != null && !archived && !e.id.startsWith("local-")) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                    VoiceActionBar(
+                        cancel = voiceAction == VoiceRules.Action.CANCEL,
+                        busy = e.id in voiceBusy,
+                        enabled = !offline,
+                        onClick = {
+                            voiceBusy = voiceBusy + e.id
+                            actions.act(if (voiceAction == VoiceRules.Action.CANCEL) "voice-cancel" else "voice-retry", mapOf("event" to e.id)) { voiceBusy = voiceBusy - e.id }
+                        },
+                    )
+                }
                 // A message the agent has not read yet: Send now or take it back (POST send-now / cancel-queued).
                 if (e.kind == "user" && e.queued == true && task != null && !archived && !e.id.startsWith("local-")) Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
                     QueuedBar(
@@ -557,9 +574,15 @@ private fun EventRow(e: ChatEvent, author: String? = null, onQuote: (Quote) -> U
                     quote?.let { q -> QuoteBlock(q, onClick = { onQuote(q) }) }
                     e.voice?.let { v ->
                         if (v.id != null) VoicePlay(v.id, v.seconds)
-                        if (v.state == "pending") Text(tr("Transcribing…"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+                        // The line under it (VoiceRules.kt, the web's and the iPhone's rule); its button sits under the bubble.
+                        when (VoiceRules.look(v).note) {
+                            VoiceRules.Note.TRANSCRIBING -> Text(tr("Transcribing…"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+                            VoiceRules.Note.EMPTY -> Text(tr("Nothing heard"), style = MaterialTheme.typography.labelSmall, color = p.inkFaint)
+                            VoiceRules.Note.CANCELLED -> Text(tr("Cancelled · the agent has the audio"), style = MaterialTheme.typography.labelSmall, color = p.danger)
+                            VoiceRules.Note.FAILED -> Text(tr("Could not transcribe"), style = MaterialTheme.typography.labelSmall, color = p.danger)
+                            VoiceRules.Note.TEXT -> {}
+                        }
                     }
-                    if (v0(e) == "failed") Text(tr("Could not transcribe"), style = MaterialTheme.typography.labelSmall, color = p.danger)
                     if (body.isNotBlank()) {
                         if (refs.isEmpty()) Text(body, color = p.ink) else RefText(body, refs, attached.filter(Media::isMedia), p.ink)
                     }
@@ -626,7 +649,6 @@ private fun ModelRow(label: String, sub: String?, selected: Boolean, onClick: ()
     }
 }
 
-private fun v0(e: ChatEvent) = e.voice?.state
 
 /** The name above a quote block in the app's language: "Agent" and "You" translated, a person's name as it is. */
 private fun quoteLabel(q: Quote): String = when (q.who) {

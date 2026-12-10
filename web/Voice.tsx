@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type VoiceMeta } from "./api.ts";
 import { I } from "./icons.tsx";
 import { Button } from "./ui/parts.tsx";
-import { askSpeechAgain, clock, micErrorHere, Recorder, type Recording } from "./voice.ts";
+import { askSpeechAgain, clock, micErrorHere, Recorder, voiceBubble, type Recording } from "./voice.ts";
 import { getLang, translate, useT } from "./i18n.ts";
 
 let speech: Promise<boolean> | null = null;
@@ -256,7 +256,8 @@ export function VoiceHead({ voice, onRetry, onCancel }: { voice: VoiceMeta; onRe
       .catch((e) => setCancelError((e as Error).message))
       .finally(() => setCancelling(false));
   };
-  const canCancel = !!onCancel && voice.state === "pending" && voice.id !== "local";
+  const look = voiceBubble(voice);
+  const canCancel = !!onCancel && look.action === "cancel";
   const retry = () => {
     if (!onRetry || retrying) return;
     setRetrying(true);
@@ -265,7 +266,7 @@ export function VoiceHead({ voice, onRetry, onCancel }: { voice: VoiceMeta; onRe
       .catch((e) => setRetryError((e as Error).message))
       .finally(() => setRetrying(false));
   };
-  const canRetry = !!onRetry && (voice.state === "failed" || voice.state === "empty") && voice.id !== "local";
+  const canRetry = !!onRetry && look.action === "retry";
   const state =
     voice.state === "pending" ? (
       <span className="voice-state pending">
@@ -273,7 +274,7 @@ export function VoiceHead({ voice, onRetry, onCancel }: { voice: VoiceMeta; onRe
       </span>
     ) : voice.state === "empty" ? (
       <span className="voice-state">{tr("Nothing heard")}</span>
-    ) : voice.state === "failed" && voice.error === "Cancelled" ? (
+    ) : look.note === "cancelled" ? (
       <span className="voice-state bad">{tr("Cancelled · the agent has the audio")}</span>
     ) : voice.state === "failed" ? (
       <span className="voice-state bad" data-tip={voice.error}>
