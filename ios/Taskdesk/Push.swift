@@ -272,10 +272,24 @@ extension Push: UNUserNotificationCenterDelegate {
         return [.banner, .list, .sound]
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    /// The completion-handler form on purpose, not `async`: iOS calls the completion of the `async` form on the thread
+    /// where it returns, which for a nonisolated method is a background thread, and UIKit's snapshot update after a tap
+    /// then asserts there and the app crashes (TestFlight crash in `userNotificationCenter(_:didReceive:)`). The work
+    /// runs as before; the completion goes back to the main thread.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = PushSeal.opened(response.notification.request.content.userInfo)
-        if response.actionIdentifier != UNNotificationDefaultActionIdentifier && response.actionIdentifier != UNNotificationDismissActionIdentifier {
-            await Push.perform(response.actionIdentifier, info: info, text: (response as? UNTextInputNotificationResponse)?.userText)
+        let action = response.actionIdentifier
+        let text = (response as? UNTextInputNotificationResponse)?.userText
+        Task {
+            await Push.handleTap(action: action, info: info, text: text)
+            await MainActor.run { completionHandler() }
+        }
+    }
+
+    /// What a tap on a notification (or one of its buttons) does.
+    private nonisolated static func handleTap(action: String, info: [AnyHashable: Any], text: String?) async {
+        if action != UNNotificationDefaultActionIdentifier && action != UNNotificationDismissActionIdentifier {
+            await Push.perform(action, info: info, text: text)
             return
         }
         // A computer that asks to be paired (grant "pair-<id>", server macchannel.ts): Your computer, where Allow decides.
