@@ -247,6 +247,20 @@ test('the prompt for an agent: self-contained, the user data whole, no token ask
   assert.match(c.agentPrompt('lightsail', 'x'), /3478/);
 });
 
+test('the prompt for any agent: a server I have (the line) or a new one (the user data), no token asked', async () => {
+  const token = await c.makeToken();
+  const text = c.anyPrompt(token, 'beta');
+  assert.ok(text.includes(c.pasteFor(token, 'hostinger', 'beta')), 'the one line for a server the person has');
+  assert.ok(text.includes(c.pasteFor(token, 'other', 'beta').trimEnd()), 'the cloud-config for a new server');
+  assert.match(text, /already have a server/);
+  assert.match(text, /No server yet/);
+  assert.match(text, /443\/tcp, 3478\/udp and 41642\/udp/);
+  assert.match(text, /Never ask me to paste an API token/);
+  assert.match(text, /wait for my OK/);
+  assert.match(text, /bootstrap\.log/);
+  assert.doesNotMatch(text, /DigitalOcean at|at Hetzner/, 'not tied to one provider');
+});
+
 test('tracker: an IP known before the first report (Create my server) is pinned from the start', () => {
   const s = (seq, ip) => ({ v: 1, id: 'x', seq, steps: [], server: { meshHost: 'h.example.com', ip } });
   const good = c.createTracker({ ip: '192.0.2.10' });

@@ -1885,7 +1885,9 @@ function tourSetupModel() {
     // In the person's language (i18n.cjs): the steps, where it runs and "Other provider". The prompt stays English: an agent reads it.
     return { ...p, name: i18n.t(p.name), where: i18n.t(p.where), steps: setupClaim.createSteps(p.id, i18n.t), userData: data, prompt: setupClaim.agentPrompt(p.id, data) };
   });
-  return { active: true, saved: true, cloud, bash, watchUrl, view, joining, trusted, providers };
+  // The tour's first choice: one prompt for any coding agent, for a server the person has or a new one (English: an agent reads it).
+  const prompt = setupClaim.anyPrompt(token, ownChannel.now());
+  return { active: true, saved: true, cloud, bash, watchUrl, view, joining, trusted, providers, prompt };
 }
 
 function renderSetup() {

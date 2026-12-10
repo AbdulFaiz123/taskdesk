@@ -339,6 +339,43 @@
     ].join('\n');
   }
 
+  /**
+   * The one prompt for any coding agent that works with or without a server: run the one line on an Ubuntu server the
+   * person already has (SSH), or create a new one at whatever provider they use with the cloud-config as its user data.
+   * The tour shows it first, above the providers.
+   * Both carry the setup token, like the user data the person pastes themselves.
+   */
+  function anyPrompt(token, channel = '') {
+    const line = oneLine(token, channel);
+    const data = userData(token, 'cloud', channel);
+    return [
+      'Set up Taskdesk (https://taskdesk.dev) on a Linux server for me. Take the way that fits:',
+      '',
+      `A) I already have a server and you can reach it over SSH (ask me for its address if you do not know it): Ubuntu 24.04, ${SIZE} or more, a public IPv4 address, fresh or only for Taskdesk (the install adds Docker, a firewall and automatic updates). Run "The line" below on it as root, unchanged. It takes 10 to 15 minutes: start it in the background (for example nohup bash -c '<the line>' >/dev/null 2>&1 &) and follow /var/log/taskdesk-bootstrap.log instead of waiting on the SSH session.`,
+      '',
+      `B) No server yet: create one at the cloud provider I use, with its CLI or API: Ubuntu 24.04, ${SIZE} or the nearest plan above it, a public IPv4 address, a region near me, and "The user data" below as its user data (cloud-init), unchanged. If I have no provider yet, suggest DigitalOcean, Hetzner or Vultr and ask me which one.`,
+      '',
+      'Either way:',
+      `- Open ${PORTS} from anywhere in any firewall the provider puts in front of the server.`,
+      '- Use my existing login for the CLI. If it is not installed or not signed in, tell me what to run. Never ask me to paste an API token into the chat, and never print one.',
+      '- Before you create anything that costs money, tell me the plan and its monthly price and wait for my OK.',
+      '- The line and the user data carry a one-time setup token: do not change them and never post them anywhere public.',
+      '',
+      'You are done once the install runs on the server: tell me its IP address. The Taskdesk desktop app on my computer watches the install and joins the server by itself once the server reports that it is ready.',
+      '',
+      'The line (for a server I already have, run as root):',
+      '```',
+      line,
+      '```',
+      '',
+      'The user data (for a new server, cloud-config):',
+      '```',
+      data.trimEnd(),
+      '```',
+      '',
+    ].join('\n');
+  }
+
   /** Whether the firewall check should run now: the server named its network's host and reached that step. */
   function firewallDue(state, now = Date.now()) {
     if (!state || !state.server || !state.server.meshHost || state.joined || state.expired || state.noReport) return false;
@@ -525,6 +562,7 @@
     oneLine,
     createOf,
     agentPrompt,
+    anyPrompt,
     firewallDue,
     viewOf,
     joinHost,
