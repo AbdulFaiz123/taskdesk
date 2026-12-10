@@ -1,6 +1,6 @@
 // The Inbox page (docs/inbox.md), like Superhuman: one list of every conversation from every channel (#/inbox, G I);
 // a row opens the whole thread in the middle, with its draft under it, next to that conversation's own session (App.tsx
-// puts its chat on the right). Taskdesk reads the channels itself (server/inboxsync.ts), no agent fills the list. Keys: J/K move, ↵ opens, E done, H snooze, Esc back; in a thread ↵ sends the draft,
+// puts its chat on the right). Taskdesk reads the channels itself (server/inboxsync.ts), no agent fills the list. Keys: J/K move, ↵ opens, E archive, H later, Esc back; in a thread ↵ sends the draft,
 // R replies to the sender, ↵ replies to all, F forwards (like Superhuman), U marks it unread, A asks the agent about
 // the thread, J/K the next and previous thread. Mail shows as it looks (MailBody.tsx). The rules are in inbox-rules.ts.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -47,8 +47,8 @@ type Compose = { mode: "reply" | "all" | "forward"; msg?: string; to?: string; c
 
 /** Dates and times: German in German, else the browser's own (as before). */
 const loc = (): string | string[] => (getLang() === "en" ? [] : langLocale());
-/** "Snoozed: tomorrow 9:00". */
-const snoozedSaid = (until: number) => tMod("Snoozed: {when}", { when: whenAt(until) });
+/** "Back tomorrow 9:00": the same words as a session's Later (App.tsx setReminder). */
+const snoozedSaid = (until: number) => tMod("Back {when}", { when: whenAt(until) });
 const unsnoozedSaid = () => tMod("Back in the Inbox");
 
 /** H: the same dialog as a task's reminder (dialogs.tsx RemindDialog): type a time or pick one, ↑ ↓, ↵. */
@@ -59,7 +59,7 @@ function SnoozeDialog({ t, now, onPick, onClear, onClose }: { t: InboxThread; no
       current={t.snoozeUntil && t.snoozeUntil > now ? t.snoozeUntil : null}
       heading="Later" // i18n-ignore: tr() in RemindDialog
       lede="“{title}” comes back to the Inbox at this time."
-      clear={{ label: "Remove the snooze", hint: "back in the Inbox now" }} // i18n-ignore: tr() in RemindDialog
+      clear={{ label: "Remove the reminder", hint: "back in the Inbox now" }} // i18n-ignore: tr() in RemindDialog
       onPick={onPick}
       onClear={onClear}
       onClose={onClose}
@@ -129,7 +129,7 @@ const STATE_TAG: Record<string, { cls: string; label: string }> = {
   draft: { cls: "draft", label: "Draft" }, // i18n-ignore
   handled: { cls: "auto", label: "Handled" }, // i18n-ignore
   fyi: { cls: "fyi", label: "FYI" }, // i18n-ignore
-  done: { cls: "fyi", label: "Done" }, // i18n-ignore
+  done: { cls: "fyi", label: "Archived" }, // i18n-ignore
 };
 
 /** The row's one pill: what is going on now (researching, sending, failed), else the state. In the Inbox the group header
@@ -288,7 +288,7 @@ export function InboxList(props: {
   );
   const done = useCallback(
     (t: InboxThread) =>
-      away(t, t.state === "done" ? tr("Back in the Inbox") : tr("Done"), { state: t.state === "done" ? "needs" : "done", unread: false }),
+      away(t, t.state === "done" ? tr("Back in the Inbox") : tr("Archived"), { state: t.state === "done" ? "needs" : "done", unread: false }),
     [away, tr],
   );
   const snooze = useCallback(
@@ -328,7 +328,7 @@ export function InboxList(props: {
     <div className="ib-page">
       <header className="ib-head">
         <h1>{tr("Inbox")}</h1>
-        <Segmented as="nav" tabs className="ib-views" label={tr("Views")} value={view} onChange={setView} options={[{ value: "inbox", label: tr("Inbox") }, { value: "done", label: tr("Done") }, { value: "snoozed", label: tr("Snoozed") }]} />
+        <Segmented as="nav" tabs className="ib-views" label={tr("Views")} value={view} onChange={setView} options={[{ value: "inbox", label: tr("Inbox") }, { value: "done", label: tr("Archive") }, { value: "snoozed", label: tr("Later") }]} />
         <span className="ib-sp" />
         <button type="button" className={`btn sm ib-chan ${view === "channels" ? "on" : ""}`} aria-label={tr("Channels and style")} data-tip={tr("Channels and style")} onClick={() => setView(view === "channels" ? "inbox" : "channels")}>
           <I.gear /> <span className="ib-chan-label">{tr("Channels and style")}</span>
@@ -357,7 +357,7 @@ export function InboxList(props: {
         <Empty
           page
           icon={view === "inbox" && sources.length ? <I.check /> : view === "snoozed" ? <I.clock /> : <I.tray />}
-          title={view === "inbox" ? (sources.length ? tr("Inbox zero") : tr("No channel yet")) : view === "done" ? tr("Nothing done yet") : tr("Nothing snoozed")}
+          title={view === "inbox" ? (sources.length ? tr("Inbox zero") : tr("No channel yet")) : view === "done" ? tr("Nothing archived yet") : tr("Nothing for later")}
         >
           {view !== "inbox" ? "" : sources.length ? tr("New messages come in here by themselves, every 2 minutes.") : tr("Add a channel under Channels and style.")}
         </Empty>
@@ -389,10 +389,10 @@ export function InboxList(props: {
                   </span>
                   <span className="ib-time">{view === "snoozed" && t.snoozeUntil ? tr("until {when}", { when: time(t.snoozeUntil, now) }) : time(lastAt(t), now)}</span>
                   <span className="ib-acts">
-                    <IconButton tip={t.state === "done" ? tr("Back to Inbox · E") : tr("Done · E")} label={tr("Done")} onClick={(e) => (e.stopPropagation(), done(t))}>
-                      <I.check />
+                    <IconButton tip={t.state === "done" ? tr("Back to Inbox · E") : tr("Archive · E")} label={t.state === "done" ? tr("Back to Inbox") : tr("Archive")} onClick={(e) => (e.stopPropagation(), done(t))}>
+                      <I.archive />
                     </IconButton>
-                    <IconButton tip={tr("Snooze · H")} label={tr("Snooze")} onClick={(e) => (e.stopPropagation(), setSnoozing(t.id))}>
+                    <IconButton tip={tr("Later: hide until a time · H")} label={tr("Later")} onClick={(e) => (e.stopPropagation(), setSnoozing(t.id))}>
                       <I.clock />
                     </IconButton>
                   </span>
@@ -406,8 +406,8 @@ export function InboxList(props: {
       <footer className="ib-keys muted">
         <span>{tn("{keys} move", { keys: <><kbd>J</kbd><kbd>K</kbd></> })}</span>
         <span>{tn("{key} open", { key: <kbd>↵</kbd> })}</span>
-        <span>{tn("{key} done", { key: <kbd>E</kbd> })}</span>
-        <span>{tn("{key} snooze", { key: <kbd>H</kbd> })}</span>
+        <span>{tn("{key} archive", { key: <kbd>E</kbd> })}</span>
+        <span>{tn("{key} later", { key: <kbd>H</kbd> })}</span>
         <span>{tn("{key} back", { key: <kbd>Esc</kbd> })}</span>
       </footer>
     </div>
