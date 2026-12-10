@@ -830,7 +830,7 @@ struct TaskListView: View {
         }
             .listRowBackground(rowCard(t.id))
             .listRowInsets(EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 14))
-            .alignmentGuide(.listRowSeparatorLeading) { d in d[.leading] + 38 }
+            .listRowSeparator(.hidden)
             .swipeActions(edge: .trailing) {
                 if !own {
                     EmptyView()
