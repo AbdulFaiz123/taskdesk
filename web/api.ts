@@ -955,7 +955,7 @@ export type VersionInfo = {
 
 /** The vendors whose subscriptions the Usage page counts (server/fees.ts). */
 export type UsageVendor = 'claude' | 'openai' | 'google';
-export type UsagePlanList = { list: { id: string; name: string; monthly: number }[]; fetched: number | null; error: string | null; source: string };
+export type UsagePlanList = { list: { id: string; name: string; monthly: number }[]; fetched: number | null; error: string | null; source: string; stale?: boolean };
 
 /** GET /api/usage (server/usagelog.ts `UsageSummary`). */
 export type UsageSummary = {
