@@ -2532,16 +2532,18 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
   if (isMultiplayer()) {
     const owner = taskOwner(task);
     if (run) run.unit = unit;
+    // The owner's own Gemini API key, when the provider keeps one: a secret on stdin, never argv (agentKeyEnv).
+    const secrets = agentKeyEnv(getProvider(task.provider), task.owner ?? null);
     if (run && engineRelayOn()) {
-      const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit });
+      const rc = engineRelay(owner, 'agy', args, { cwd: task.cwd, unit, ...(secrets ? { secrets } : {}) });
       run.relay = rc;
       return rc;
     }
-    return runAs(owner, 'agy', args, { cwd: task.cwd, unit });
+    return runAs(owner, 'agy', args, { cwd: task.cwd, unit, ...(secrets ? { secrets } : {}) });
   }
   const bin = agyBin();
   if (!bin) throw new Error('Google Antigravity is not installed on this machine (scripts/install-agy.sh, or Antigravity\'s own install).');
-  // The provider's own Gemini API key, when it keeps one (agentKeyEnv: a computer or a one-person server only).
+  // The provider's own Gemini API key, when it keeps one (agentKeyEnv).
   const env = { ...Object.fromEntries(Object.entries(cleanEnv()).filter(([k]) => !/^ANTHROPIC_|^OPENROUTER_|^CLAUDE_CODE_OAUTH/.test(k))), ...(agentKeyEnv(getProvider(task.provider), task.owner ?? null) ?? {}) } as NodeJS.ProcessEnv;
   return spawn(bin, args, { cwd: task.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
 }
