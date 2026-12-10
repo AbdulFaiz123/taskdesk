@@ -43,6 +43,13 @@ jobs:
         run: |
           DEV="$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k,v in d.items() if "iOS" in k for x in v if x["name"].startswith("iPhone 16") or x["name"].startswith("iPhone 17")))')"
           xcrun simctl boot "$DEV" || true
+      - name: Taskdesk network from the cache
+        # gomobile takes about 10 min; scripts/mesh-ios.sh builds again only when its stamp (mesh/ and the scripts)
+        # does not match, so a stale or missing cache only means a fresh build.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ios/TaskdeskNet.xcframework
+          key: mesh-ios-${{ runner.os }}-${{ hashFiles('mesh/**/*.go', 'mesh/go.mod', 'mesh/go.sum', 'scripts/mesh-go.sh', 'scripts/mesh-ios.sh') }}
       - name: Build for the simulator
         working-directory: ios
         run: |
