@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 // Where each release channel stands, for the agent that proposes promotions (docs/RELEASING.md, "Channels and
 // promotion"): per channel (edge, beta, stable) the commit, tag, date and the iPhone build and Android versionCode on
-// it; the commits between edge → beta and beta → stable; the beta candidate and its CI state; open bugs since the
+// it; the commits between edge → beta and beta → stable; the beta candidate and its CI state; the stable candidate (the
+// newest beta 72 h old while no regression is open); open bugs since the
 // last beta. Reads GitHub only (gh with GH_TOKEN or the person's own login), no Apple or Google key: the builds come
 // from the ios-b* and android-v* tags.
 // Usage: node scripts/release-status.mjs [--json] [--text]   (default: the JSON, then the text)
-import { allTags, branchCommits, buildsOn, ciOf, commitOf, commitsBetween, findCandidate, gh, releaseDate, REPO, BRANCH } from './release-gh.mjs'
-import { buildTags, hoursSince, newestBeta, newestStable, statusText } from './release-lib.mjs'
+import { allTags, branchCommits, buildsOn, ciOf, commitOf, commitsBetween, findCandidate, openIssues, releaseDate, REPO, BRANCH } from './release-gh.mjs'
+import { buildTags, compareVersions, hoursSince, newestBeta, newestStable, pickStableBeta, releaseTags, statusText } from './release-lib.mjs'
 
 const args = new Set(process.argv.slice(2))
 const wantJson = args.has('--json') || !args.has('--text')
@@ -46,9 +47,17 @@ try {
 // Open bugs that came in since the last beta (all open bugs while there is none), and every open regression: an open
 // `regression` issue blocks the release train (docs/RELEASING.md).
 const since = beta?.date ?? stable?.date ?? null
-const openIssues = (label) => gh(`repos/${REPO}/issues?labels=${label}&state=open&per_page=100`, { paginate: true, jq: '.[] | select(.pull_request == null) | {number, title, url: .html_url, createdAt: .created_at}' }) ?? []
 const bugs = openIssues('bug').filter((i) => !since || i.createdAt >= since)
 const regressions = openIssues('regression')
+
+// The beta the next stable train takes (promote.mjs stable default): the newest beta 72 h old with no open regression
+// at all. The phone builds' review state is not on GitHub: the agent checks it before it promotes.
+const betasSinceStable = releaseTags(names).filter((t) => t.beta !== null && (!s || compareVersions(t.version, s.version) > 0))
+  .map((t) => ({ ...t, date: releaseDate(t.tag, shaOf(t.tag)) }))
+const stablePick = pickStableBeta({ betas: betasSinceStable, stable: s, regressions })
+const stableCandidate = stablePick.beta
+  ? { tag: stablePick.beta.tag, sha: shaOf(stablePick.beta.tag), date: stablePick.beta.date, hours: hoursSince(stablePick.beta.date) }
+  : { tag: null, reason: stablePick.reason }
 
 const status = {
   repo: REPO, branch: BRANCH, now: new Date().toISOString(),
@@ -56,6 +65,7 @@ const status = {
   edgeToBeta: commitsBetween(beta?.sha ?? stable?.sha, edge.sha),
   betaToStable: beta ? commitsBetween(stable?.sha, beta.sha) : [],
   candidate,
+  stableCandidate,
   hoursSinceBeta: beta?.hours ?? null,
   hoursSinceStable: stable?.hours ?? null,
   bugs,

@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // The steps of .github/workflows/promote.yml that are not a phone store (docs/RELEASING.md, "Channels and promotion").
-//   plan --to beta|stable [--commit <sha>] [--older-desktop] [--dry-run]   the plan: JSON into $RUNNER_TEMP/plan.json (or --out), the
+//   plan --to beta|stable [--commit <sha>] [--older-desktop] [--nightly] [--dry-run]   the plan: JSON into $RUNNER_TEMP/plan.json (or --out), the
 //                                                         text into the log and the job summary, outputs for the jobs
+//                                                         --nightly (beta, promote.yml on schedule): the commit pickNightly
+//                                                         chooses, or a plan with `skip` (a green run, nothing tagged)
 //   release                                              the tag and the GitHub release of the plan
 //   changelog                                            stable only: a branch with CHANGELOG "Unreleased" moved into
 //                                                         the release's section and package.json at the next patch
@@ -9,8 +11,8 @@
 import { execFileSync } from 'node:child_process'
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { planBeta, planStable, planText, REPO, BRANCH } from './release-gh.mjs'
-import { nextPatch, releaseChangelog, setPackageVersion } from './release-lib.mjs'
+import { planBeta, planNightly, planStable, planText, REPO, BRANCH } from './release-gh.mjs'
+import { betaDownloadNotes, nextPatch, releaseChangelog, setPackageVersion } from './release-lib.mjs'
 
 const argv = process.argv.slice(2)
 const cmd = argv[0]
@@ -25,11 +27,16 @@ async function plan() {
   if (to !== 'beta' && to !== 'stable') throw new Error('--to beta or --to stable')
   const commit = opt('commit') || undefined
   const olderDesktop = argv.includes('--older-desktop')
-  const p = to === 'beta' ? await planBeta({ commit, olderDesktop }) : await planStable({ commit, olderDesktop })
+  const nightly = argv.includes('--nightly')
+  if (nightly && (to !== 'beta' || commit)) throw new Error('--nightly is for --to beta without --commit.')
+  const p = nightly ? await planNightly({ releaseToken: process.env.HAS_RELEASE_TOKEN !== 'false' })
+    : to === 'beta' ? await planBeta({ commit, olderDesktop }) : await planStable({ commit, olderDesktop })
   writeFileSync(planFile, JSON.stringify(p, null, 2))
   const text = planText(p, argv.includes('--dry-run'))
   console.log(text)
-  summary(`## Plan\n\n\`\`\`\n${text}\n\`\`\``)
+  summary(p.skip ? `## No beta tonight\n\n${text}` : `## Plan\n\n\`\`\`\n${text}\n\`\`\``)
+  output('to', p.to)
+  output('skip', p.skip ? 'true' : '')
   output('sha', p.sha)
   output('tag', p.tag)
   output('version', p.version)
@@ -39,11 +46,10 @@ async function plan() {
   output('desktop_tag', p.desktop?.tag)
 }
 
-function release() {
-  const p = JSON.parse(readFileSync(planFile, 'utf8'))
-  const notes = `${p.notes}\n\n${p.to === 'beta' ? `Beta of ${p.version}` : `Stable from ${p.beta}`}. iPhone build: ${p.ios?.build ?? '-'}. Android: ${p.android ? `${p.android.versionName} (${p.android.versionCode})` : '-'}. Desktop app: ${p.desktop?.tag ?? '-'}.`
-  const notesFile = join(process.env.RUNNER_TEMP || '/tmp', 'notes.md')
-  writeFileSync(notesFile, notes)
+/** A tag with its GitHub release on a commit; skips one that exists already (a re-run is safe). */
+function publish(p) {
+  const notesFile = join(process.env.RUNNER_TEMP || '/tmp', `notes-${p.tag}.md`)
+  writeFileSync(notesFile, p.notes)
   const existing = (() => { try { return JSON.parse(run('gh', ['release', 'view', p.tag, '--repo', REPO, '--json', 'tagName'])) } catch { return null } })()
   if (existing) {
     const line = `${p.tag} exists already: https://github.com/${REPO}/releases/tag/${p.tag}`
@@ -68,6 +74,24 @@ function release() {
   const line = `Tagged ${p.tag} on ${p.sha.slice(0, 8)} with its GitHub ${p.prerelease ? 'pre-release' : 'release'}: https://github.com/${REPO}/releases/tag/${p.tag}`
   console.log(line)
   summary(`## Service\n\n${line}`)
+}
+
+const buildLine = (b) => `iPhone build: ${b.ios?.build ?? '-'}. Android: ${b.android ? `${b.android.versionName} (${b.android.versionCode})` : '-'}. Desktop app: ${b.desktop?.tag ?? '-'}.`
+
+function release() {
+  const p = JSON.parse(readFileSync(planFile, 'utf8'))
+  if (p.skip) { console.log(`No beta tonight: ${p.skip}.`); return }
+  const notes = `${p.notes}\n\n${p.to === 'beta' ? `Beta of ${p.version}` : `Stable from ${p.beta}`}. ${buildLine(p)}${p.to === 'beta' ? `\n\n${betaDownloadNotes(REPO)}` : ''}`
+  publish({ tag: p.tag, sha: p.sha, notes, prerelease: p.prerelease })
+  // Stable from an older beta: the newest beta again as the next patch's first beta, right after the stable, so the
+  // beta channel (which sorts a release after all its betas) keeps the newest code (release-lib retagAfterStable).
+  if (p.retag) {
+    const version = p.retag.tag.replace(/^v/, '').replace(/-beta\.\d+$/, '')
+    publish({
+      tag: p.retag.tag, sha: p.retag.sha, prerelease: true,
+      notes: `The same build as ${p.retag.from}, tagged again after the stable ${p.tag} so the beta channel keeps the newest code.\n\nBeta of ${version}. ${buildLine(p.retag)}\n\n${betaDownloadNotes(REPO)}`,
+    })
+  }
 }
 
 /** Stable: the branch that moves CHANGELOG "Unreleased" into the release and raises package.json, for a pull request. */
