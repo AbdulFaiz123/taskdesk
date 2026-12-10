@@ -714,6 +714,10 @@ const rawApi = {
   onboardingFinish: (then: 'agent' | 'none') => call<OnboardingState>('POST', '/api/onboarding', { action: 'finish', then }),
   onboardingSteps: (steps: string[]) => call<OnboardingState>('POST', '/api/onboarding', { action: 'steps', steps }),
   setupAgent: (ids?: string[]) => call<Task>('POST', '/api/setup-items/agent', ids ? { ids } : {}),
+  /** Opens "Create my server" in the person's open desktop app (the setup agent's `place` step), optionally with a
+   *  provider (hetzner, digitalocean, vultr, linode, hostinger) and size (small, rec, team) picked ahead. 409 when no
+   *  desktop app window is open: then walk the person through docs/deploy.md (Make a setup token) instead. */
+  openCreateServer: (provider?: string, size?: string) => call<{ ok: boolean; preset: { provider?: string; size?: string }; note: string }>('POST', '/api/setup/create-server', { provider, size }),
   settings: () => call<Settings>('GET', '/api/settings'),
   /** The GitHub star prompt (StarPrompt.tsx): done = the person starred or closed it before. */
   githubStar: () => call<{ repo: string; done: 'dismissed' | 'starred' | null; starred: boolean }>('GET', '/api/github-star'),
