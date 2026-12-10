@@ -164,8 +164,8 @@ apps (web, desktop, phone) ──► service (Node) ──► Claude Agent SDK /
 ```
 
 `server/` is the service (Node 22.18+, runs TypeScript directly), `web/` the React app, `electron/` the desktop shell,
-`ios/` and `android/` the phone apps, `kit/` the connector and key layer. [CLAUDE.md](CLAUDE.md) is the full map of
-the code, written for coding agents and useful for people too.
+`ios/` and `android/` the phone apps, `kit/` the connector and key layer. [CLAUDE.md](CLAUDE.md) and the feature notes in
+[.claude/rules/](.claude/rules/) are the full map of the code, written for coding agents and useful for people too.
 
 ## Contribute
 
