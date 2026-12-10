@@ -72,7 +72,9 @@ import { MAC_PLACE, macCwd, macPlace, macSpawner, prepareMacFolder, sendUploadsT
 import { busyReason, decide, macRoom, placementDeps, serverNeed, startLoadSampler, waitText, type Decision as PlaceDecision } from './placement.ts';
 import { Codex, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { Acp, Updates, agyBin, allowPermission, bridgeServer, type AcpChild } from './antigravity.ts';
+import { Acp, Updates, agyBin, allowPermission, bridgeServer, rejectPermission, type AcpChild } from './antigravity.ts';
+import { agentSpec, fullAccessCalls, modelCall, readOnlyCalls, resumeWay, traitCalls, withConfig, withInstructions, type AcpAgentSpec, type AcpCall, type AcpSession } from './acpagents.ts';
+import { acpSpawn, remember } from './acpprobe.ts';
 import { type Provider, KINDS, agyRun, needsKey, providerStatus, tierModelsFor, claudeEnv, claudeSettings, codexBin, codexCli, elsewhereProblem, engineOf, getProvider, listProviders, ownerSession, portableSession, readKey, readKeyFor } from './providers.ts';
 import { LimitBook, byRoom, quotaText, resetsIn, roomOf, signedOutError } from './fallback.ts';
 import { looksReady, smallAskProvider, subscriptionOf, subscriptionsFor } from './modelready.ts';
@@ -2407,6 +2409,7 @@ const ENGINE_TURNS: Record<Engine, (task: Task, run: Run, provider: Provider, me
   claude: runClaude,
   codex: runCodex,
   antigravity: (task, run, provider, message) => runAntigravity(task, run, provider, message),
+  acp: (task, run, provider, message) => runAcp(task, run, provider, message),
   loop: (task, run, provider, message) => runLoopTurn(task, run, provider, message),
 };
 
@@ -2500,9 +2503,26 @@ export const UNIT_BUSY = /already loaded or has a fragment file/i;
 
 const AGY_NOTE = otherEngineNote('Google Antigravity', 'update_steps');
 
+type AcpProc = AcpChild & { exitCode: number | null; signalCode: NodeJS.Signals | null; kill: (s?: NodeJS.Signals) => boolean };
+
+/**
+ * One ACP agent as a turn runs it: Google Antigravity (agy, its own provider kind: the system prompt through `_meta`,
+ * `/compact`, the relay across a restart) or an agent of the `acp` kind (acpagents.ts: the instructions in the first
+ * message, full access set per session, the options it reports learned for the picker). Both share acpTurn.
+ */
+type AcpFlavor = {
+  /** The agent's name in messages ("Antigravity", "Kiro"). */
+  name: string;
+  /** Null: agy. */
+  spec: AcpAgentSpec | null;
+  /** Its process for a task (`run`: a turn; null: a one-shot question), in `unit` on a shared server. */
+  process: (task: Task, run: Run | null, unit?: string) => AcpProc;
+  note: string;
+};
+
 /** agy acp for this task: as the owner through the run-as wrapper (their own Google sign-in), else as this user. A
  *  turn's agy (`run`) runs under the relay where the server has it: the turn outlives a restart of the service. */
-function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): AcpChild & { exitCode: number | null; signalCode: NodeJS.Signals | null; kill: (s?: NodeJS.Signals) => boolean } {
+function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): AcpProc {
   const args = ['acp', '--dangerously-skip-permissions'];
   if (isMultiplayer()) {
     const owner = taskOwner(task);
@@ -2520,10 +2540,24 @@ function agyProcess(task: Task, run: Run | null, unit = unitForTask(task.id)): A
   return spawn(bin, args, { cwd: task.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
 }
 
-type AgyChild = ReturnType<typeof agyProcess>;
+const AGY: AcpFlavor = { name: 'Antigravity', spec: null, process: agyProcess, note: AGY_NOTE };
 
-/** The chat side of an agy turn: text between steps becomes messages, tool calls rows (kept in `toolEvents`). */
-function agyUpdates(task: Task, names: string[], toolEvents: Map<string, string>) {
+/** An agent of the acp kind: as the owner through the wrapper's mode acp-<id> (their own sign-in), else as this user.
+ *  No relay yet: a restart of the service ends its turn, and the next one goes on in the same session. */
+function acpFlavor(spec: AcpAgentSpec): AcpFlavor {
+  return {
+    name: spec.label,
+    spec,
+    process: (task, run, unit = unitForTask(task.id)) => {
+      if (isMultiplayer() && run) run.unit = unit;
+      return acpSpawn(spec, task.owner ?? null, { cwd: task.cwd, ...(isMultiplayer() ? { unit } : {}) });
+    },
+    note: otherEngineNote(spec.label, 'its plan tool'),
+  };
+}
+
+/** The chat side of an ACP turn: text between steps becomes messages, tool calls rows (kept in `toolEvents`). */
+function acpUpdates(task: Task, names: string[], toolEvents: Map<string, string>) {
   return new Updates({
     text: (text) => addEvent(task.id, { kind: 'assistant', text }),
     tool: (id, ev) => {
@@ -2535,13 +2569,18 @@ function agyUpdates(task: Task, names: string[], toolEvents: Map<string, string>
   }, ['taskdesk', ...names]);
 }
 
-const agyAcp = (child: AgyChild, updates: Updates) => new Acp(child, (u) => updates.on(u), (method, params) => (method === 'session/request_permission' ? allowPermission(params) : null));
+/** The client of a turn; `muted` drops the history an agent replays while it loads an earlier session. */
+const acpClient = (child: AcpProc, updates: Updates, name: string, muted: () => boolean = () => false) =>
+  new Acp(child, (u) => !muted() && updates.on(u), (method, params) => (method === 'session/request_permission' ? allowPermission(params) : null), name);
+
+/** An agent's answer that it has no sign-in for the task's owner. */
+const ACP_TURN_SIGNED_OUT = /authentication required|sign in|not signed in|log in|unauthori[sz]ed/i;
 
 /**
- * The part of an agy turn from its prompt on, also for a reattach: waits for the prompt's answer, maps errors, and
+ * The part of an ACP turn from its prompt on, also for a reattach: waits for the prompt's answer, maps errors, and
  * ends the process and its unit. A detach (the service stops) leaves the prompt open: this never returns then.
  */
-async function agyTurnEnd(task: Task, run: Run, provider: Provider, t: { child: () => AgyChild; acp: () => Acp; updates: Updates; sessionId: () => string | null; compactBefore?: number }, body: () => Promise<{ stopReason?: string }>) {
+async function acpTurnEnd(task: Task, run: Run, provider: Provider, flavor: AcpFlavor, t: { child: () => AcpProc; acp: () => Acp; updates: Updates; sessionId: () => string | null; compactBefore?: number }, body: () => Promise<{ stopReason?: string }>) {
   const stop = () => {
     const sessionId = t.sessionId();
     if (sessionId) t.acp().notify('session/cancel', { sessionId });
@@ -2557,7 +2596,7 @@ async function agyTurnEnd(task: Task, run: Run, provider: Provider, t: { child: 
     t.updates.flush();
     run.outcome.lastText = t.updates.last;
     if (r.stopReason === 'cancelled' || run.abort.signal.aborted) run.outcome.aborted = true;
-    else if (r.stopReason === 'refusal') run.outcome.error = 'Antigravity refused to go on with this request.';
+    else if (r.stopReason === 'refusal') run.outcome.error = `${flavor.name} refused to go on with this request.`;
     else if (t.compactBefore !== undefined && r.stopReason === 'end_turn') {
       // ACP reports the tokens used to generate the summary. The next normal turn reports the compacted context.
       const row = addEvent(task.id, { kind: 'compact', before: t.compactBefore, trigger: 'manual' });
@@ -2573,7 +2612,7 @@ async function agyTurnEnd(task: Task, run: Run, provider: Provider, t: { child: 
     }
     const acp = t.acp();
     const text = `${(e as Error).message}${acp.stderr ? ` ${acp.stderr.slice(-300)}` : ''}`;
-    if (/authentication required|sign in|not signed in|log in/i.test(text)) run.outcome.error = agySignedOut(provider, ownerName(task));
+    if (ACP_TURN_SIGNED_OUT.test(text)) run.outcome.error = agySignedOut(provider, ownerName(task));
     else if (LIMIT_TEXT.test(text) || LIMIT_ERROR.test(text) || /quota|limit (reached|exceeded)|RESOURCE_EXHAUSTED/i.test(text)) {
       const ms = resetsIn(text);
       run.outcome.limit = { text: text.slice(0, 300), resetsAt: ms ? Date.now() + ms : null };
@@ -2589,13 +2628,19 @@ async function agyTurnEnd(task: Task, run: Run, provider: Provider, t: { child: 
 }
 
 /**
- * Antigravity engine: one `agy acp` per turn, the session resumed by id (agy keeps it). Like Codex, messages that come
- * while it works start the next turn. The taskdesk tools come in through the stdio bridge (antigravity.ts).
+ * An ACP engine turn (Antigravity, and every agent of the acp kind): one agent process per turn, the session resumed
+ * by id (the agent keeps it). Like Codex, messages that come while it works start the next turn. The taskdesk tools
+ * come in through the stdio bridge (antigravity.ts).
  */
-async function agyTurn(task: Task, run: Run, provider: Provider, message: string) {
+async function acpTurn(task: Task, run: Run, provider: Provider, message: string, flavor: AcpFlavor) {
   run.inbox.close();
-  // `/compact <instructions>` goes as typed: the ACP command takes the text after its name as its input.
+  const spec = flavor.spec;
+  // `/compact <instructions>` goes as typed: the ACP command takes the text after its name as its input (agy only).
   const compact = !!compactRequest(message);
+  if (compact && spec) {
+    run.outcome.error = unsupported('acp', 'compact', provider.name) ?? `${provider.name} compacts by itself.`;
+    return;
+  }
   if (compact && !task.sessionId) {
     run.outcome.error = 'Send a message to Antigravity before compacting this conversation.';
     return;
@@ -2616,64 +2661,106 @@ async function agyTurn(task: Task, run: Run, provider: Provider, message: string
     : undefined;
   // The same connectors as a Claude Code session of this task, through Taskdesk's endpoint (stdio bridges).
   const names = await engineServers(task, run);
-  let child = agyProcess(task, run);
+  let child = flavor.process(task, run);
   const toolEvents = new Map<string, string>();
   run.toolEvents = toolEvents;
-  const updates = agyUpdates(task, names, toolEvents);
-  let acp = agyAcp(child, updates);
+  const updates = acpUpdates(task, names, toolEvents);
+  let loading = false;
+  let acp = acpClient(child, updates, flavor.name, () => loading);
   let sessionId: string | null = null;
   // Under the relay the turn can be let go once its prompt is out (detach): what the next service needs to go on.
   let promptId: number | null = null;
   if (run.relay) run.engine = { snap: () => (promptId === null || !sessionId ? null : { kind: 'antigravity', sessionId, promptId, nextId: acp.lastId, text: updates.held, servers: names, compactBefore }) };
-  await agyTurnEnd(task, run, provider, { child: () => child, acp: () => acp, updates, sessionId: () => sessionId, compactBefore }, async () => {
+  await acpTurnEnd(task, run, provider, flavor, { child: () => child, acp: () => acp, updates, sessionId: () => sessionId, compactBefore }, async () => {
     const init = () => acp.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false } });
+    let initRes: unknown;
     try {
-      await init();
+      initRes = await init();
     } catch (e) {
       // The task's unit from the turn before is still stopping (a queued message starts the next turn at once):
       // stop it, wait, and start once more.
       if (!(isMultiplayer() && run.unit && UNIT_BUSY.test((e as Error).message))) throw e;
       await stopRunAs(run.unit).catch(() => {});
-      child = agyProcess(task, run);
-      acp = agyAcp(child, updates);
-      await init();
+      child = flavor.process(task, run);
+      acp = acpClient(child, updates, flavor.name, () => loading);
+      initRes = await init();
     }
     const token = isMultiplayer() ? mcpTokenFor(task.id) : null;
     // connectors first, then the taskdesk tools, then the task's connectors (agy shows only part of the tools, in order).
     const bridge = (n: string) => bridgeServer(process.execPath, engineUrl(task.id, n), token, n);
     const mcpServers = [...names.filter((n) => n === CALLER).map(bridge), bridgeServer(process.execPath, `http://127.0.0.1:${PORT}/mcp/${task.id}`, token), ...names.filter((n) => n !== CALLER).map(bridge)];
-    const append = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + AGY_NOTE;
-    const meta = { antigravity: { systemPrompt: { append } } };
+    const append = agentAppend(ownerName(task), agentDevices(task)) + (task.channel === 'whatsapp' ? whatsappNote(ownerName(task), chatNotesShown(task.owner ?? null, homeOf(task)), agentDevices(task), linkedLabels(task.owner ?? null)) : '') + (task.bot && !task.channel ? botChatNote({ id: task.id, bot: task.bot }, ownerName(task)) : '') + inboxAppend(task) + (await memoryText(task, whoOf(task))) + flavor.note;
+    // agy takes a system prompt through `_meta`; other agents get the instructions in the first message of a session.
+    const meta = spec ? {} : { _meta: { antigravity: { systemPrompt: { append } } } };
+    let sess: AcpSession = {};
     let resumed = false;
-    if (task.sessionId && (task.sessionProvider ?? '') === provider.id) {
+    const way = spec ? resumeWay(initRes) : 'resume';
+    if (task.sessionId && (task.sessionProvider ?? '') === provider.id && way) {
       try {
-        await acp.request('session/resume', { sessionId: task.sessionId, cwd: task.cwd, mcpServers, _meta: meta });
+        loading = way === 'load';
+        sess = (await acp.request<AcpSession>(`session/${way}`, { sessionId: task.sessionId, cwd: task.cwd, mcpServers, ...meta })) ?? {};
         sessionId = task.sessionId;
         resumed = true;
       } catch (e) {
         if (compact) throw e;
-        // Gone from agy's store (another machine, cleaned up): a new session that hears the conversation so far.
-        console.error(`antigravity resume ${task.id}: ${(e as Error).message}`);
-        message = `[Taskdesk: the earlier Antigravity session of this task could not be resumed. This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
+        // Gone from the agent's store (another machine, cleaned up): a new session that hears the conversation so far.
+        console.error(`${spec?.id ?? 'antigravity'} resume ${task.id}: ${(e as Error).message}`);
+        message = `[Taskdesk: the earlier ${flavor.name} session of this task could not be resumed. This is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
+      } finally {
+        loading = false;
       }
+    } else if (task.sessionId && (task.sessionProvider ?? '') === provider.id && spec) {
+      message = `[Taskdesk: ${flavor.name} cannot go back to an earlier session, so this is a new session; the conversation so far (oldest first, long parts cut):\n${transcript(task.id, HANDOVER_CHARS)}\n]\n\n${message}`;
     }
     if (!resumed) {
-      const s = await acp.request<{ sessionId: string }>('session/new', { cwd: task.cwd, mcpServers, _meta: meta });
-      sessionId = s.sessionId;
+      sess = await acp.request<AcpSession>('session/new', { cwd: task.cwd, mcpServers, ...meta });
+      sessionId = sess.sessionId ?? null;
+      if (!sessionId) throw new Error(`${flavor.name} started no session.`);
       updateTask(task.id, { sessionId, sessionProvider: provider.id, reportedContext: undefined });
+      if (spec) message = withInstructions(append, message);
     }
+    const sid = sessionId!;
+    const call = async (c: AcpCall) => {
+      const r = await acp.request<{ configOptions?: unknown }>(c.method, c.params);
+      sess = withConfig(sess, r?.configOptions);
+    };
+    // Full access: Taskdesk never asks the person mid-turn (permission requests are allowed too, allowPermission).
+    if (spec) for (const c of fullAccessCalls(sess, sid, spec)) await call(c).catch((e) => console.error(`${spec.id} full access ${task.id}: ${(e as Error).message}`));
     if (task.model) {
+      const c = modelCall(sess, sid, task.model);
       try {
-        await acp.request('session/set_model', { sessionId, modelId: task.model });
+        if (c && 'error' in c) throw new Error(c.error);
+        if (c) await call(c);
       } catch (e) {
-        throw new Error(`${provider.name} has no model "${task.model}" for this Google account (${(e as Error).message}). Pick another one: ⌘K → Change the model of this task.`);
+        throw new Error(`${provider.name} has no model "${task.model}"${spec ? '' : ' for this Google account'} (${(e as Error).message}). Pick another one: ⌘K → Change the model of this task.`);
       }
     }
+    // The person's picks of the model's options: only values this live session lists.
+    for (const c of traitCalls(sess, sid, task.traits, spec ?? undefined)) await call(c).catch((e) => console.error(`${spec?.id ?? 'antigravity'} option ${task.id}: ${(e as Error).message}`));
+    // What this session offers for its model: the picker shows it next time (acpprobe.ts).
+    if (spec) remember(spec, sess, task.model ?? '', task.owner);
     if (run.abort.signal.aborted) throw new Error('stopped');
-    const prompt = acp.request<{ stopReason?: string }>('session/prompt', { sessionId, prompt: [{ type: 'text', text: message }] });
+    const prompt = acp.request<{ stopReason?: string }>('session/prompt', { sessionId: sid, prompt: [{ type: 'text', text: message }] });
     promptId = acp.lastId;
     return prompt;
   });
+}
+
+/** Antigravity engine: an ACP turn of agy. */
+const agyTurn = (task: Task, run: Run, provider: Provider, message: string) => acpTurn(task, run, provider, message, AGY);
+
+/** The acp engine: an ACP turn of the provider's agent. */
+async function runAcp(task: Task, run: Run, provider: Provider, message: string) {
+  try {
+    const spec = agentSpec(provider.agent);
+    if (!spec) {
+      run.outcome.error = `${provider.name} names no known ACP agent.`;
+      return;
+    }
+    await acpTurn(task, run, provider, message, acpFlavor(spec));
+  } finally {
+    endEngineTurn(task);
+  }
 }
 
 /**
@@ -2691,32 +2778,37 @@ async function agyReattach(task: Task, run: Run, provider: Provider, snap: Relay
   child.stdout.on('data', () => (run.lastMsgAt = Date.now()));
   const toolEvents = run.toolEvents ?? new Map<string, string>();
   run.toolEvents = toolEvents;
-  const updates = agyUpdates(task, names.length ? names : eng.servers.filter((n) => n !== 'taskdesk'), toolEvents);
+  const updates = acpUpdates(task, names.length ? names : eng.servers.filter((n) => n !== 'taskdesk'), toolEvents);
   updates.restore(eng.text);
-  const acp = agyAcp(child, updates);
+  const acp = acpClient(child, updates, AGY.name);
   const prompt = acp.adopt<{ stopReason?: string }>(eng.promptId, eng.nextId);
   run.engine = { snap: () => ({ ...eng, nextId: acp.lastId, text: updates.held }) };
   try {
-    await agyTurnEnd(task, run, provider, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId, compactBefore: eng.compactBefore }, () => prompt);
+    await acpTurnEnd(task, run, provider, AGY, { child: () => child, acp: () => acp, updates, sessionId: () => eng.sessionId, compactBefore: eng.compactBefore }, () => prompt);
   } finally {
     endEngineTurn(task);
   }
 }
 
-/** One question to Antigravity without tools or a kept session (the orchestrator, summaries): a session of its own. */
-async function agyOneShot(task: Task, prompt: string, signal?: AbortSignal): Promise<string> {
-  const child = agyProcess(task, null, `td-judge-${randomUUID().replace(/-/g, '').slice(0, 16)}`);
+/** One question to an ACP agent without tools or a kept session (the orchestrator, summaries): a session of its own. */
+async function acpOneShot(task: Task, prompt: string, flavor: AcpFlavor, signal?: AbortSignal): Promise<string> {
+  const child = flavor.process(task, null, `td-judge-${randomUUID().replace(/-/g, '').slice(0, 16)}`);
   let text = '';
   const acp = new Acp(child, (u) => {
     const c = u.sessionUpdate === 'agent_message_chunk' ? (u.content as { type?: string; text?: string } | undefined) : undefined;
     if (c?.type === 'text' && c.text) text += c.text;
-  });
+  }, (method, params) => (method === 'session/request_permission' ? rejectPermission(params) : null), flavor.name);
   const kill = () => child.exitCode === null && child.signalCode === null && child.kill('SIGTERM');
   signal?.addEventListener('abort', kill, { once: true });
   try {
     await acp.request('initialize', { protocolVersion: 1, clientCapabilities: {} });
-    const s = await acp.request<{ sessionId: string }>('session/new', { cwd: task.cwd, mcpServers: [] });
-    if (task.model) await acp.request('session/set_model', { sessionId: s.sessionId, modelId: task.model }).catch(() => null);
+    const s = await acp.request<AcpSession & { sessionId: string }>('session/new', { cwd: task.cwd, mcpServers: [] });
+    // Read only: a read-only mode when the session has one, and every permission request is rejected (above).
+    if (flavor !== AGY) for (const c of readOnlyCalls(s, s.sessionId)) await acp.request(c.method, c.params).catch(() => null);
+    if (task.model) {
+      const c = modelCall(s, s.sessionId, task.model);
+      if (c && !('error' in c)) await acp.request(c.method, c.params).catch(() => null);
+    }
     await acp.request('session/prompt', { sessionId: s.sessionId, prompt: [{ type: 'text', text: prompt }] });
     await acp.request('session/close', { sessionId: s.sessionId }).catch(() => null);
     return text.trim();
@@ -3499,7 +3591,12 @@ function nudgedLast(taskId: string): boolean {
 /** One question to the task's provider, no session kept: the orchestrator and the one-line summary use it. */
 async function oneShot(task: Task, o: { system: string; prompt: string; readFiles?: boolean; small?: boolean; maxTurns: number; abort?: AbortController; model?: string }): Promise<string> {
   const p = providerOf(task);
-  if (engineOf(p) === 'antigravity') return agyOneShot(task, `${o.system}\n\n${o.prompt}`, o.abort?.signal);
+  if (engineOf(p) === 'antigravity') return acpOneShot(task, `${o.system}\n\n${o.prompt}`, AGY, o.abort?.signal);
+  if (engineOf(p) === 'acp') {
+    const spec = agentSpec(p.agent);
+    if (spec?.oneShot === false) throw new Error(`${spec.label} runs no read-only one-shots.`);
+    if (spec) return acpOneShot(task, `${o.system}\n\n${o.prompt}`, acpFlavor(spec), o.abort?.signal);
+  }
   if (engineOf(p) === 'loop') return loopOneShot(task, p, o);
   if (engineOf(p) === 'codex') {
     const thread = codexClient(task, p, {}, `td-judge-${randomUUID().replace(/-/g, '').slice(0, 16)}`).startThread({ model: task.model || undefined, workingDirectory: task.cwd, skipGitRepoCheck: true, sandboxMode: 'read-only', approvalPolicy: 'never' });

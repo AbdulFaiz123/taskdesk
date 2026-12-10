@@ -2,7 +2,7 @@
 // default for new tasks.
 import { Logo } from './Logo.tsx';
 import { useEffect, useState } from 'react';
-import { api, type EngineCaps, type Model, type ProviderStatus, type Task } from './api.ts';
+import { api, logoKey, type EngineCaps, type Model, type ProviderStatus, type Task } from './api.ts';
 import {
   AUTO_PICK,
   formatModelName,
@@ -148,7 +148,11 @@ export function useModels() {
     providers: cache.providers,
     use: cache.use,
     loaded: cache.loaded,
-    providerKind: (id?: string) => cache.providers.find((p) => p.id === (id || 'claude'))?.kind ?? (saved && saved.use.provider === (id || 'claude') ? saved.providerKind : undefined),
+    /** The provider's logo key (api.ts logoKey: its kind, an ACP agent's own id). */
+    providerKind: (id?: string): string | undefined => {
+      const p = cache.providers.find((x) => x.id === (id || 'claude'));
+      return p ? logoKey(p) : saved && saved.use.provider === (id || 'claude') ? saved.providerKind : undefined;
+    },
     label: (p: Pick) => formatModelName(cache.models, cache.providers, p, saved),
     taskLabel: (t: { provider?: string; model: string; route?: { pick: string } | null }) => {
       const name = formatModelName(cache.models, cache.providers, { provider: t.provider || 'claude', model: t.model }, saved);

@@ -5,7 +5,7 @@
 // (`Model.options`, web/modeloptions.ts); a task keeps its picks in `Task.traits`; the last picks per model are kept
 // on this device (like T3's sticky options) and go with the next pick of that model. Pure rules in modelpicker.ts.
 import { useEffect, useMemo, useRef, useState, type ButtonHTMLAttributes } from 'react';
-import { api, type Model, type ProviderStatus, type Task } from './api.ts';
+import { api, logoKey, type Model, type ProviderStatus, type Task } from './api.ts';
 import { I } from './icons.tsx';
 import { useT } from './i18n.ts';
 import { Logo } from './Logo.tsx';
@@ -123,7 +123,10 @@ export function ModelPicker({
   const tags = useMemo(() => kindTags(shownProviders), [shownProviders]);
   const pickable = rows.filter((r): r is Extract<PickRow, { kind: 'model' }> => r.kind === 'model');
   const name = (id: string) => providers.find((p) => p.id === id)?.name ?? id;
-  const kindOf = (id: string) => providers.find((p) => p.id === id)?.kind ?? (id === 'claude' ? 'claude' : id === 'auto' ? 'auto' : 'anthropic');
+  const kindOf = (id: string) => {
+    const p = providers.find((x) => x.id === id);
+    return p ? logoKey(p) : id === 'claude' ? 'claude' : id === 'auto' ? 'auto' : 'anthropic';
+  };
   const tabProvider = tab === FAV ? null : providers.find((p) => p.id === tab);
 
   useEffect(() => {
@@ -202,7 +205,7 @@ export function ModelPicker({
               <Btn key={p.id} className={`mp-rail-btn${tab === p.id && !q ? ' sel' : ''}${p.ready === false ? ' off' : ''}`} aria-pressed={tab === p.id}
                 data-tip={p.ready === false ? tr('{name}: Not ready. {msg}', { name: p.name, msg: p.status ?? '' }) : p.name}
                 onClick={() => { setQ(''); setTab(p.id); }} onKeyDown={(e) => railKey(e, rail.current, input.current)}>
-                <Logo kind={p.kind} size={18} />
+                <Logo kind={logoKey(p)} size={18} />
                 {tags.get(p.id) && <span className="mp-rail-tag">{tags.get(p.id)}</span>}
               </Btn>
             ))}

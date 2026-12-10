@@ -219,7 +219,7 @@ export type ServerAccount = { id: string; name: string; plan: string; usage: Acc
 export type Model = { provider: string; id: string; label: string; options?: OptionDescriptor[] };
 /** What an agent engine can do: the same shape as server/engines.ts `EngineCaps`. */
 export type EngineCaps = { label: string; rewind: boolean; forkSession: boolean; compact: boolean; liveMessages: boolean; incognito: boolean; elsewhere: boolean; sharedServer: boolean; contextSize: boolean };
-export type ProviderKind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'ollama' | 'lmstudio' | 'anthropic';
+export type ProviderKind = 'claude' | 'openrouter' | 'codex' | 'antigravity' | 'acp' | 'ollama' | 'lmstudio' | 'anthropic';
 /** Drafts on their own (server/routes/inbox.ts) and the model they really run on. */
 export type InboxAuto = AutoDraft & { resolved?: { provider: string; model: string } | null };
 
@@ -234,7 +234,9 @@ export type ProviderStatus = {
   models: string[];
   /** Runs on Taskdesk's own agent loop instead of Claude Code (set per provider; server/providers.ts ownLoop). */
   loop?: boolean;
-  engine: 'claude' | 'codex' | 'antigravity' | 'loop';
+  engine: 'claude' | 'codex' | 'antigravity' | 'acp' | 'loop';
+  /** Kind `acp`: the agent (the ACP registry's id: kiro, opencode, cursor, gemini, …; server/acpagents.ts). */
+  agent?: string;
   /** What its engine can do (server/engines.ts). Missing on an older server. */
   caps?: EngineCaps;
   /** Signs in with an account of its own ("ChatGPT", "Google") instead of a key. */
@@ -251,9 +253,11 @@ export type ProviderStatus = {
   limitedUntil?: number | null;
 };
 /** The provider signs in with an account of its own (Codex: ChatGPT, Antigravity: Google). Older servers: by kind. */
-export const signsIn = (p: Pick<ProviderStatus, 'kind' | 'signIn'>) => !!p.signIn || p.kind === 'codex' || p.kind === 'antigravity';
+export const signsIn = (p: Pick<ProviderStatus, 'kind' | 'signIn'>) => !!p.signIn || p.kind === 'codex' || p.kind === 'antigravity' || p.kind === 'acp';
+/** The logo of a provider (Logo.tsx): its kind, or for an ACP agent the agent itself, so each looks different. */
+export const logoKey = (p: Pick<ProviderStatus, 'kind' | 'agent'>) => (p.kind === 'acp' && p.agent ? p.agent : p.kind);
 /** The person may change the provider's address. Older servers: by kind. */
-export const urlEditable = (p: Pick<ProviderStatus, 'kind' | 'editableUrl'>) => p.editableUrl ?? !['claude', 'openrouter', 'codex', 'antigravity'].includes(p.kind);
+export const urlEditable = (p: Pick<ProviderStatus, 'kind' | 'editableUrl'>) => p.editableUrl ?? !['claude', 'openrouter', 'codex', 'antigravity', 'acp'].includes(p.kind);
 export type Use = { provider: string; model: string } | null;
 /** `kind: 'remind'`: a reminder the agent suggests (`at`, see remindAtOf in when.ts); `reply` goes to the agent when it is due. */
 export type BugReportRow = { id: string; at: number; kind: 'bug' | 'idea'; source: string; status: string; text: string; summary: string | null; task: string | null; githubTask?: string | null };

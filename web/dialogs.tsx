@@ -3,7 +3,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'rea
 import { Logo } from './Logo.tsx';
 import { I } from './icons.tsx';
 import { Badge, Button, Card, Empty, InfoTip, Notice, Progress } from './ui.tsx';
-import { api, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
+import { api, logoKey, signsIn, type Account, type Model, type ProviderKind, type ProviderStatus, type ServerAccount, type Task, type Use, type UsageWindow } from './api.ts';
 import { record, recordCant } from './undo.ts';
 import { ModelPicker } from './ModelPicker.tsx';
 import { AUTO_PICK, modelName, refreshModels, setCachedUse, useModels } from './Models.tsx';
@@ -652,7 +652,7 @@ export function AccountSwitch({
             others.map((p, j) => {
               const i = num() - 1;
               const isUse = use?.provider === p.id;
-              const section = j === 0 || vendorOf(others[j - 1].kind) !== vendorOf(p.kind) ? VENDORS.find((v) => v.id === vendorOf(p.kind))!.label : null;
+              const section = j === 0 || vendorOf(others[j - 1].kind, others[j - 1].agent) !== vendorOf(p.kind, p.agent) ? VENDORS.find((v) => v.id === vendorOf(p.kind, p.agent))!.label : null;
               const wins = p.ready ? providerWins(p.usage) : [];
               const limit = p.ready ? providerLimit(p) : null;
               return (
@@ -667,7 +667,7 @@ export function AccountSwitch({
                 >
                   {i < 9 ? <kbd>{i + 1}</kbd> : <span className="kbd-space" />}
                   <span className="acct-head">
-                    <Logo kind={p.kind} />
+                    <Logo kind={logoKey(p)} />
                     <span className="acct-email">{p.name}</span>
                     {isUse && <Badge tone="now">{tr('New tasks')} · {modelName(models, providers, use!).split(' · ')[0]}</Badge>}
                     {!p.ready && <Badge tone="bad">{tr('Not ready')}</Badge>}

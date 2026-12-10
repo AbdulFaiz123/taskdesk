@@ -55,4 +55,7 @@ test('kindTags: only providers that share a kind get a number', () => {
   const t = kindTags([{ id: 'claude', kind: 'claude' }, { id: 'or1', kind: 'openrouter' }, { id: 'or2', kind: 'openrouter' }]);
   assert.equal(t.get('claude'), undefined);
   assert.deepEqual([t.get('or1'), t.get('or2')], ['1', '2']);
+  // ACP agents: only the same agent twice.
+  const a = kindTags([{ id: 'kiro', kind: 'acp', agent: 'kiro' }, { id: 'cursor', kind: 'acp', agent: 'cursor' }, { id: 'kiro-2', kind: 'acp', agent: 'kiro' }]);
+  assert.deepEqual([a.get('kiro'), a.get('cursor'), a.get('kiro-2')], ['1', undefined, '2']);
 });

@@ -1,13 +1,14 @@
 // What a model lets the person set besides the model itself (T3 Code's option descriptors, the same shape): a select
 // (Reasoning levels, Service tier, Context window) or a switch (Fast mode, Ultracode). Claude's come from the table
-// below (copied from T3 Code's model manifest, MIT); Codex reports its own per model (`model/list`, providers.ts).
+// below (copied from T3 Code's model manifest, MIT); Codex reports its own per model (`model/list`, providers.ts), ACP
+// agents theirs as session config options (server/acpagents.ts `sessionOptions`).
 // The picker (web/ModelPicker.tsx) shows Reasoning and the other selects in its right column and Speed and Ultracode in
 // its bottom bar; a task keeps its picks in `Task.traits`. Shared with the server (runner.ts reads the picks). Tested.
 
 /** `isDefault`: what a task gets without a pick (the provider's recommended level, shown with a Recommended badge). */
 export type OptionChoice = { id: string; label: string; description?: string; isDefault?: boolean };
 export type OptionDescriptor =
-  | { id: string; label: string; description?: string; type: 'select'; options: OptionChoice[]; promptInjectedValues?: string[]; native?: string }
+  | { id: string; label: string; description?: string; type: 'select'; options: OptionChoice[]; promptInjectedValues?: string[]; native?: string; role?: 'reasoning' }
   | { id: string; label: string; description?: string; type: 'boolean' };
 
 /** A task's picks: descriptor id → choice id or on/off. A missing id means the model's default. */
@@ -97,7 +98,8 @@ export function validTraits(options: OptionDescriptor[], traits: Traits | undefi
   return out;
 }
 
-export const reasoningOf = (options: OptionDescriptor[]) => options.find((d) => d.type === 'select' && REASONING_IDS.includes(d.id));
+/** `role: 'reasoning'`: an ACP agent's thought_level option under its own id (Kiro's `effortLevel`). */
+export const reasoningOf = (options: OptionDescriptor[]) => options.find((d) => d.type === 'select' && (d.role === 'reasoning' || REASONING_IDS.includes(d.id)));
 export const columnOptions = (options: OptionDescriptor[]) => options.filter((d) => !BAR_IDS.includes(d.id));
 export const barOptions = (options: OptionDescriptor[]) => options.filter((d) => BAR_IDS.includes(d.id));
 

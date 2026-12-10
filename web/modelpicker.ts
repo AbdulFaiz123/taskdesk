@@ -14,10 +14,12 @@ export const SHOWN = 8;
 const AUTO_ROW: PickRow = { kind: 'model', provider: 'auto', id: 'auto', label: 'Automatic' }; // i18n-ignore: translated where shown
 
 /** Providers of the same kind (two OpenRouter keys, several custom endpoints) share a logo; each gets a small number. */
-export function kindTags(ps: { id: string; kind: string }[]): Map<string, string> {
+export function kindTags(ps: { id: string; kind: string; agent?: string }[]): Map<string, string> {
   const out = new Map<string, string>();
+  // ACP agents of different agents have logos of their own: only the same agent twice gets a number.
+  const key = (x: { kind: string; agent?: string }) => (x.kind === 'acp' ? `acp:${x.agent ?? ''}` : x.kind);
   for (const p of ps) {
-    const same = ps.filter((x) => x.kind === p.kind);
+    const same = ps.filter((x) => key(x) === key(p));
     if (same.length > 1) out.set(p.id, String(same.indexOf(p) + 1));
   }
   return out;

@@ -713,7 +713,7 @@ const sameTraits = (a: Traits | undefined, b: Traits | undefined) => {
 async function taskOptions(task: Task): Promise<OptionDescriptor[]> {
   const p = getProvider(task.provider);
   if (p.kind === 'claude') return claudeOptions(task.model);
-  return (await providerModels(p).catch(() => [])).find((m) => m.id === task.model)?.options ?? [];
+  return (await providerModels(p, task.owner).catch(() => [])).find((m) => m.id === task.model)?.options ?? [];
 }
 
 export function register(router: Router) {

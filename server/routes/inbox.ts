@@ -49,7 +49,7 @@ export async function draftModel(person: string | null, auto: AutoDraft = autoOf
   const id = auto.provider && providers.some((p) => p.id === auto.provider) ? auto.provider : defaultProvider(person, providers).provider;
   const p = getProvider(id);
   if (auto.model && (!auto.provider || auto.provider === id)) return { provider: p.id, model: auto.model };
-  const listed = p.models.length ? p.models : await providerModels(p).then((m) => m.map((x) => x.id), () => [] as string[]);
+  const listed = p.models.length ? p.models : await providerModels(p, person).then((m) => m.map((x) => x.id), () => [] as string[]);
   return { provider: p.id, model: cheapModelOf(p.kind, listed, p.kind === 'openrouter' ? openModel('cheap') : undefined) ?? 'sonnet' };
 }
 
