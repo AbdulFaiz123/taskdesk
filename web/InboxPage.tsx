@@ -42,7 +42,8 @@ import { RemindDialog } from "./dialogs.tsx";
 import { HtmlMail, TextMail } from "./MailBody.tsx";
 import { LabelPicker, type MailLabel } from "./MailLabels.tsx";
 import { SlackMessage, SlackPlace, useSlackEmoji } from "./SlackBody.tsx";
-import { emojify, toggleReaction } from "./slackview.ts";
+import { SlackCompose } from "./SlackCompose.tsx";
+import { emojify, toggleReaction, toSlackText, type Member } from "./slackview.ts";
 import type { SlackView } from "../kit/lib/slackview.mjs";
 import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
 
@@ -1085,6 +1086,10 @@ export function InboxThreadPane(props: {
   const [mail, setMail] = useState<Map<string, MailMsg> | null>(null);
   // A Slack conversation as it looks in Slack (SlackBody.tsx), read when it opens.
   const [slack, setSlack] = useState<SlackView | null>(null);
+  // Slack's compose: "also send to the channel", and the workspace's people a send turns @Names into mentions with.
+  const [broadcast, setBroadcast] = useState(false);
+  const slackMembers = useRef<Member[]>([]);
+  const onSlackMembers = useCallback((m: Member[]) => (slackMembers.current = m), []);
   const [compose, setCompose] = useState<Compose>({ mode: "all" });
   const [fwdText, setFwdText] = useState("");
   // The thread's Gmail labels (STARRED, Label_…) from the mail read, changed at once by S and L; and their names.
@@ -1113,6 +1118,7 @@ export function InboxThreadPane(props: {
     setUnfold(false);
     setMail(null);
     setSlack(null);
+    setBroadcast(false);
     setLabels(null);
     setLabeling(false);
     setCompose({ mode: "all" });
@@ -1236,8 +1242,10 @@ export function InboxThreadPane(props: {
     if (!text) return flash(tr("Nothing to send: write a reply or ask the agent for a draft."));
     setDirty(false);
     setPosting(true);
-    const how = isMail ? { mode: compose.mode, msg: compose.msg, ...(compose.edited ? { to: compose.to, cc: compose.cc } : {}) } : undefined;
-    api.inboxSend(t.id, text, how).then(
+    const how = isMail ? { mode: compose.mode, msg: compose.msg, ...(compose.edited ? { to: compose.to, cc: compose.cc } : {}) } : isSlack && broadcast ? { broadcast: true } : undefined;
+    // Slack: "@Name" of a known person goes out as a real mention, &, < and > escaped as Slack wants.
+    const people = [...Object.entries(slack?.people ?? {}).map(([id, p]) => ({ id, name: p.name, full: p.full })), ...slackMembers.current];
+    api.inboxSend(t.id, isSlack ? toSlackText(text, people) : text, how).then(
       (r) => {
         setPosting(false);
         // Gmail and Slack answer with the result at once; other channels hand it to the agent ("sending").
@@ -1246,10 +1254,11 @@ export function InboxThreadPane(props: {
         // The conversation stays open: the sent message shows in it (J or Esc moves on).
         if (r) setFull(r);
         setCompose({ mode: "all" });
+        setBroadcast(false);
       },
       (e: Error) => (setPosting(false), flash(e.message)),
     );
-  }, [t, draft, source, flash, tr, compose, fwdText, isMail, full, mail]);
+  }, [t, draft, source, flash, tr, compose, fwdText, isMail, full, mail, isSlack, broadcast, slack]);
   const saveDraft = useCallback(() => {
     if (!t || !dirty) return;
     const old = t.draft?.text ?? null;
@@ -1776,6 +1785,20 @@ export function InboxThreadPane(props: {
             onBlur={saveDraft}
             rows={Math.min(18, Math.max(3, draft.split("\n").length + 1))}
           />
+          )}
+          {isSlack && !fwd && (
+            <SlackCompose
+              box={box}
+              text={draft}
+              setText={(v) => (setDraft(v), setDirty(true))}
+              threadId={t.id}
+              view={slack}
+              emoji={slackEmoji}
+              thread={t.ext.includes(":") || !!target}
+              broadcast={broadcast}
+              setBroadcast={setBroadcast}
+              onMembers={onSlackMembers}
+            />
           )}
           <div className="ib-draft-acts">
             <Button variant="primary" size="sm" disabled={fwd ? posting || !cTo.includes("@") : sending || !draft.trim()} onClick={sendIt} tip={tr("Send · ⌘↵")} kbd="⌘↵">

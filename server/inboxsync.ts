@@ -65,12 +65,12 @@ export const sendsInCode = (s: InboxSource) => !!s.connector && (s.channel === '
 // the text and does not see the address (an injected mail could otherwise redirect the reply).
 // The person's own compose (Reply, Reply all, Forward, recipients they typed) comes as `how`; only the route's person
 // path passes it (agents cannot call Send).
-export type SendHow = { mode?: 'reply' | 'all' | 'forward'; msg?: string; to?: string; cc?: string; files?: unknown };
+export type SendHow = { mode?: 'reply' | 'all' | 'forward'; msg?: string; to?: string; cc?: string; files?: unknown; /** Slack: also send to the channel */ broadcast?: unknown };
 export function sendInput(t: Pick<InboxThread, 'ext' | 'messages'>, s: InboxSource, text: string, how: SendHow = {}): SendInput {
   const base = { channel: s.channel, connector: s.connector, account: s.account, text };
   if (s.channel === 'slack') {
     const r = slackReplyTarget(t);
-    return { ...base, channelId: r.channel, threadTs: r.threadTs };
+    return { ...base, channelId: r.channel, threadTs: r.threadTs, ...(how.broadcast === true ? { broadcast: true } : {}) };
   }
   const own = (v: unknown) => (typeof v === 'string' && v.trim() ? v.replace(/[\r\n]+/g, ' ').trim().slice(0, 2000) : undefined);
   const mode = how.mode === 'reply' || how.mode === 'forward' ? how.mode : undefined;
@@ -136,6 +136,23 @@ export async function slackReactInCode(person: string | null, t: Pick<InboxThrea
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
+}
+
+/** The workspace's people for @mentions (the kit caches them a day; here 10 minutes per channel). */
+const memberCache = new Map<string, { at: number; v: SlackView }>();
+export async function slackMembersInCode(person: string | null, s: InboxSource): Promise<SlackView> {
+  if (s.channel !== 'slack' || !s.connector) return { ok: false, unsupported: true };
+  const key = `${person ?? ''}|${s.id}`;
+  const hit = memberCache.get(key);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.v;
+  let v: SlackView;
+  try {
+    v = (await kit(person, { slack: { op: 'members', connector: s.connector, account: s.account } })) as SlackView;
+  } catch (e) {
+    v = { ok: false, error: (e as Error).message };
+  }
+  if (v.ok) memberCache.set(key, { at: Date.now(), v });
+  return v;
 }
 
 /** The person's own Gmail action on a thread (star, unstar, trash, untrash, labels), in code. The thread view's

@@ -91,6 +91,14 @@ A Slack conversation looks like in Slack (`web/SlackBody.tsx`, pure rules in `we
 - Read state: opening or closing a DM or group DM marks it read in Slack up to its newest message (`conversations.mark`, see "The Inbox mirrors the real mailbox"). A thread in a channel stays as it is: Slack's API has no call to mark one thread read, and `conversations.mark` on the channel would mark every other message of it read too.
 - Avatars, app icons and custom emoji are public addresses on Slack's CDN: the server signs them for the person and the page loads them through the image proxy (`slackForView` in `server/slackview.ts`, `server/mailimg.ts`), so Slack's CDN never sees the person's browser. Anything not https is dropped.
 
+## Answering in Slack
+
+The reply box of a Slack conversation works like Slack's (`web/SlackCompose.tsx`, pure rules in `web/slackview.ts`):
+
+- @ opens the workspace's people (↑↓, ↵ or Tab picks, Esc closes): the conversation's own people first, then everyone of the workspace (`GET /api/inbox/threads/:id/slack-members`, `members` in `kit/lib/slackview.mjs`: `users.list` without deleted users, apps and Slackbot, up to 3000, cached a day per workspace; avatars through the image proxy). The pick stays "@Name" in the box and becomes a real mention (`<@U…>`) when it is sent (`toSlackText`); @here, @channel and @everyone become Slack's own; `&`, `<` and `>` are escaped.
+- ⌘B, ⌘I and ⌘⇧X wrap the selection in `*`, `_` and `~`. While the text has Slack formatting, a preview under the box shows how it will look.
+- "Also send to #channel" (a thread reply only): the reply shows in the channel too (`reply_broadcast`, `broadcast` of the send route; off after each send).
+
 ## Drafts and Send
 
 - The agent writes a draft (`draft: {text, note?, to?}`); `note` says in one line what it used.

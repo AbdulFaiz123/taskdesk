@@ -816,7 +816,8 @@ async function sendSlack(s, c, { fetcher }) {
     const r = await fetcher(`${SLACK}chat.postMessage`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'content-type': 'application/x-www-form-urlencoded; charset=utf-8' },
-      body: new URLSearchParams({ channel: s.channelId, thread_ts: s.threadTs, text: s.text, unfurl_links: 'false' }),
+      // "Also send to the channel": the person's own pick in the compose (a thread reply shown in the channel too).
+      body: new URLSearchParams({ channel: s.channelId, thread_ts: s.threadTs, text: s.text, unfurl_links: 'false', ...(s.broadcast ? { reply_broadcast: 'true' } : {}) }),
       signal: AbortSignal.timeout(20_000),
     })
     const j = await r.json().catch(() => null)
