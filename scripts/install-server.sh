@@ -523,7 +523,7 @@ native_install() {
   [ "$NATIVE_GO" != none ] && [ -x "$NATIVE_GO" ] || { warn "no Go for $name: the Node version stays in use"; return 0; }
   tmp=$(mktemp /usr/local/libexec/.$name.XXXXXX) log=$(mktemp)
   if (cd "$APP/native/go" && GOTOOLCHAIN=local GOWORK=off GOFLAGS=-mod=readonly GOCACHE="$cache/build" GOPATH="$cache/gopath" CGO_ENABLED=0 \
-      "$NATIVE_GO" build -trimpath -ldflags='-s -w' -o "$tmp" "./cmd/$name") >"$log" 2>&1; then
+      "$NATIVE_GO" build -trimpath -buildvcs=false -ldflags='-s -w' -o "$tmp" "./cmd/$name") >"$log" 2>&1; then
     if cmp -s "$tmp" "/usr/local/libexec/$name"; then rm -f "$tmp"; ok "/usr/local/libexec/$name (Go, unchanged)"
     elif chown root:root "$tmp" && chmod 0755 "$tmp" && mv -f "$tmp" "/usr/local/libexec/$name"; then ok "/usr/local/libexec/$name (Go)"
     else rm -f "$tmp"; warn "could not install $name"; fi
