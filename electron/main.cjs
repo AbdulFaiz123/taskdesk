@@ -31,6 +31,7 @@ const cuaDriver = require('./cuadriver.cjs');
 const serverVersion = require('./serverversion.cjs');
 const linux = require('./linux.cjs');
 const mesh = require('./mesh.cjs');
+const oauthListen = require('./oauthcallback.cjs');
 const joinhandover = require('./joinhandover.cjs');
 const setupClaim = require('./setupclaim.cjs');
 const setupPageMod = require('./setuppage.cjs');
@@ -331,6 +332,62 @@ ipcMain.handle('approval:close', async (e, raw) => {
   // Only Chrome's app window can be closed from here; a tab of the default browser stays for the person to close.
   if (!script || !platform.findChrome()) return false;
   return (await osa(script)) !== null;
+});
+// A connector's sign-in on a server reached through its Taskdesk network: the browser cannot open the server's name
+// there, so this app receives the provider's answer on a one-shot loopback listener (oauthcallback.cjs) and hands it to
+// the server over the network. Null without the network: the browser comes back to the server's own name then.
+let oauthWait = null;
+let oauthSeq = 0;
+// The last listener's port: the next sign-in tries it first, so the kit keeps its client for the same redirect.
+let oauthPort = 0;
+const stopOauthWait = () => (oauthSeq++, oauthWait?.close(), (oauthWait = null));
+ipcMain.handle('oauth-callback:start', async (e, raw) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const connector = String(raw || '');
+  if (!MESH || !oauthListen.CONNECTOR_NAME.test(connector)) return null;
+  stopOauthWait();
+  const seq = oauthSeq;
+  const w = await oauthListen.listen({
+    connector,
+    port: oauthPort,
+    finish: async (url) => {
+      const r = await fetch(`${URL}/api/logins/finish`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-taskdesk': '1', ...meshHeaders() },
+        body: JSON.stringify({ name: connector, url }),
+        signal: AbortSignal.timeout(60_000),
+      });
+      const j = await r.json().catch(() => ({}));
+      return r.ok ? { ok: j.ok === true, error: j.error || '' } : { ok: false, error: j.error || `The server answered ${r.status}.` };
+    },
+    done: (result) => {
+      if (oauthWait === w) oauthWait = null;
+      if (!win || win.isDestroyed()) return;
+      if (win.isMinimized()) win.restore();
+      win.show();
+      win.webContents.send('oauth-callback:done', result);
+    },
+  });
+  // Another start or a cancel came while this one opened: it is not wanted any more.
+  if (seq !== oauthSeq) {
+    w.close();
+    return null;
+  }
+  oauthWait = w;
+  oauthPort = w.port;
+  return { redirect: w.redirect };
+});
+// The server started the sign-in with the listener's address: only the answer with its state counts.
+ipcMain.handle('oauth-callback:expect', (e, authorizeUrl) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  const state = oauthListen.stateOf(authorizeUrl);
+  if (!oauthWait || !state) return false;
+  oauthWait.expect(state);
+  return true;
+});
+ipcMain.handle('oauth-callback:cancel', (e) => {
+  if (!fromTaskdesk(e)) throw new Error('not allowed');
+  stopOauthWait();
 });
 // Chrome's Secure DNS in "secure" mode (a public resolver, no fallback) cannot find a tailnet name (*.ts.net is not in
 // public DNS): the approval window then stays empty. Say so once per app start, with the setting that fixes it.
@@ -2376,7 +2433,7 @@ app.whenReady().then(async () => {
     openProtocol(linux.protocolUrl(process.argv));
   }
 });
-app.on('before-quit', () => (quitGuard.begin('quit'), dict?.quit(), cua?.stop(), computer?.stop(), stopMesh(), local?.stop(), allowProc?.kill('SIGTERM')));
+app.on('before-quit', () => (quitGuard.begin('quit'), stopOauthWait(), dict?.quit(), cua?.stop(), computer?.stop(), stopMesh(), local?.stop(), allowProc?.kill('SIGTERM')));
 // app.exit() (every restart: a join, Change Server, a new port) skips before-quit: the helper gets its SIGTERM here, so
 // it never outlives the app holding its port and node (the app that starts again needs both).
 process.on('exit', () => {

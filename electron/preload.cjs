@@ -90,6 +90,17 @@ const calls = {
   // Approval cards: open the passkey page of another site in a small window, and close it after the approval.
   openApproval: (url) => ipcRenderer.invoke('approval:open', String(url)),
   closeApproval: (url) => ipcRenderer.invoke('approval:close', String(url)),
+  // A connector's sign-in on a server's Taskdesk network: this app receives the provider's answer on 127.0.0.1 and hands
+  // it to the server (oauthcallback.cjs). Start answers { redirect } or null (not on the network); Expect names the
+  // sign-in the server started (its authorize address) so only that answer counts.
+  oauthCallbackStart: (name) => ipcRenderer.invoke('oauth-callback:start', String(name)),
+  oauthCallbackExpect: (url) => ipcRenderer.invoke('oauth-callback:expect', String(url)),
+  oauthCallbackCancel: () => ipcRenderer.invoke('oauth-callback:cancel'),
+  onOAuthCallbackDone: (cb) => {
+    const on = (_e, r) => cb(r);
+    ipcRenderer.on('oauth-callback:done', on);
+    return () => ipcRenderer.removeListener('oauth-callback:done', on);
+  },
   // The page's language (web/i18n.ts, at start and on every change): the app's menus and dialogs follow it (i18n.cjs).
   setLanguage: (lang) => ipcRenderer.send('app:lang', String(lang)),
 };
