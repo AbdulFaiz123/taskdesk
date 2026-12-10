@@ -1,24 +1,27 @@
-// ⇧A on a shared server: Models. One quiet list: what new tasks use, then one section per vendor (Claude accounts,
-// Google, OpenAI, open source; vendors.ts), all as equals: only sections with something in them, ready ones first,
-// then by name (`vendorOrder`). Each row shows its name, a status and the one usage that limits it where
-// the plan reports one (Claude, Antigravity); everything else sits in the
-// row's ⋯ menu (order, sharing, key, edit, remove). One "Add" button adds any of them, Claude in the same list.
+// ⇧A on a shared server: Models. The head (Add provider · A on the right), what new tasks use, then Providers: one
+// section per vendor (Claude accounts, Google, OpenAI, open source; vendors.ts), all as equals: only sections with
+// something in them, ready ones first, then by name (`vendorOrder`). Each provider and account is a ProviderCard, the
+// same card as on a computer (AccountSwitch): its status badge, plan, status line and usage bars, and its ⋯ menu
+// (order, cap, sharing, key, edit, remove). Your subscriptions below. One Add button adds any of them, Claude too.
 import { I } from './icons.tsx';
-import { type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, type KeyboardEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { record } from './undo.ts';
 import { api, logoKey, signsIn, urlEditable, type Model, type ProviderKind, type ProviderStatus, type RouteMode, type TeamAccount, type Use } from './api.ts';
 import { SubscriptionOrder, type OrderHandle } from './SubscriptionOrder.tsx';
-import { AddProvider, KIND_INFO, resetText } from './dialogs.tsx';
+import { KIND_INFO, UsageBars, WinBars, resetText } from './dialogs.tsx';
+import { ProviderCard } from './ProviderCard.tsx';
+import { ProviderWizard } from './ProviderWizard.tsx';
 import { Logo } from './Logo.tsx';
 import { ModelPicker } from './ModelPicker.tsx';
 import { AUTO_PICK, isAutoPick, modelName, modelsUseRev, refreshModels, seedModels, setCachedUse, useModels } from './Models.tsx';
 import { AddAccount, Sharing, typing, useKeys } from './Team.tsx';
 import { amAdmin, moveInOrder, myId, sortByRank } from './team.ts';
 import { CloseButton, Surface } from './surface.tsx';
-import { RowMenu, type Item } from './RowMenu.tsx';
+import { rowMenuOpen, type Item } from './RowMenu.tsx';
 import { t, useT } from './i18n.ts';
-import { NO_PROVIDER, byVendor, fullest, providerGroups, providerLimit, vendorOrder, type Section, type Win } from './vendors.ts';
-import { Badge, Button, Menu, MenuSep, Notice, Progress, Segmented } from "./ui.tsx";
+import { NO_PROVIDER, byVendor, providerGroups, providerLimit, providerWins, vendorOrder, type Section } from './vendors.ts';
+import { Badge, Button, Notice, Segmented } from "./ui.tsx";
+import { SetTitle } from './Settings.tsx';
 
 /** Automatic's modes (server/modelroute.ts, RouteMode). */
 const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
@@ -26,36 +29,6 @@ const ROUTE_MODE_INFO: Record<RouteMode, { label: string; tip: string }> = {
   balanced: { label: 'Balanced', tip: 'The fast model only when the router is sure the task is small; in doubt the strong one (Opus, the most capable GPT, Gemini Pro)' }, // i18n-ignore: translated where shown
   quality: { label: 'Quality', tip: 'Every task on the strong model (Opus, the most capable GPT, Gemini Pro)' }, // i18n-ignore: translated where shown
 };
-
-/** The one usage that limits now: the fullest window, as a bar; every window in the tooltip (`head` first). `caps`: a
- * usage cap per window name (%), drawn as a mark on the bar of that window. */
-function UsageBar({ wins, head, caps }: { wins: Win[]; head?: string; caps?: Record<string, number | null | undefined> }) {
-  const tr = useT();
-  const w = fullest(wins);
-  if (!w) return <span className="mrow-usage" />;
-  const pct = Math.max(0, Math.min(100, Math.round(w.pct)));
-  const cap = caps?.[w.name] ?? null;
-  const lines = wins.map((x) => `${caps?.[x.name] ? tr('{name}: {pct} % used (cap {cap} %)', { name: tr(x.name), pct: Math.round(x.pct), cap: caps[x.name] ?? '' }) : tr('{name}: {pct} % used', { name: tr(x.name), pct: Math.round(x.pct) })}${x.resetsAt ? `, ${resetText(x.resetsAt)}` : ''}`);
-  return (
-    <span className="mrow-usage" title={[head, ...lines].filter(Boolean).join('\n')}>
-      <Progress className="mbar" size="sm" value={pct} tone={pct >= 90 || (cap && pct >= cap) ? 'bad' : 'neutral'}>
-        {cap ? <i className="mbar-cap" style={{ left: `${cap}%` }} /> : null}
-      </Progress>
-      <span className="mrow-pct">
-        {pct} % · {tr(w.name)}
-      </span>
-    </span>
-  );
-}
-
-/** A Claude account's 5-hour and weekly windows (an account with only a weekly limit shows no 5-hour one). */
-function Usage({ a }: { a: TeamAccount }) {
-  const tr = useT();
-  const u = a.usage;
-  if (!u) return <span className="mrow-usage muted">{a.hasToken ? tr('not checked yet') : ''}</span>;
-  const wins = [u.noFiveHour ? null : u.fiveHour ? { name: '5 h', ...u.fiveHour } : null, u.sevenDay ? { name: 'week', ...u.sevenDay } : null].filter(Boolean) as Win[];
-  return <UsageBar wins={wins} caps={{ '5 h': a.cap?.fiveHour, week: a.cap?.sevenDay }} />;
-}
 
 /** The text of an account's usage cap, e.g. "5 h 80 % · week 90 %"; empty when it has none. */
 const capText = (cap: TeamAccount['cap']) =>
@@ -126,8 +99,7 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const [sharing, setSharing] = useState<string | null>(null);
   const [capFor, setCapFor] = useState<string | null>(null);
   const [adding, setAdding] = useState<{ again?: TeamAccount } | null>(null);
-  const [addKind, setAddKind] = useState<ProviderKind | null>(null);
-  const [addOpen, setAddOpen] = useState(false);
+  const [addKind, setAddKind] = useState<ProviderKind | 'any' | null>(null);
   const [picker, setPicker] = useState(false);
   const [keyFor, setKeyFor] = useState<string | null>(null);
   const [keyValue, setKeyValue] = useState('');
@@ -136,7 +108,6 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const [mode, setMode] = useState<RouteMode>('balanced');
   const admin = amAdmin();
   const me = myId();
-  const addRef = useRef<HTMLSpanElement>(null);
   const orderRef = useRef<OrderHandle>(null);
 
   const loadProviders = useCallback(() => {
@@ -176,12 +147,6 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
     });
     api.saveSettings({ routeMode: m }).then(() => onSaved(tr('Automatic: {mode}.', { mode: tr(ROUTE_MODE_INFO[m].label) })), (e) => (setMode(was), fail(e)));
   };
-  useEffect(() => {
-    if (!addOpen) return;
-    const off = (e: MouseEvent) => !addRef.current?.contains(e.target as Node) && setAddOpen(false);
-    document.addEventListener('mousedown', off);
-    return () => document.removeEventListener('mousedown', off);
-  }, [addOpen]);
 
   const usable = sortByRank((accounts ?? []).filter((a) => a.mayUse));
   const notShared = (accounts ?? []).filter((a) => !a.mayUse);
@@ -191,11 +156,6 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   const sections: Shown[] = vendorOrder([
     ...((accounts ?? []).length ? [{ id: 'claude' as const, label: 'Claude', ready: usable.length > 0, list: [] }] : []),
     ...byVendor(others).map(({ vendor, providers: list }) => ({ id: vendor.id, label: tr(vendor.label), ready: list.some((p) => p.ready), list })),
-  ]);
-  // The Add list: Claude among the vendors, by name.
-  const addSections = vendorOrder([
-    { id: 'claude' as const, label: 'Claude', ready: false, kinds: [] as typeof KIND_INFO },
-    ...byVendor(KIND_INFO).map(({ vendor, providers: kinds }) => ({ id: vendor.id, label: vendor.label, ready: false, kinds })),
   ]);
   const current = use ?? cached.use;
   const fail = (e: unknown) => setError((e as Error).message);
@@ -257,11 +217,11 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
   };
 
   useKeys((e) => {
-    if (adding || addKind) return false;
+    if (adding || addKind || rowMenuOpen()) return false;
     if (e.key === 'Escape') return (typing() ? (document.activeElement as HTMLElement).blur() : onClose(), true);
     if (typing()) return false;
-    // A (and N, its old key for a provider) opens the one Add list.
-    if (e.key === 'a' || e.key === 'n') return (setAddOpen(true), true);
+    // A (and N, its old key for a provider) opens the add-provider wizard (Claude among the others).
+    if (e.key === 'a' || e.key === 'n') return (setAddKind('any'), true);
     if (e.key === 'm') return (setPicker(true), true);
     if (e.key === 'o') return (orderRef.current?.toggle(), true);
     if (e.key === 'r') return (load(true), true);
@@ -295,19 +255,22 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       ...(canManage ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeAccount(a) }] : []),
     ];
     return (
-      <div key={a.id} className={`mrow ${a.mayUse ? '' : 'off'}`}>
-        <div className="mrow-main">
-          <Logo kind="claude" size={16} />
-          <span className="mrow-name">{a.name}</span>
-          {st && <span className={`badge ${st.tone}`}>{st.text}</span>}
-          <span className="mrow-fill" />
-          {a.mayUse && !a.problem && <Usage a={a} />}
-          <RowMenu label={a.name} items={items} />
-        </div>
-        {a.problem && <div className="mrow-note bad">{a.problem}</div>}
+      <ProviderCard
+        key={a.id}
+        off={!a.mayUse}
+        current={!!a.active}
+        logo={<Logo kind="claude" />}
+        name={a.name}
+        badges={st ? <Badge tone={st.tone || undefined}>{st.text}</Badge> : a.mayUse ? <Badge tone="ok">{tr('Ready')}</Badge> : null}
+        sub={[a.org, a.plan, a.cap ? tr('Usage cap ({cap})', { cap: capText(a.cap) }) : ''].filter(Boolean).join(' · ')}
+        note={a.problem ?? (a.mayUse && !a.usage && a.hasToken ? tr('not checked yet') : undefined)}
+        noteBad={!!a.problem}
+        bars={a.mayUse && !a.problem && a.usage ? <UsageBars usage={a.usage} /> : undefined}
+        items={items}
+      >
         {capFor === a.id && <CapForm a={a} onCancel={() => setCapFor(null)} onSave={(cap) => saveCap(a, cap)} />}
         {admin && sharing === a.id && <Sharing a={a} onSaved={() => load()} onError={setError} onChange={(c) => setAccounts((l) => l?.map((x) => (x.id === a.id ? { ...x, ...c } : x)) ?? l)} />}
-      </div>
+      </ProviderCard>
     );
   };
 
@@ -327,29 +290,26 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
       ...(p.key ? [{ label: p.ready ? tr('Replace key') : tr('Enter key'), run: () => (setKeyFor(p.id), setKeyValue('')) }] : []),
       ...(admin ? [{ label: tr('Remove'), danger: true, confirm: tr('Click again to remove'), run: () => removeProvider(p) }] : []),
     ];
+    const count = models.filter((m) => m.provider === p.id).length;
+    const statusLine = [p.status, count && !/\bmodels?\b/i.test(p.status) ? (count === 1 ? tr('1 model') : tr('{n} models', { n: count })) : ''].filter(Boolean).join(' · ');
     return (
-      <div key={p.id} className="mrow">
-        <div className="mrow-main">
-          <Logo kind={logoKey(p)} size={16} />
-          <span className="mrow-name">{p.name}</span>
-          {p.name !== kindLabel && <span className="muted small">{tr(kindLabel ?? "")}</span>}
-          <span className={`badge ${st.tone}`}>{st.text}</span>
-          <span className="mrow-fill" />
-          {groups.length === 1 ? <UsageBar wins={groups[0].wins} head={p.status} /> : <span className="mrow-usage muted small">{p.status}</span>}
-          <RowMenu label={p.name} items={items} />
-        </div>
-        {groups.length > 1 && (
-          <div className="mrow-subs">
-            {groups.map((g) => (
-              <div key={g.group} className="mrow-sub">
-                <span className="mrow-sub-name">{g.group}</span>
-                {g.limited && <Badge tone="bad">{g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}</Badge>}
-                <span className="mrow-fill" />
-                <UsageBar wins={g.wins} />
-              </div>
-            ))}
-          </div>
-        )}
+      <ProviderCard
+        key={p.id}
+        current={use?.provider === p.id}
+        logo={<Logo kind={logoKey(p)} />}
+        name={p.name}
+        badges={
+          <>
+            <Badge tone={st.tone}>{st.text}</Badge>
+            {groups.length > 1 && groups.filter((g) => g.limited).map((g) => <Badge key={g.group} tone="bad">{g.group} · {g.limitedUntil ? tr('Limited · {reset}', { reset: resetText(g.limitedUntil) }) : tr('Limited')}</Badge>)}
+          </>
+        }
+        sub={p.name !== kindLabel && kindLabel ? tr(kindLabel) : undefined}
+        note={statusLine}
+        noteBad={!p.ready}
+        bars={p.ready ? <WinBars wins={providerWins(p.usage)} /> : undefined}
+        items={items}
+      >
         {keyFor === p.id && (
           <div className="mrow-form team-keyform">
             <input
@@ -412,44 +372,24 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
             </div>
           </div>
         )}
-      </div>
+      </ProviderCard>
     );
   };
 
   return (
-    <Surface onClose={onClose} className="acct-dialog models-page">
-      <div className="mpage-head">
-        <h2>{tr('AI models')}</h2>
-        <span className="mrow-fill" />
-        <button type="button" className={`btn sm ghost ${loading ? 'busy' : ''}`} onClick={() => !loading && load(true)} data-tip={tr('Check the usage again · R')}>
-          {loading ? <span className="spin sm" /> : <I.refresh />} {tr('Refresh')}
-        </button>
-        <span className="rowmenu" ref={addRef}>
-          <Button variant="primary" size="sm" aria-haspopup="menu" aria-expanded={addOpen} onClick={() => setAddOpen((o) => !o)} tip={tr('Add an AI provider · A')}>
-            <I.plus /> {tr('Add')}
+    <Surface onClose={onClose} className="acct-dialog models-page pcards-page">
+      {/* The head like T3 Code's provider settings: title and what the page does on the left, Refresh and the one
+          primary action, Add provider (A), on the right; it wraps under the text on a narrow window. */}
+      <SetTitle title={tr('AI models')} sub={tr('New tasks run on the account or provider you pick.')}>
+        <span className="pcards-head-acts">
+          <Button variant="ghost" size="sm" className={loading ? 'busy' : undefined} icon={loading ? <span className="spin sm" /> : <I.refresh />} onClick={() => !loading && load(true)} tip={tr('Check the usage again · R')}>
+            {tr('Refresh')}
           </Button>
-          {addOpen && (
-            <Menu as="span" className="rowmenu-list">
-              {addSections.map((sec, i) => (
-                <span key={sec.id} className="menu-group">
-                  {i > 0 && <MenuSep />}
-                  {sec.id === 'claude' ? (
-                    <button type="button" role="menuitem" onClick={() => (setAddOpen(false), setAdding({}))}>
-                      <Logo kind="claude" size={14} /> {tr('Claude account')}
-                    </button>
-                  ) : (
-                    sec.kinds.map((k) => (
-                      <button key={k.kind} type="button" role="menuitem" onClick={() => (setAddOpen(false), setAddKind(k.kind))}>
-                        <Logo kind={k.kind} size={14} /> {tr(k.label)}
-                      </button>
-                    ))
-                  )}
-                </span>
-              ))}
-            </Menu>
-          )}
+          <Button variant="primary" size="sm" icon={<I.plus />} kbd="A" onClick={() => setAddKind('any')} tip={tr('Add an AI provider or agent · A')}>
+            {tr('Add provider')}
+          </Button>
         </span>
-      </div>
+      </SetTitle>
 
       <div className="mrow mrow-default">
         <div className="mrow-main">
@@ -480,8 +420,6 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
         )}
       </div>
 
-      <SubscriptionOrder ref={orderRef} providers={providers} claudeReady={usable.length > 0} rev={providers} onSaved={onSaved} onError={fail} />
-
       {error && <Notice tone="danger" inline>{error}</Notice>}
 
       {!accounts && !error && (
@@ -489,28 +427,39 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
           <div className="mrow skel"><span className="skel-line w40" /></div>
         </div>
       )}
-      {sections.map((sec) =>
-        sec.id === 'claude' ? (
-          <div key="claude" className="mgroup">
-            <div className="mgroup-head">
-              Claude <span className="muted">· {tr('tasks use the first account with room')}</span>
-            </div>
-            {usable.map((a, i) => accountRow(a, i))}
-            {notShared.map((a) => accountRow(a, -1))}
+      <div className="pcards-title">{tr('Providers')}</div>
+      <div className="pcards">
+        {sections.map((sec) =>
+          sec.id === 'claude' ? (
+            <Fragment key="claude">
+              <div className="acct-section pcards-vendor">
+                <span>
+                  Claude <span className="muted">· {tr('tasks use the first account with room')}</span>
+                </span>
+              </div>
+              {usable.map((a, i) => accountRow(a, i))}
+              {notShared.map((a) => accountRow(a, -1))}
+            </Fragment>
+          ) : (
+            <Fragment key={sec.id}>
+              <div className="acct-section pcards-vendor">{sec.label}</div>
+              {sec.list.map(providerRow)}
+              {sec.list.some((p) => p.kind === 'openrouter') && <p className="acct-note">{tr("Hosted open models run on other companies' servers. Keep customer data out of tasks on them.")}</p>}
+            </Fragment>
+          ),
+        )}
+        {accounts && !sections.length && (
+          <div className="pcard pcard-empty">
+            <span className="acct-note">{tr(NO_PROVIDER)}</span>
+            <Button variant="primary" size="sm" icon={<I.plus />} kbd="A" onClick={() => setAddKind('any')}>
+              {tr('Add provider')}
+            </Button>
           </div>
-        ) : (
-          <div key={sec.id} className="mgroup">
-            <div className="mgroup-head">{sec.label}</div>
-            {sec.list.map(providerRow)}
-            {sec.list.some((p) => p.kind === 'openrouter') && <p className="mgroup-note">{tr("Hosted open models run on other companies' servers. Keep customer data out of tasks on them.")}</p>}
-          </div>
-        ),
-      )}
-      {accounts && !sections.length && (
-        <div className="mgroup">
-          <div className="mrow muted">{tr(NO_PROVIDER)}</div>
-        </div>
-      )}
+        )}
+      </div>
+
+      <SubscriptionOrder section ref={orderRef} providers={providers} claudeReady={usable.length > 0} rev={providers} onSaved={onSaved} onError={fail} />
+
       {adding && (
         <AddAccount
           again={adding.again}
@@ -525,16 +474,13 @@ export function ModelsPage({ onClose, onSaved, onSignIn }: { onClose: () => void
 
 
       {addKind && (
-        <AddProvider
-          initialKind={addKind}
-          onClose={() => setAddKind(null)}
-          onAdded={(p) => {
+        <ProviderWizard
+          initialKind={addKind === 'any' ? undefined : addKind}
+          onClose={() => {
             setAddKind(null);
             providersChanged();
-            // The next step at once: the sign-in with the person's own subscription, else their own key.
-            if (!p.ready && onSignIn && p.loginCommand && signsIn(p)) signIn(p);
-            else if (!p.ready && p.key) (setKeyFor(p.id), setKeyValue(''));
           }}
+          onAdded={providersChanged}
         />
       )}
 

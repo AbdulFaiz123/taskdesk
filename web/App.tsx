@@ -80,6 +80,7 @@ import { Avatar } from "./Team.tsx";
 import { AccountRow } from "./AccountRow.tsx";
 import { getLang, langOf, serverText, setLang, t as tr, useLang, type Lang, uiLocale, whenAt } from "./i18n.ts";
 import { ModelsPage } from "./ModelsPage.tsx";
+import { ProviderWizard } from "./ProviderWizard.tsx";
 import { UsagePage } from "./Usage.tsx";
 import { LoadPage } from "./Load.tsx";
 import { Logins, SIGNIN_CHANNEL, SIGNIN_POPUP, popupFor } from "./Logins.tsx";
@@ -400,6 +401,8 @@ export function App() {
   const [help, setHelp] = useState(false);
   // Report a bug (web/BugReport.tsx): open with its picture, taken before the dialog shows.
   const [report, setReport] = useState<ReportOpen | null>(null);
+  // The add-provider wizard (ProviderWizard.tsx), from ⌘K and the model picker's +.
+  const [addingProvider, setAddingProvider] = useState(false);
   const openReport = useCallback(async (o: { task?: string | null; offer?: string | null; kind?: "bug" | "idea" } = {}) => {
     const desktopShot = !!(window as Window & { taskdeskApp?: { capture?: unknown } }).taskdeskApp?.capture;
     // The desktop app pictures the whole window, so the dialog waits for it; the web draws the page without the dialog.
@@ -3894,11 +3897,11 @@ export function App() {
       {
         id: "add-provider",
         label: tr("Add a provider…"),
-        hint: tr("Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio"),
+        hint: tr("Claude, Google Antigravity, OpenAI Codex, OpenRouter, Ollama, LM Studio, Kiro, Cursor, Gemini CLI and other coding agents"),
         group: "Taskdesk",
-        // Multiplayer: ⇧A shows the team's Claude accounts; P opens the providers, where A adds one.
-        keys: mp ? "⇧ A, P, A" : "⇧ A, A",
-        run: () => (mp ? setProviders(true) : setAccounts(true)),
+        // The wizard at once; in Settings › Models (⇧A) A opens the same.
+        keys: "⇧ A, A",
+        run: () => setAddingProvider(true),
       },
       {
         id: "update",
@@ -6269,6 +6272,7 @@ export function App() {
         </SidePane>
       )}
       {help && <Help server={server} caps={caps} whatsapp={waOn} onClose={() => setHelp(false)} />}
+      {addingProvider && <ProviderWizard onClose={() => (setAddingProvider(false), void refreshModels())} />}
       {report && (
         <BugReport
           open={report}

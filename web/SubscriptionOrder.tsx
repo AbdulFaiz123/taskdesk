@@ -122,7 +122,7 @@ export const SubscriptionOrder = forwardRef<
   if (ready.length < 2) return null;
   return (
     <>
-      {section && <div className="acct-section">{tr("Your subscriptions")}</div>}
+      {section && <div className="pcards-title">{tr("Your subscriptions")}</div>}
       <div className="mgroup">
         {!section && <div className="mgroup-head">{tr("Your subscriptions")}</div>}
         <div className="mrow">
