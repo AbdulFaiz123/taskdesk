@@ -303,6 +303,17 @@ export function App() {
   // The WhatsApp chat (the Personal Assistant) opens from Bots only: never in the lists, Needs you or counts.
   // Side chats (web/sidechats.ts) are tabs of their main task: its row stands for them.
   const tasks = useMemo(() => forLists(tasksAll.filter((t) => !t.channel || (t.channel === "inbox" && t.listed))), [tasksAll]);
+  // An Inbox row's mark (InboxList `markOf`): the session's own row mark once the person wrote to it (`listed`), the same
+  // as in the task lists (the wave while it works, "?" when it is their turn); none for an untouched or archived session.
+  const inboxMark = useCallback(
+    (id: string) => {
+      const t = tasksAll.find((x) => x.id === id);
+      if (!t?.listed || t.status === "archived") return null;
+      const m = rowMark(t, viewOf(t, Date.now()), needsYou(t));
+      return m === "archived" || m === "idle" ? null : m;
+    },
+    [tasksAll],
+  );
   const [loaded, setLoaded] = useState(false);
   // Tab and open task survive a reload (a new UI build reloads the page): the person stays where they were.
   const [tabRaw, setTab] = useState<View>(() => {
@@ -5415,6 +5426,7 @@ export function App() {
       now={now}
       onOpen={(id) => go({ page: "inbox", thread: id })}
       flash={flash}
+      markOf={inboxMark}
     />
   ) : todosPage && !(phone && phoneTab === "todos") ? (
     <IssuesPage tasks={tasks} multi={mp} onOpenTask={todoProps.onOpen} flash={flash} onBack={() => closePage("todos")} onBeside={() => showSide()} />

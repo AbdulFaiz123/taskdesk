@@ -4,7 +4,8 @@
 // R edits it, A asks the agent about the thread, J/K the next and previous thread. The rules are in inbox-rules.ts.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, type InboxAuto, type ProviderStatus } from "./api.ts";
-import { I } from "./icons.tsx";
+import { I, RowMark } from "./icons.tsx";
+import type { RowMark as RowMarkKind } from "./rowstatus.ts";
 import { Button, Chip, Empty, IconButton, Notice, Segmented, Select } from "./ui.tsx";
 import { ago, Md } from "./md.tsx";
 import {
@@ -187,6 +188,9 @@ export function InboxList(props: {
   now: number;
   onOpen: (id: string) => void;
   flash: Flash;
+  /** The mark of a conversation's session the person wrote to (`listed`): the same mark as in the task lists, so a
+   *  row shows its agent at work after the person's message, and their turn again when it waits. Null: no mark. */
+  markOf?: (task: string) => RowMarkKind | null;
 }) {
   const { data, now, flash } = props;
   const tr = useT();
@@ -348,6 +352,7 @@ export function InboxList(props: {
             const head = g && g !== lastGroup ? ((lastGroup = g), g) : null;
             const s = byId.get(t.source);
             const last = t.messages.at(-1);
+            const mark = t.task ? props.markOf?.(t.task) : null;
             return (
               <div key={t.id} className={`ib-row-wrap ${leaving.has(t.id) ? "leaving" : ""}`}>
                 {head && <div className="ib-group">{head}</div>}
@@ -361,6 +366,7 @@ export function InboxList(props: {
                   <SrcBadge s={s} small />
                   <span className="ib-who">{who(t)}</span>
                   <span className="ib-line">
+                    {mark && <RowMark mark={mark} />}
                     {rowTag(t, view, tr)}
                     <span className="ib-subj">{t.subject || (last && readable(last.text).replace(/\s+/g, " ").slice(0, 120)) || tr("Conversation")}</span>
                     <span className="ib-pv">— {rowLine(t, last)}</span>

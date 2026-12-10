@@ -55,7 +55,7 @@ Each conversation's agent decides where it belongs, every time it works on it: N
 
 ## The page
 
-- The list: one thin line per conversation (channel logo, sender, a pill only when something is going on, subject, the summary in gray, time; ✓ and snooze on hover), grouped Needs you, Drafts ready, Handled by the agent, FYI.
+- The list: one thin line per conversation (channel logo, sender, a pill only when something is going on, subject, the summary in gray, time; ✓ and snooze on hover), grouped Needs you, Drafts ready, Handled by the agent, FYI. A conversation whose session you wrote to also shows that session's mark before the subject, the same as in the task lists: the wave while its agent works on your message, "?" when it is your turn again.
 - A conversation: the subject big on top, the messages as one stack like Superhuman (`foldThread` in `web/inbox-rules.ts`: the newest message and the ones not answered yet open, older ones one line each, a long run folded into "N more messages"; chats show every message), and the draft right under it as the reply (To, the text, Send ⌘↵, Shorter, More formal, Other changes).
 
 ## Drafts and Send
