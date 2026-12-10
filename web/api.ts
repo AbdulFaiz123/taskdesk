@@ -778,7 +778,7 @@ const rawApi = {
   passwordImportFromComputer: (slug: string, macPath: string, mac?: string, format?: string) => call<{ added: number; updated: number; failed: number; skipped: number }>('POST', '/api/passwords/import', { slug, macPath, mac, format }),
   /** Import from your computer (server/routes/computerimport.ts): the person's own click only (403 for agents). */
   importComputer: () => call<ImportComputerState>('GET', '/api/import-computer'),
-  importComputerScan: (mac?: string) => call<ImportScan>('POST', '/api/import-computer/scan', { mac }),
+  importComputerScan: (mac?: string, passwords?: boolean) => call<ImportScan>('POST', '/api/import-computer/scan', { mac, ...(passwords ? { passwords: true } : {}) }),
   importComputerRun: (parts: ImportPartId[], passwords?: { path: string; vault: string }, mac?: string) => call<{ results: ImportResult[]; summary: string; computer: ImportComputerInfo }>('POST', '/api/import-computer/run', { parts, passwords, mac }),
   /** Opens the import list (Settings › Import from your computer) in the person's open windows. Agents may call it (the setup checklist's `import` item); the import itself stays the person's click. Server only. */
   openImportComputer: () => call<{ ok: boolean; note: string }>('POST', '/api/import-computer/open', {}),
@@ -1171,6 +1171,8 @@ export type ImportPart = {
   vaults?: { slug: string; name: string }[];
   /** Connectors: what each local connector that is not a tested recipe would start on the server. */
   runs?: string[];
+  /** Passwords: a "Look for an export file" button ('again': "Look again"); on a Mac macOS asks for each folder then. */
+  look?: 'first' | 'again';
 };
 export type ImportScan = { computer: ImportComputerInfo; at: number; parts: ImportPart[] };
 export type ImportResult = { id: ImportPartId; state: 'done' | 'skipped' | 'failed'; detail: string };
