@@ -11,6 +11,7 @@ import { answeredToDone, applyMirror, autoOf, markMirrored, readInbox, retireAge
 import { getTask } from './store.ts';
 import { send } from './runner.ts';
 import { kitJson } from './kit.ts';
+import { slackView, type SlackView, type SlackViewInput } from '../kit/lib/slackview.mjs';
 import { getPerson, isMultiplayer, listPeople } from './people.ts';
 import type { InboxSource } from '../web/inbox-rules.ts';
 
@@ -50,6 +51,7 @@ async function kit(person: string | null, input: Record<string, unknown>): Promi
   if (input.mirror) return mirrorAction(input.mirror as MirrorInput);
   if (input.mail) return readMail(input.mail as MailInput);
   if (input.gmail) return gmailAction(input.gmail as Parameters<typeof gmailAction>[0]);
+  if (input.slack) return slackView(input.slack as SlackViewInput);
   return input.list ? readable() : runSync(input as { sources: SyncSource[] });
 }
 
@@ -96,6 +98,31 @@ export async function readMailInCode(person: string | null, t: Pick<InboxThread,
     while (mailCache.size > 40) mailCache.delete(mailCache.keys().next().value as string);
   }
   return v;
+}
+
+/** A Slack conversation as it looks in Slack (names, avatars, files, reactions, custom emoji), read when the person
+ *  opens it (docs/inbox.md, "Reading Slack"). Kept a short while per thread and its newest message, like the mail. */
+const slackCache = new Map<string, { at: number; v: SlackView }>();
+export async function readSlackInCode(person: string | null, t: Pick<InboxThread, 'id' | 'ext' | 'messages'>, s: InboxSource, fresh = false): Promise<SlackView> {
+  if (s.channel !== 'slack' || !s.connector) return { ok: false, unsupported: true };
+  const key = `${person ?? ''}|${t.id}|${t.messages.length}|${t.messages.at(-1)?.id ?? ''}`;
+  const hit = slackCache.get(key);
+  if (!fresh && hit && Date.now() - hit.at < MAIL_TTL) return hit.v;
+  let v: SlackView;
+  try {
+    v = (await kit(person, { slack: { op: 'read', connector: s.connector, account: s.account, ext: t.ext } })) as SlackView;
+  } catch (e) {
+    v = { ok: false, error: (e as Error).message };
+  }
+  if (v.ok) {
+    slackCache.set(key, { at: Date.now(), v });
+    while (slackCache.size > 40) slackCache.delete(slackCache.keys().next().value as string);
+  }
+  return v;
+}
+/** Forgets the cached view of one thread (after the person's own change in Slack, e.g. a reaction). */
+export function forgetSlackView(person: string | null, threadId: string): void {
+  for (const k of [...slackCache.keys()]) if (k.startsWith(`${person ?? ''}|${threadId}|`)) slackCache.delete(k);
 }
 
 /** The person's own Gmail action on a thread (star, unstar, trash, untrash, labels), in code. The thread view's

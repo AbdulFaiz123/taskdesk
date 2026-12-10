@@ -40,6 +40,9 @@ import { getLang, langLocale, t as tMod, useT, useTN, whenAt } from "./i18n.ts";
 import { RemindDialog } from "./dialogs.tsx";
 import { HtmlMail, TextMail } from "./MailBody.tsx";
 import { LabelPicker, type MailLabel } from "./MailLabels.tsx";
+import { SlackMessage, SlackPlace, useSlackEmoji } from "./SlackBody.tsx";
+import { emojify } from "./slackview.ts";
+import type { SlackView } from "../kit/lib/slackview.mjs";
 import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
 
 type MailMsg = NonNullable<Awaited<ReturnType<typeof api.inboxMail>>["messages"]>[number];
@@ -220,6 +223,7 @@ export function InboxList(props: {
   const { data, now, flash } = props;
   const tr = useT();
   const tn = useTN();
+  const slackEmoji = useSlackEmoji(!!data?.sources.some((x) => x.channel === "slack"));
   // The view and the channel filter survive opening a conversation and coming back (this device, `kept`).
   const [view, setView] = useKept<InboxView | "channels">("inbox:view", "inbox");
   const [source, setSource] = useKept<string | null>("inbox:source", null);
@@ -385,7 +389,7 @@ export function InboxList(props: {
                   <span className="ib-line">
                     {mark && <RowMark mark={mark} />}
                     {rowTag(t, view, tr)}
-                    <span className="ib-subj">{t.subject || (last && readable(last.text).replace(/\s+/g, " ").slice(0, 120)) || tr("Conversation")}</span>
+                    <span className="ib-subj">{(s?.channel === "slack" && t.subject ? emojify(t.subject, slackEmoji) : t.subject) || (last && readable(last.text).replace(/\s+/g, " ").slice(0, 120)) || tr("Conversation")}</span>
                     <span className="ib-pv">— {rowLine(t, last)}</span>
                   </span>
                   <span className="ib-time">{view === "snoozed" && t.snoozeUntil ? tr("until {when}", { when: time(t.snoozeUntil, now) }) : time(lastAt(t), now)}</span>
@@ -806,6 +810,8 @@ export function InboxThreadPane(props: {
   const [unfold, setUnfold] = useState(false);
   // Mail as it looks (HTML, recipients, attachments), read from Gmail when the thread opens; null until then.
   const [mail, setMail] = useState<Map<string, MailMsg> | null>(null);
+  // A Slack conversation as it looks in Slack (SlackBody.tsx), read when it opens.
+  const [slack, setSlack] = useState<SlackView | null>(null);
   const [compose, setCompose] = useState<Compose>({ mode: "all" });
   const [fwdText, setFwdText] = useState("");
   // The thread's Gmail labels (STARRED, Label_…) from the mail read, changed at once by S and L; and their names.
@@ -824,6 +830,7 @@ export function InboxThreadPane(props: {
     return viewThreads(data.threads, k === "channels" ? "inbox" : k, now, s && data.sources.some((x) => x.id === s) ? s : null);
   }, [data.threads, data.sources, now]);
   const source = data.sources.find((s) => s.id === (full ?? brief)?.source);
+  const slackEmoji = useSlackEmoji(source?.channel === "slack");
 
   useEffect(() => {
     setDirty(false);
@@ -832,6 +839,7 @@ export function InboxThreadPane(props: {
     setOpened(new Set());
     setUnfold(false);
     setMail(null);
+    setSlack(null);
     setLabels(null);
     setLabeling(false);
     setCompose({ mode: "all" });
@@ -857,6 +865,15 @@ export function InboxThreadPane(props: {
       live = false;
     };
   }, [id, isMail, msgCount]);
+  const isSlack = source?.channel === "slack" && !!source.connector;
+  useEffect(() => {
+    if (!isSlack || !msgCount) return;
+    let live = true;
+    api.inboxSlack(id).then((r) => live && r.ok && setSlack(r), () => {});
+    return () => {
+      live = false;
+    };
+  }, [id, isSlack, msgCount]);
   // The agent's reply box focuses itself when its chat opens; in the Inbox the keys belong to the thread first
   // (J/K, E, H, ⌘↵). A click into the agent's box still types there.
   useEffect(() => {
@@ -1207,6 +1224,21 @@ export function InboxThreadPane(props: {
         </article>
       );
     }
+    const sm = slack?.messages?.find((x) => x.id === m.id);
+    if (sm && slack)
+      return (
+        <SlackMessage
+          key={m.id}
+          m={sm}
+          view={slack}
+          emoji={slackEmoji}
+          className={`ib-msg ${m.fromMe ? "me" : ""} ${m.depth ? "reply" : ""} ${target?.id === m.id ? "target" : ""}`}
+          time={timeFull(m.at, now)}
+          title={new Date(m.at).toLocaleString(loc())}
+          fallback={<Avatar name={m.from} me={m.fromMe} />}
+          youLabel
+        />
+      );
     return (
     <article key={m.id} className={`ib-msg ${m.fromMe ? "me" : ""} ${m.depth ? "reply" : ""} ${target?.id === m.id ? "target" : ""}`}>
       <Avatar name={m.from} me={m.fromMe} />
@@ -1319,7 +1351,7 @@ export function InboxThreadPane(props: {
       )}
       <div className="ib-msgs">
         <div className="ib-thread-title">
-          <h2>{t.subject || t.people.join(", ") || tr("Conversation")}</h2>
+          <h2>{(isSlack && t.subject ? emojify(t.subject, slackEmoji) : t.subject) || t.people.join(", ") || tr("Conversation")}</h2>
           <span className="ib-thread-sub muted">
             <SrcBadge s={source} small />
             {source ? sourceName(source) : ""}
@@ -1344,6 +1376,7 @@ export function InboxThreadPane(props: {
             <span className="ib-spark" aria-hidden>✦</span> {readable(t.summary)}
           </div>
         )}
+        {slack && <SlackPlace view={slack} thread={t.ext.includes(":")} />}
         {!full && <p className="muted ib-known">{tr("Loading the whole conversation…")}</p>}
         <div className={`ib-stack ${chat ? "flat" : ""}`}>
           {fold.map((f) =>
@@ -1512,11 +1545,12 @@ export function InboxThreadPane(props: {
 export function InboxNoSession({ id, data, flash }: { id: string; data: InboxState; flash: Flash }) {
   const tr = useT();
   const t = data.threads.find((x) => x.id === id);
+  const slackEmoji = useSlackEmoji(data.sources.some((x) => x.id === t?.source && x.channel === "slack"));
   const [busy, setBusy] = useState(false);
   const model = data.auto?.resolved?.model;
   return (
     <div className="ib-nosession-wrap">
-      <header className="ib-nosession-head">{t?.subject || t?.people.join(", ") || tr("Conversation")}</header>
+      <header className="ib-nosession-head">{(t?.subject ? emojify(t.subject, slackEmoji) : "") || t?.people.join(", ") || tr("Conversation")}</header>
       <div className="ib-nosession">
       <div className="empty-ico">
         <I.message />

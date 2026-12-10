@@ -607,6 +607,7 @@ const rawApi = {
   inboxGmail: (threadId: string, op: 'star' | 'unstar' | 'trash' | 'untrash' | 'labels', change?: { add?: string[]; remove?: string[] }) => call<{ ok: boolean }>('POST', `/api/inbox/threads/${threadId}/gmail`, { op, ...change }),
   inboxLabels: (threadId: string, fresh = false) => call<{ ok: boolean; labels?: { id: string; name: string; color?: string }[]; error?: string }>('GET', `/api/inbox/threads/${threadId}/labels${fresh ? '?fresh=1' : ''}`),
   inboxMail: (threadId: string) => call<{ ok: boolean; labels?: string[]; messages?: { id: string; html?: string; images?: Record<string, string>; text?: string; from: string; to?: string; cc?: string; files: { name: string; size: number; mime: string }[] }[]; error?: string; unsupported?: boolean }>('GET', `/api/inbox/threads/${threadId}/mail`),
+  inboxSlack: (threadId: string, fresh = false) => call<import('../kit/lib/slackview.mjs').SlackView>('GET', `/api/inbox/threads/${threadId}/slack${fresh ? '?fresh=1' : ''}`),
   inboxSent: (threadId: string, result: { messageId?: string; url?: string } | { error: string }) => call<InboxThread>('POST', `/api/inbox/threads/${threadId}/sent`, result),
   inboxRemoveThread: (threadId: string) => call<{ ok: boolean }>('DELETE', `/api/inbox/threads/${threadId}`),
   /** `cards`: also my done cards' to-dos (they are issues too; older phone apps leave them out). */

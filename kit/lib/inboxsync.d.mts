@@ -29,3 +29,4 @@ export type GmailOp = 'star' | 'unstar' | 'trash' | 'untrash' | 'labels' | 'list
 export type GmailLabel = { id: string; name: string; color?: string };
 export function gmailChange(a: { op: GmailOp; add?: string[]; remove?: string[] }): { addLabelIds?: string[]; removeLabelIds?: string[] } | null;
 export function gmailAction(a: { connector?: string; account?: string; ext?: string; op: GmailOp; add?: string[]; remove?: string[] }, opts?: { fetcher?: typeof fetch; dir?: string }): Promise<{ ok: boolean; labels?: GmailLabel[]; error?: string; unsupported?: boolean }>;
+export const connectorsOf: (dir?: string) => Record<string, { recipe?: string; env?: Record<string, string> }>;

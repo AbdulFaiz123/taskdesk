@@ -53,6 +53,7 @@ test('gmailThread: the whole thread, own mail marked, the whole Gmail inbox mirr
 })
 
 test('slackText, slackHits, slackConversations', () => {
+  assert.equal(s.slackPlain('Plan *Friday* _x_ snake_case ~old~ 2*3*4'), 'Plan Friday x snake_case old 2*3*4')
   assert.equal(s.slackText('hi <@U2> see <https://example.com|this> in <#C1|general> &amp; more', { U2: 'Tim' }), 'hi @Tim see this (https://example.com) in #general & more')
   const im = { id: 'D1', is_im: true }
   const ch = { id: 'C1', name: 'eng' }

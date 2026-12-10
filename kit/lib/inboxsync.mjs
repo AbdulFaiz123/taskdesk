@@ -26,7 +26,7 @@ const MAX_TEXT = 6000
 
 // ---- shared ----
 
-const connectorsOf = (dir = CONFIG_DIR) => readJson(path.join(dir, 'connectors.json'), { connectors: {} }).connectors ?? {}
+export const connectorsOf = (dir = CONFIG_DIR) => readJson(path.join(dir, 'connectors.json'), { connectors: {} }).connectors ?? {}
 
 async function getJson(fetcher, url, token, init = {}) {
   const r = await fetcher(url, { ...init, headers: { Authorization: `Bearer ${token}`, ...(init.headers ?? {}) }, signal: AbortSignal.timeout(20_000) })
@@ -436,9 +436,9 @@ export const MIRROR_FETCH_FIRST = 10
 
 // ---- Slack ----
 
-const SLACK = 'https://slack.com/api/'
+export const SLACK = 'https://slack.com/api/'
 
-async function slackCall(fetcher, token, method, params = {}) {
+export async function slackCall(fetcher, token, method, params = {}) {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)]))
   const j = await getJson(fetcher, `${SLACK}${method}?${qs}`, token)
   if (!j?.ok) throw new Error(`Slack ${method}: ${j?.error ?? 'failed'}`)
@@ -456,6 +456,11 @@ export function slackText(text, names = {}) {
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&amp;/g, '&')
+}
+
+/** Slack's *bold*, _italic_ and ~strike~ markers taken out (for a subject line; pure). */
+export function slackPlain(text) {
+  return String(text ?? '').replace(/(?<![\p{L}\p{N}*_~])([*_~])(?!\s)([^*_~\n]*?[^\s*_~])\1(?![\p{L}\p{N}*_~])/gu, '$2')
 }
 
 /** The thread a search hit belongs to: thread_ts from its permalink, else none. */
@@ -525,7 +530,7 @@ async function slackNames(fetcher, token, team, ids) {
   return cache
 }
 
-const slackToken = c => {
+export const slackToken = c => {
   const v = c.env?.SLACK_MCP_XOXP_TOKEN ?? c.env?.SLACK_USER_TOKEN ?? ''
   const t = fill(String(v), n => getSecret(n) ?? '')
   if (!t) throw new Error('the Slack key is not stored: Settings › Connectors › Replace key')
@@ -569,13 +574,13 @@ export async function syncSlack(src, c, { fetcher = fetch, now = Date.now() } = 
     const r = cv.thread
       ? await slackCall(fetcher, token, 'conversations.replies', { channel: cv.channel.id, ts: cv.thread, limit: 50 })
       : await slackCall(fetcher, token, 'conversations.history', { channel: cv.channel.id, limit: 20 })
-    const msgs = (r.messages ?? []).filter(m => m.ts && (m.text || m.files))
+    const msgs = (r.messages ?? []).filter(m => m.ts && (m.text || m.files || m.attachments?.length))
     // A DM: the sub-thread replies of its newest messages too (Slack's history leaves them out), so an answer given in
     // a thread shows under its message and the DM counts as answered.
     if (!cv.thread)
       for (const root of msgs.filter(m => Number(m.reply_count) > 0).sort((a, b) => Number(b.ts) - Number(a.ts)).slice(0, DM_THREADS)) {
         const rr = await slackCall(fetcher, token, 'conversations.replies', { channel: cv.channel.id, ts: root.ts, limit: 50 })
-        for (const m of rr.messages ?? []) if (m.ts && m.ts !== root.ts && (m.text || m.files) && !msgs.some(x => x.ts === m.ts)) msgs.push(m)
+        for (const m of rr.messages ?? []) if (m.ts && m.ts !== root.ts && (m.text || m.files || m.attachments?.length) && !msgs.some(x => x.ts === m.ts)) msgs.push(m)
       }
     raw.push({ cv, msgs })
   }
@@ -599,14 +604,14 @@ export function slackThread(cv, msgs, me, names, teamUrl = '') {
     from: m.user ? names[m.user] ?? m.user : m.username || m.bot_profile?.name || 'Bot',
     fromMe: m.user === me,
     at: Math.round(Number(m.ts) * 1000),
-    text: clip(slackText(m.text, names)) || (m.files?.length ? `[${m.files.length} file${m.files.length > 1 ? 's' : ''}]` : ''),
+    text: clip(slackText(m.text, names)) || clip((m.attachments ?? []).map(a => slackText([a.pretext, a.title, a.text || a.fallback].filter(Boolean).join('\n'), names)).join('\n\n')) || (m.files?.length ? `[${m.files.length} file${m.files.length > 1 ? 's' : ''}]` : ''),
     ...(cv.thread && m.ts !== cv.thread ? { reply: cv.thread } : !cv.thread && m.thread_ts && m.thread_ts !== m.ts ? { reply: m.thread_ts } : {}),
   }))
   const people = [...new Set(messages.filter(m => !m.fromMe).map(m => m.from))].slice(0, 10)
   const ch = cv.channel
   const root = cv.thread ? msgs.find(m => m.ts === cv.thread) : null
   const where = ch.is_im ? `${people[0] ?? 'DM'} (DM)` : ch.is_mpim ? 'Group DM' : `#${ch.name ?? ch.id}`
-  const subject = root ? `${where}: ${slackText(root.text, names).split('\n')[0].slice(0, 80)}` : where
+  const subject = root ? `${where}: ${slackPlain(slackText(root.text, names).split('\n')[0]).slice(0, 80)}` : where
   // Only apps wrote (Linear, Sentry, a CI bot): FYI, no session, like automatic mail.
   const others = msgs.filter(m => m.user !== me)
   const auto = others.length > 0 && others.every(m => (m.user ? names[`bot:${m.user}`] : m.bot_id || m.subtype === 'bot_message')) // a person's message sent through an app has bot_id too
@@ -994,6 +999,8 @@ export async function runSync(input, { fetcher = fetch, dir = CONFIG_DIR, now = 
   if (input?.mirror) return mirrorAction(input.mirror, { fetcher, dir })
   if (input?.mail) return readMail(input.mail, { fetcher, dir })
   if (input?.gmail) return gmailAction(input.gmail, { fetcher, dir })
+  // The Slack thread view and the person's own Slack actions (kit/lib/slackview.mjs).
+  if (input?.slack) return (await import('./slackview.mjs')).slackView(input.slack, { fetcher, dir })
   const conns = connectorsOf(dir)
   const results = []
   // One deadline for the whole run, so several Gmail accounts together stay within the server's time for the kit.
