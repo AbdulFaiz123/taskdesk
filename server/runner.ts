@@ -761,6 +761,9 @@ type Run = {
   engine?: { snap: () => EngineSnap | null };
   /** The drain is letting go of this session (detach): it goes on in its relay and here after the restart. */
   detaching?: boolean;
+  /** The turn's own message for the agent (with the messages no session read before it), without the cards still
+   *  open: kept for the next turn when this one never started a session (`unreadTurn`). */
+  first?: Pushed;
   /** When readSession last got a message (the detach waits until the SDK has handed on what it read). */
   lastMsgAt?: number;
   /** Claude Code's last word on a message it did not take (`system/informational` with `prompt_submit_outcome`). */
@@ -1363,7 +1366,11 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
   const open = !command && (answers || (by === 'system' && !text.includes(STILL_OPEN))) ? stillOpen(task.id) : '';
   // The person's Mac has been away longer than the grace: the turn runs on the server (the handover below).
   if (failOverAllowed(task) && !macConnected(task.owner ?? null) && macFailoverIn(macAwayFor(task.owner ?? null)) === 0) task = moveToServer(task.id) ?? task;
-  let message = task.incognito ? text : text + note + open + kept.map((n) => `\n\n${n}`).join('');
+  const keptText = kept.map((n) => `\n\n${n}`).join('');
+  let message = task.incognito ? text : text + note + open + keptText;
+  // What the agent reads of this turn without the cards still open (those are told again in every turn): kept when no
+  // session starts (`unreadTurn`).
+  let own = task.incognito ? text : text + note + keptText;
   const provider = getProvider(task.provider);
   const removed = !!task.provider && provider.id !== task.provider;
   // Fresh scheduled runs (WorkflowJob.fresh): the run and its own follow-ups go on in the run's session. The person
@@ -1385,6 +1392,17 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     task = { ...task, sessionId: fr.sessionId, lastUuid: fr.lastUuid, resumeAt: null, ...(fr.model && provider.kind === 'claude' ? { model: fr.model } : {}) };
   } else {
     if (runModel && provider.kind === 'claude') task = { ...task, model: runModel };
+    // Messages no session read (a turn that found no usable account, `unreadTurn`): the agent reads them first, e.g. the
+    // person's answer to a card while every account was at its limit, before "Continue where you stopped".
+    const unread = command || explain ? [] : (getTask(task.id)?.unread ?? []);
+    if (unread.length) {
+      updateTask(task.id, { unread: [] });
+      const first = unread.map((u) => u.text).join('\n\n');
+      message = `${first}\n\n${message}`;
+      own = `${first}\n\n${own}`;
+      evIds = [...unread.flatMap((u) => u.evIds), ...evIds];
+    }
+    if (!command && !explain) run.first = { text: own, evIds };
     const since = getTask(task.id)?.freshSince;
     if (since && !task.incognito) {
       updateTask(task.id, { freshSince: null });
@@ -1509,6 +1527,15 @@ function taskOwner(task: Pick<Task, 'id' | 'owner'>): Person {
 
 /** The error of a turn that found no usable Claude account: the task waits like at a usage limit (afterTurn). */
 const NO_ACCOUNT = 'has no Claude account Taskdesk can use (⇧A).';
+
+/** The turn ended before any session started because no account was usable: the agent read none of its messages. */
+const unreadTurn = (outcome: TurnOutcome) => !outcome.aborted && !!outcome.error?.endsWith(NO_ACCOUNT);
+
+/** Messages no session read: the next turn of the task hands them to the agent before its own message (runTurn). */
+function keepUnread(taskId: string, msgs: Pushed[]) {
+  const add = msgs.filter((m) => m.text.trim());
+  if (add.length) updateTask(taskId, { unread: [...(getTask(taskId)?.unread ?? []), ...add] });
+}
 
 /** The login of a turn as env (single-user: into the session's env as today) and the account id. */
 async function turnLogin(owner: Person | null, task: Task): Promise<{ env: Record<string, string>; account: string | null }> {
@@ -3224,6 +3251,9 @@ async function settleTurn(taskId: string, run: Run) {
   // After "Send now" only the messages sent now start the turn; the ones queued after them stay queued in it.
   const pending = sentNow && !outcome.aborted ? [...run.inbox.late] : run.inbox.left();
   const queuedLater = sentNow && !outcome.aborted ? [...run.inbox.held, ...run.inbox.unread.values()] : [];
+  // No session started (no usable account): the agent read nothing of this turn. Its message and the ones that came
+  // meanwhile wait for the turn that goes on after the limit (runTurn reads them first), never only in the chat.
+  if (unreadTurn(outcome)) keepUnread(taskId, [...(run.first ? [run.first] : []), ...pending]);
   if (pending.length && (outcome.aborted || outcome.error)) run.inbox.settle();
   // A rewind point the CLI could not go on from (not in the session any more): the next turn goes on from the end.
   if (outcome.error && getTask(taskId)?.resumeAt) {
