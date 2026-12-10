@@ -138,7 +138,6 @@ test('views, order, snooze and neighbours', () => {
   assert.throws(() => rules.cleanState('open'));
   assert.equal(rules.cleanLevel(undefined), 1);
   assert.throws(() => rules.cleanLevel(5));
-  assert.ok(rules.snoozeChoices(Date.now()).every((c) => c.until > Date.now()));
 });
 
 test('Slack sub-threads show under the message they answer', () => {
@@ -518,4 +517,49 @@ test('a reply that only turns on the person\'s choice gets the likeliest draft, 
   assert.match(note, /other answer into its \\"note\\"|other answer into its "note"/);
   assert.match(note, /nothing goes out before Tim presses Send/);
   assert.match(note, /cannot answer alone \(a fact only Tim knows, a price, contract or legal promise, missing access\)/);
+});
+
+test('a conversation and its session go together: Done and Archive, snooze and Later, both ways', async () => {
+  const { pairSessions } = await import('./routes/inbox.ts');
+  const { createTask, updateTask } = await import('./store.ts');
+  pairSessions();
+  const src = (await api('POST', '/api/inbox/sources', { channel: 'telegram', account: 'pair' })).body.source;
+  inbox.upsertThread(null, { source: src.id, ext: 'pair1', people: ['Ann'], messages: [{ id: 'pair1a', from: 'Ann', at: 10, text: 'Hi' }] });
+  const t = () => inbox.readInbox(null).threads.find((x) => x.ext === 'pair1')!;
+  const task = createTask({ prompt: 'x', cwd: dir, channel: 'inbox', title: 'Ann' } as never);
+  inbox.linkThreadTask(null, t().id, task.id);
+  updateTask(task.id, { status: 'input' }); // seen once
+
+  // Snooze in the Inbox: the session gets the same reminder; removing it removes both.
+  const until = Date.now() + 3_600_000;
+  await api('POST', `/api/inbox/threads/${t().id}`, { snoozeUntil: until });
+  assert.equal(getTask(task.id)!.remindAt, until);
+  await api('POST', `/api/inbox/threads/${t().id}`, { snoozeUntil: null });
+  assert.equal(getTask(task.id)!.remindAt ?? null, null);
+
+  // Later on the session: the conversation is snoozed to the same time; the reminder fires: both are back.
+  const later = Date.now() + 7_200_000;
+  updateTask(task.id, { remindAt: later });
+  assert.equal(t().snoozeUntil, later);
+  updateTask(task.id, { remindAt: null });
+  assert.equal(t().snoozeUntil, undefined);
+  assert.equal(t().unread, true);
+
+  // Archive on the session: the conversation is Done; Unarchive brings it back.
+  updateTask(task.id, { status: 'archived' });
+  assert.equal(t().state, 'done');
+  updateTask(task.id, { status: 'input' });
+  assert.equal(t().state, 'needs');
+
+  // Done in the Inbox archives the session; back from Done brings it back.
+  await api('POST', `/api/inbox/threads/${t().id}`, { state: 'done' });
+  assert.equal(getTask(task.id)!.status, 'archived');
+  await api('POST', `/api/inbox/threads/${t().id}`, { state: 'needs' });
+  assert.equal(getTask(task.id)!.status, 'input');
+
+  // Snoozing a Done conversation: the session comes out of the archive with the reminder, the thread stays snoozed.
+  await api('POST', `/api/inbox/threads/${t().id}`, { state: 'done' });
+  await api('POST', `/api/inbox/threads/${t().id}`, { snoozeUntil: until });
+  assert.equal(getTask(task.id)!.remindAt, until);
+  assert.equal(t().snoozeUntil, until);
 });

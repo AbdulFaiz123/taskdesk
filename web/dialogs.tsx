@@ -1187,7 +1187,18 @@ function presets(nowMs: number): { label: string; at: number }[] {
   ];
 }
 
-export function RemindDialog({ title, current, onPick, onClear, onClose }: { title: string; current: number | null; onPick: (at: number) => void; onClear: () => void; onClose: () => void }) {
+/** H everywhere: a task's reminder, and the Inbox's snooze (InboxPage.tsx) with its own `heading`, `lede` and clear row. */
+export function RemindDialog({ title, current, onPick, onClear, onClose, heading, lede, clear }: {
+  title: string;
+  current: number | null;
+  onPick: (at: number) => void;
+  onClear: () => void;
+  onClose: () => void;
+  /** English keys, translated here; default: the task's reminder. */
+  heading?: string;
+  lede?: string;
+  clear?: { label: string; hint: string };
+}) {
   // Like Superhuman: the field has the focus from the start. Type "2 days", "fri 3pm", "next week"; the presets filter
   // as you type; ↑ ↓ choose, ↵ sets.
   const tr = useT();
@@ -1205,8 +1216,9 @@ export function RemindDialog({ title, current, onPick, onClear, onClose }: { tit
     for (const p of presets(now))
       if (words.every((w) => `${p.label} ${tr(p.label)}`.toLowerCase().split(' ').some((l) => l.startsWith(w))) && !typed.some((t) => t.at === p.at))
         out.push({ key: p.label, label: tr(p.label), hint: whenAt(p.at, now), run: () => onPick(p.at) });
-    if (current && (!q || `remove the reminder ${tr('Remove the reminder')}`.toLowerCase().split(' ').some((l) => l.startsWith(q))))
-      out.push({ key: 'remove', label: tr('Remove the reminder'), hint: tr('back to its tab now'), run: onClear });
+    const off = clear ?? { label: 'Remove the reminder', hint: 'back to its tab now' }; // i18n-ignore: tr() below
+    if (current && (!q || `${off.label} ${tr(off.label)}`.toLowerCase().split(' ').some((l) => l.startsWith(q))))
+      out.push({ key: 'remove', label: tr(off.label), hint: tr(off.hint), run: onClear });
     return out;
   }, [q, typed, now, current, tr]); // eslint-disable-line react-hooks/exhaustive-deps
   const sel = Math.min(active, Math.max(0, rows.length - 1));
@@ -1241,9 +1253,9 @@ export function RemindDialog({ title, current, onPick, onClear, onClose }: { tit
   return (
     <div className="scrim" onMouseDown={onClose}>
       <div className="dialog remind-dialog" onMouseDown={(e) => e.stopPropagation()}>
-        <h2>{tr('Remind me')}</h2>
+        <h2>{tr(heading ?? 'Remind me')}</h2>
         <p className="dialog-lede">
-          {tr('“{title}” comes back to Needs you at this time.', { title })}{current ? ` ${tr('Now set for {when}.', { when: whenAt(current) })}` : ''}
+          {tr(lede ?? '“{title}” comes back to Needs you at this time.', { title })}{current ? ` ${tr('Now set for {when}.', { when: whenAt(current) })}` : ''}
         </p>
         <label className="remind-custom">
           <input

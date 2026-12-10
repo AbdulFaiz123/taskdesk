@@ -23,7 +23,7 @@
 import type { Router } from './router.ts';
 import { json, readBody, route } from './router.ts';
 import { mirrorActions, mirrorInCode, type MirrorState, readableConnectors, readMailInCode, sendInCode, sendInput, type SendHow, sendsInCode, startInboxSync, syncPerson, syncSoon } from '../inboxsync.ts';
-import { addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
+import { threadOfTask, addSource, autoOf, rulesOf, setRules, findThread, linkThreadTask, markResearching, markSent, markStudying, readInbox, recordSent, setAuto, removeSource, removeThread, requestSend, setStyle, updateSource, updateThread, upsertThread, wakeSnoozed, type InboxSource, type InboxThread } from '../inbox.ts';
 import { channelName, cheapModelOf, slackReplyTarget, styleStudyPrompt, type AutoDraft } from '../../web/inbox-rules.ts';
 import { send, stop } from '../runner.ts';
 import { userName } from '../settings.ts';
@@ -31,7 +31,7 @@ import { getPerson, isMultiplayer, listPeople } from '../people.ts';
 import os from 'node:os';
 import fs from 'node:fs';
 import path from 'node:path';
-import { createTask, getTask, updateTask, type Task } from '../store.ts';
+import { createTask, getTask, listTasks, onChange, updateTask, type Task } from '../store.ts';
 import { getProvider, listProviders, providerModels } from '../providers.ts';
 import { defaultProvider } from '../modelready.ts';
 import { openModel } from '../openmodels.ts';
@@ -230,6 +230,8 @@ export function register(router: Router) {
             const put = t.task ? getTask(t.task) : undefined;
             if (put && put.status === 'archived') updateTask(put.id, { status: 'input', pending: null });
           }
+          // Snooze and its session's reminder are one: the session hides until the same time, or comes back with it.
+          if (by === 'person' && body.snoozeUntil !== undefined) snoozeSession(t);
           // An agent that sorts a conversation has often just written in it: its message shows without waiting 2 minutes.
           if (by === 'agent') syncSoon(person, research);
           return json(res, 200, t);
@@ -297,6 +299,61 @@ export function register(router: Router) {
   });
 }
 
+/** The conversation's snooze, set on its session as the same reminder (or removed with it). */
+export function snoozeSession(t: Pick<InboxThread, 'task' | 'snoozeUntil' | 'state'>) {
+  const task = t.task ? getTask(t.task) : undefined;
+  if (!task) return;
+  const until = t.snoozeUntil && t.snoozeUntil > Date.now() ? t.snoozeUntil : null;
+  if ((task.remindAt ?? null) === until) return;
+  if (until) updateTask(task.id, { remindAt: until, status: task.status === 'archived' ? 'input' : task.status });
+  else if (task.remindAt) updateTask(task.id, { remindAt: null });
+}
+
+/**
+ * A conversation and its session always go together, also when the person acts on the session (its Archive, Later,
+ * Unarchive, a reminder that fires; the task list, the iPhone, an agent): the conversation follows, in the Inbox and in
+ * the real mailbox (`mirror`). The other way round is in the thread route above (Done, snooze). Only changes count
+ * (`seen`), so a thread the sync put in Done on its own leaves its session as it is.
+ */
+type Seen = { archived: boolean; remindAt: number | null };
+const seen = new Map<string, Seen>();
+const seenOf = (task: Task): Seen => ({ archived: task.status === 'archived', remindAt: task.remindAt && task.remindAt > Date.now() ? task.remindAt : null });
+
+export function followSession(task: Task, was: Seen | undefined, now = Date.now()): Parameters<typeof updateThread>[2] | null {
+  const person = task.owner ?? null;
+  const t = threadOfTask(person, task.id);
+  if (!t || !was) return null;
+  const is = seenOf(task);
+  const snoozed = !!t.snoozeUntil && t.snoozeUntil > now;
+  if (is.archived && !was.archived) return t.state === 'done' && !t.snoozeUntil ? null : { state: 'done', unread: false, snoozeUntil: null };
+  if (!is.archived && was.archived && t.state === 'done' && !snoozed) return { state: t.draft ? 'draft' : 'needs', ...(t.snoozeUntil ? { snoozeUntil: null } : {}) };
+  if (is.remindAt && is.remindAt !== was.remindAt && is.remindAt !== t.snoozeUntil) return { snoozeUntil: is.remindAt };
+  if (!is.remindAt && was.remindAt && snoozed && !is.archived) return { snoozeUntil: null, unread: true, ...(t.state === 'done' ? { state: t.draft ? 'draft' : 'needs' } : {}) };
+  return null;
+}
+
+export function pairSessions() {
+  for (const task of listTasks()) if (task.channel === 'inbox') seen.set(task.id, seenOf(task));
+  onChange((msg) => {
+    const m = msg as { type?: string; task?: Task };
+    if (m.type !== 'task' || m.task?.channel !== 'inbox') return;
+    const task = m.task;
+    const was = seen.get(task.id);
+    seen.set(task.id, seenOf(task));
+    try {
+      const fields = followSession(task, was);
+      if (!fields) return;
+      const person = task.owner ?? null;
+      const t = threadOfTask(person, task.id)!;
+      const before = stateOf(t);
+      const after = updateThread(person, t.id, fields, 'person');
+      void mirror(person, before, after).catch(() => {});
+    } catch (e) {
+      console.error(`[inbox] pair ${task.id}: ${(e as Error).message}`);
+    }
+  });
+}
+
 /** Snoozed threads come back when their time is up (every minute, for every person); the channels are read every 2 minutes. */
 export function startInboxTimer() {
   const tick = () => {
@@ -311,5 +368,6 @@ export function startInboxTimer() {
     }
   };
   setInterval(tick, 60_000).unref();
+  pairSessions();
   startInboxSync(research);
 }

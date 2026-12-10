@@ -718,4 +718,8 @@ export const DE_MESSENGERS: Record<string, string> = {
   "No color": "Keine Farbe",
   "Icon": "Symbol",
   "Change the icon": "Symbol ändern",
+  "“{title}” comes back to the Inbox at this time.": "„{title}“ kommt zu dieser Zeit zurück in den Posteingang.",
+  "Remove the snooze": "Zurückstellen aufheben",
+  "Archive · E": "Archivieren · E",
+  "back in the Inbox now": "jetzt zurück im Posteingang",
 };

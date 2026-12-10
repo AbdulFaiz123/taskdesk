@@ -2951,9 +2951,6 @@ details[open] > summary:not(:has(svg))::before { transform: rotate(90deg); }
 @media (prefers-color-scheme: dark) { .ib-tag.need { color: #f2c46b; } .ib-ch.logo { box-shadow: none; } }
 .ib-tag.fyi { background: var(--surface-strong); color: var(--ink-muted); }
 .ib-tag.urg { background: var(--danger-soft); color: var(--danger); }
-.ib-snooze { display: flex; gap: 6px; flex-wrap: wrap; padding: 8px 18px 10px 53px; background: var(--surface-hover); border-bottom: 1px solid var(--line); }
-.ib-snooze button { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--line); background: var(--surface); font-size: var(--fs-sm); }
-.ib-snooze button.ghost { border-color: transparent; background: none; color: var(--ink-muted); }
 .ib-keys { flex: none; margin-top: auto; display: flex; align-items: center; box-sizing: border-box; height: var(--foot-h); gap: 16px; padding: 0 18px; border-top: 1px solid var(--line); font-size: var(--fs-xs); }
 .ib-keys span { display: inline-flex; gap: 3px; align-items: center; }
 .ib-setup { max-width: 620px; margin: 48px auto; padding: 24px 28px; background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }

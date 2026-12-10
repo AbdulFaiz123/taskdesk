@@ -18,7 +18,6 @@ import {
   GROUPS,
   lastAt,
   neighbour,
-  snoozeChoices,
   sourceName,
   STYLE_SECTIONS,
   readable,
@@ -37,7 +36,8 @@ import {
 } from "./inbox-rules.ts";
 import { isTyping } from "./typing.ts";
 import { quote, recordCant, undoable } from "./undo.ts";
-import { getLang, langLocale, t as tMod, useT, useTN } from "./i18n.ts";
+import { getLang, langLocale, t as tMod, useT, useTN, whenAt } from "./i18n.ts";
+import { RemindDialog } from "./dialogs.tsx";
 import { HtmlMail, TextMail } from "./MailBody.tsx";
 import { fileSize, formatAddr, parseAddrs, recipientsLine, replyRecipients } from "./mailview.ts";
 
@@ -47,8 +47,25 @@ type Compose = { mode: "reply" | "all" | "forward"; msg?: string; to?: string; c
 
 /** Dates and times: German in German, else the browser's own (as before). */
 const loc = (): string | string[] => (getLang() === "en" ? [] : langLocale());
-/** "Snoozed: this evening": English writes the choice in lower case, German keeps it as it is. */
-const snoozedSaid = (label: string) => tMod("Snoozed: {when}", { when: getLang() === "en" ? label.toLowerCase() : tMod(label) });
+/** "Snoozed: tomorrow 9:00". */
+const snoozedSaid = (until: number) => tMod("Snoozed: {when}", { when: whenAt(until) });
+const unsnoozedSaid = () => tMod("Back in the Inbox");
+
+/** H: the same dialog as a task's reminder (dialogs.tsx RemindDialog): type a time or pick one, ↑ ↓, ↵. */
+function SnoozeDialog({ t, now, onPick, onClear, onClose }: { t: InboxThread; now: number; onPick: (until: number) => void; onClear: () => void; onClose: () => void }) {
+  return (
+    <RemindDialog
+      title={t.subject || who(t)}
+      current={t.snoozeUntil && t.snoozeUntil > now ? t.snoozeUntil : null}
+      heading="Later" // i18n-ignore: tr() in RemindDialog
+      lede="“{title}” comes back to the Inbox at this time."
+      clear={{ label: "Remove the snooze", hint: "back in the Inbox now" }} // i18n-ignore: tr() in RemindDialog
+      onPick={onPick}
+      onClear={onClear}
+      onClose={onClose}
+    />
+  );
+}
 
 
 /** "sonnet" → "Sonnet"; full model ids stay as they are. */
@@ -275,9 +292,9 @@ export function InboxList(props: {
     [away, tr],
   );
   const snooze = useCallback(
-    (t: InboxThread, until: number, label: string) => {
+    (t: InboxThread, until: number | null) => {
       setSnoozing(null);
-      away(t, snoozedSaid(label), { snoozeUntil: until });
+      away(t, until ? snoozedSaid(until) : unsnoozedSaid(), { snoozeUntil: until });
     },
     [away],
   );
@@ -290,14 +307,6 @@ export function InboxList(props: {
         e.stopPropagation();
       };
       const k = e.key;
-      if (snoozing) {
-        const t = list.find((x) => x.id === snoozing);
-        const n = Number(k);
-        const c = snoozeChoices(Date.now());
-        if (t && n >= 1 && n <= c.length) return take(), snooze(t, c[n - 1].until, c[n - 1].label);
-        if (k === "Escape") return take(), setSnoozing(null);
-        return;
-      }
       if (k === "Escape" && view !== "inbox") return take(), setView("inbox");
       if (view === "channels") return;
       const i = cur ? live.indexOf(cur) : -1;
@@ -310,7 +319,7 @@ export function InboxList(props: {
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [list, live, cur, view, snoozing, done, snooze, props]);
+  }, [list, live, cur, view, done, props]);
 
   const counts = useMemo(() => sourceCounts(threads, now), [threads, now]);
 
@@ -388,7 +397,7 @@ export function InboxList(props: {
                     </IconButton>
                   </span>
                 </div>
-                {snoozing === t.id && <SnoozeMenu onPick={(until, label) => snooze(t, until, label)} onClose={() => setSnoozing(null)} />}
+                {snoozing === t.id && <SnoozeDialog t={t} now={now} onPick={(until) => snooze(t, until)} onClear={() => snooze(t, null)} onClose={() => setSnoozing(null)} />}
               </div>
             );
           })}
@@ -401,23 +410,6 @@ export function InboxList(props: {
         <span>{tn("{key} snooze", { key: <kbd>H</kbd> })}</span>
         <span>{tn("{key} back", { key: <kbd>Esc</kbd> })}</span>
       </footer>
-    </div>
-  );
-}
-
-function SnoozeMenu({ onPick, onClose }: { onPick: (until: number, label: string) => void; onClose: () => void }) {
-  const tr = useT();
-  const choices = snoozeChoices(Date.now());
-  return (
-    <div className="ib-snooze" role="menu">
-      {choices.map((c, i) => (
-        <button key={c.label} type="button" role="menuitem" onClick={() => onPick(c.until, c.label)}>
-          <kbd>{i + 1}</kbd> {tr(c.label)}
-        </button>
-      ))}
-      <button type="button" className="ghost" onClick={onClose}>
-        {tr("Cancel")} <kbd>Esc</kbd>
-      </button>
     </div>
   );
 }
@@ -946,7 +938,7 @@ export function InboxThreadPane(props: {
   }, [t, dirty, draft, flash, tr]);
   const done = useCallback(() => {
     if (!t) return;
-    putAway(t, tr("Done"), { state: "done", unread: false }, reopen(t.id)).then(() => flash(tr("Done"), { undo: true }), (e: Error) => flash(e.message));
+    putAway(t, tr("Archived"), { state: "done", unread: false }, reopen(t.id)).then(() => flash(tr("Archived"), { undo: true }), (e: Error) => flash(e.message));
     goNext();
   }, [t, flash, goNext, reopen, tr]);
   // A: put the cursor into this conversation's own session (on the right), made when it has none yet.
@@ -1007,19 +999,6 @@ export function InboxThreadPane(props: {
       if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !typing() && t?.draft && t.draft.state !== "sending") return take(), sendIt();
       if (e.key === "R" && e.shiftKey && !typing() && !e.metaKey && !e.ctrlKey) return take(), startCompose("all");
       if (typing() || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (snoozing) {
-        const n = Number(e.key);
-        const c = snoozeChoices(Date.now());
-        if (t && n >= 1 && n <= c.length) {
-          take();
-          setSnoozing(false);
-          const said = snoozedSaid(c[n - 1].label);
-          putAway(t, said, { snoozeUntil: c[n - 1].until }, reopen(t.id)).then(() => flash(said, { undo: true }), (er: Error) => flash(er.message));
-          return goNext();
-        }
-        if (e.key === "Escape") return take(), setSnoozing(false);
-        return;
-      }
       const k = e.key;
       if (props.inList && (k === "Escape" || k === "j" || k === "k" || k === "e")) return;
       if (k === "Escape") return take(), props.onBack();
@@ -1036,7 +1015,7 @@ export function InboxThreadPane(props: {
     };
     window.addEventListener("keydown", on, true);
     return () => window.removeEventListener("keydown", on, true);
-  }, [list, id, t, snoozing, sendIt, saveDraft, done, ask, goNext, flash, props, reopen, startCompose, markUnread, isMail]);
+  }, [list, id, t, sendIt, saveDraft, done, ask, goNext, flash, props, reopen, startCompose, markUnread, isMail]);
 
   if (!t) {
     return (
@@ -1215,18 +1194,27 @@ export function InboxThreadPane(props: {
         <IconButton label={tr("Mark unread")} tip={tr("Mark unread · U")} onClick={markUnread}>
           <I.mailUnread />
         </IconButton>
-        <Button variant="ghost" size="sm" onClick={() => setSnoozing((x) => !x)} tip={tr("Snooze · H")} kbd="H">
-          <I.clock /> <span className="ib-btn-label">{tr("Snooze")}</span></Button>
-        <Button variant="ghost" size="sm" onClick={done} tip={tr("Done · E")} kbd="E">
-          <I.check /> <span className="ib-btn-label">{tr("Done")}</span></Button>
+        {/* Like a session's Later and Archive (Chat.tsx): they act on the conversation and its session together
+            (routes/inbox.ts pairSessions). */}
+        <Button variant="ghost" size="sm" onClick={() => setSnoozing((x) => !x)} tip={tr("Later: hide until a time · H")} kbd="H">
+          <I.clock /> <span className="ib-btn-label">{tr("Later")}</span></Button>
+        <Button variant="ghost" size="sm" onClick={done} tip={tr("Archive · E")} kbd="E">
+          <I.archive /> <span className="ib-btn-label">{tr("Archive")}</span></Button>
       </header>
       {snoozing && (
-        <SnoozeMenu
-          onPick={(until, label) => {
+        <SnoozeDialog
+          t={t}
+          now={now}
+          onPick={(until) => {
             setSnoozing(false);
-            const said = snoozedSaid(label);
+            const said = snoozedSaid(until);
             putAway(t, said, { snoozeUntil: until }, reopen(t.id)).then(() => flash(said, { undo: true }), (e: Error) => flash(e.message));
             goNext();
+          }}
+          onClear={() => {
+            setSnoozing(false);
+            const said = unsnoozedSaid();
+            putAway(t, said, { snoozeUntil: null }, reopen(t.id)).then(() => flash(said, { undo: true }), (e: Error) => flash(e.message));
           }}
           onClose={() => setSnoozing(false)}
         />
