@@ -73,6 +73,21 @@
    "mark": "limit"
   },
   {
+   "name": "no model connected yet",
+   "task": {
+    "busy": false,
+    "status": "input",
+    "pending": "limit",
+    "limitNoModel": true
+   },
+   "view": "input",
+   "needsYou": true,
+   "hasRun": false,
+   "kind": "limit",
+   "word": "noModel",
+   "mark": "limit"
+  },
+  {
    "name": "working",
    "task": {
     "busy": true,

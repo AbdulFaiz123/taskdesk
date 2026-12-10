@@ -4735,6 +4735,7 @@ export function App() {
           privateSide={privateSide}
           waiting={limited.length}
           loginExpired={limited.filter((t) => t.limitLogin).length}
+          noModel={limited.filter((t) => t.limitNoModel).length}
           onClose={() => setSettings(null)}
           onTerminal={(id, label) => {
             // Key or sign-in in the terminal; when it ends, the dialog comes back with the new status.

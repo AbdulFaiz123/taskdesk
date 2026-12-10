@@ -345,5 +345,6 @@
  "{n} days overdue": "{n} Tage überfällig",
  "{n} need you": "{n} brauchen dich",
  "{n} of {total}": "{n} von {total}",
- "{time} before": "{time} vorher"
+ "{time} before": "{time} vorher",
+ "No model": "Kein Modell"
 }

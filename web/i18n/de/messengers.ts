@@ -229,6 +229,8 @@ export const DE_MESSENGERS: Record<string, string> = {
   "Check the usage again · R": "Nutzung erneut prüfen · R",
   "Refresh": "Aktualisieren",
   "Checking usage…": "Nutzung wird geprüft…",
+  "No AI model is connected yet, so 1 task waits. Connect one below (a Claude account, Codex, OpenRouter or a local model), then reply to go on.": "Noch ist kein KI-Modell verbunden, deshalb wartet 1 Aufgabe. Verbinde unten eins (ein Claude-Konto, Codex, OpenRouter oder ein lokales Modell), dann antworte, damit es weitergeht.",
+  "No AI model is connected yet, so {n} tasks wait. Connect one below (a Claude account, Codex, OpenRouter or a local model), then reply to go on.": "Noch ist kein KI-Modell verbunden, deshalb warten {n} Aufgaben. Verbinde unten eins (ein Claude-Konto, Codex, OpenRouter oder ein lokales Modell), dann antworte, damit es weitergeht.",
   "The Claude login expired, so 1 task waits. Sign in again (S on the account) or pick another account, then reply to go on.": "Die Claude-Anmeldung ist abgelaufen, deshalb wartet 1 Aufgabe. Melde dich erneut an (S auf dem Konto) oder wähle ein anderes Konto, dann antworte, damit es weitergeht.",
   "The Claude login expired, so {n} tasks wait. Sign in again (S on the account) or pick another account, then reply to go on.": "Die Claude-Anmeldung ist abgelaufen, deshalb warten {n} Aufgaben. Melde dich erneut an (S auf dem Konto) oder wähle ein anderes Konto, dann antworte, damit es weitergeht.",
   "{n} task waits for a usage limit. Pick an account or a model and it goes on.": "{n} Aufgabe wartet wegen eines Nutzungslimits. Wähle ein Konto oder ein Modell, dann geht es weiter.",

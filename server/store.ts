@@ -131,6 +131,8 @@ export type Task = {
   route?: Route | null;
   /** The wait is for a Claude login that expired (pending 'limit'): sign in again, not a usage limit. */
   limitLogin?: boolean | null;
+  /** The wait is for a model: no Claude login (or other provider) was ever connected (pending 'limit', loginfail.ts). */
+  limitNoModel?: boolean | null;
   /** On the person's Mac: since when the task waits for the Mac to connect again (runner.ts `waitForMac`). */
   macWait?: number | null;
   /** Server first, then the person's computer (placement.ts): the turn a person's message started waits for room on

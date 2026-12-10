@@ -53,6 +53,7 @@ struct TaskItem: Codable, Identifiable, Equatable {
     var limitResetsAt: Double?
     /// The limit wait is for a Claude login that expired (sign in again), not a usage limit.
     var limitLogin: Bool?
+    var limitNoModel: Bool?
     var workflow: Workflow?
     var place: String? // nil: the default place
     var owner: String? // multiplayer: the person the task belongs to (nil in single-user Taskdesk)

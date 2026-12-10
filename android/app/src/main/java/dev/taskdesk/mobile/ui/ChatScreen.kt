@@ -447,7 +447,7 @@ fun ChatScreen(
             if (task != null && !archived && task.status == "input" && task.pending == "limit" && onAccounts != null) {
                 item(key = "limit") {
                     val login = task.limitLogin == true
-                    val (text, button) = dev.taskdesk.mobile.AccountRules.limitRow(login)
+                    val (text, button) = dev.taskdesk.mobile.AccountRules.limitRow(login, task.limitNoModel == true)
                     Column(
                         Modifier.fillMaxWidth().background(p.danger.copy(alpha = 0.08f), RoundedCornerShape(12.dp)).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),

@@ -2715,7 +2715,9 @@ export function Chat(props: {
           {task.pending === "limit" && task.status === "input" && (
             <div className="limit-banner">
               <span>
-                {task.limitLogin
+                {task.limitNoModel
+                  ? tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.")
+                  : task.limitLogin
                   ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
                   : creditOffers.length > 0
                     ? tr("Usage limit reached on all resetting providers. Continue with a credit-based provider or switch account.")
@@ -2752,7 +2754,7 @@ export function Chat(props: {
                   disabled={switchingTo !== null}
                   onClick={props.onSwitchAccount}
                 >
-                  {task.limitLogin ? tr("Sign in again") : tr("Switch account")}{" "}
+                  {task.limitNoModel ? tr("Connect a model") : task.limitLogin ? tr("Sign in again") : tr("Switch account")}{" "}
                   <kbd>⇧A</kbd>
                 </button>
               </div>

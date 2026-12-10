@@ -51,6 +51,7 @@ import { afterTurnHandover } from './handover.ts';
 import { taskVaults } from './vaultmcp.ts';
 import { accountProblemHit, accountReadyFor, claudeRoomFor, accountWorked, checkCappedAccounts, claudeConfigured, claudeLogin, loginFor, placeClaudeToken, sharedLogin, placeGhToken, serverAccountReady, serverLimitHit, serverTokenRejected } from './accounts.ts';
 import { AUTH_ERROR, accountProblem, autoSwitchOn } from './serveraccounts.ts';
+import { loginFailure } from './loginfail.ts';
 import { caps, hubName, isServer } from './mode.ts';
 import { boxFor, incognitoAvailable, INCOGNITO_CONTINUE, INCOGNITO_HOME, INCOGNITO_ONLY_HERE, INCOGNITO_UPLOADS } from './incognito.ts';
 import { privateMacServers, privateMode, privateServers, privateSettings } from './private.ts';
@@ -1314,6 +1315,7 @@ async function runTurn(task0: Task, text: string, mode: Mode, by: UserBy, askId?
     busy: true,
     turnStartedAt: Date.now(),
     limitLogin: null,
+    limitNoModel: null,
     ...(explain || waitsWhileRun(task.id, by) ? {} : { status: mode === 'continue' ? 'working' : 'input', pending: mode === 'continue' ? null : 'reply', lastMode: mode }),
     ...(by === 'person' ? { autoTurns: 0 } : {}),
   });
@@ -3171,14 +3173,12 @@ async function settleTurn(taskId: string, run: Run) {
       outcome.error = null;
     }
   }
-  if (!accountHandled && loginFailed && onServerClaude) {
-    serverTokenRejected(run.account ?? null, task.owner ?? null);
-    outcome.limit = { text: 'Claude rejected the token of this Claude account (run claude setup-token again).', resetsAt: null };
-  } else if (!accountHandled && loginFailed) {
-    // An install without any Claude login (it runs on other providers): no "expired", but where to go.
-    outcome.limit = claudeConfigured(task.owner ?? null)
-      ? { text: 'The Claude login expired and could not renew itself. Sign in again: ⇧A, then S on the account.', resetsAt: null }
-      : { text: 'There is no Claude login on this machine. Sign in to Claude (⇧A), or move this task to another model (⌘K → Change the model of this task).', resetsAt: null };
+  // No Claude login at all (a fresh install or server before the tour's model step): "no model connected", never
+  // "the login expired" (loginfail.ts).
+  const failure = !accountHandled && loginFailed ? loginFailure(onServerClaude, claudeConfigured(task.owner ?? null)) : null;
+  if (failure) {
+    if (failure.login && onServerClaude) serverTokenRejected(run.account ?? null, task.owner ?? null);
+    outcome.limit = { text: failure.text, resetsAt: null };
   }
   // Another provider's sign-in expired (Antigravity, Codex): like a quota hit, the task (also a bot's scheduled run)
   // moves on to the next ready provider, Claude first, instead of stopping with an error until the owner signs in.
@@ -3262,7 +3262,7 @@ async function settleTurn(taskId: string, run: Run) {
       }
     }
     addEvent(taskId, { kind: 'status', text: `${outcome.limit.text} Switch the account or provider (⇧A) to go on.` });
-    updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: outcome.limit.resetsAt, limitLogin: loginFailed });
+    updateTask(taskId, { status: 'input', pending: 'limit', limitResetsAt: outcome.limit.resetsAt, limitLogin: loginFailed && !failure?.noModel, limitNoModel: !!failure?.noModel });
     run.keepFresh = true;
     if (onServerClaude && !outcome.limit.partial) resumeOnServerAccount();
     return;

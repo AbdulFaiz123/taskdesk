@@ -11,13 +11,13 @@ object RowStatus {
     enum class Kind { WORK, NEED, BAD, LIMIT, DONE, LATER, FLOW, IDLE }
     enum class Word(val key: String) {
         ROOM("room"), NOW("now"), PASSKEY("passkey"), BACK("back"), LATER("later"), NEXT_RUN("nextRun"), WORKFLOW("workflow"),
-        LOGIN_EXPIRED("loginExpired"), LIMIT("limit"), ERROR("error"), DONE("done"), YOUR_TURN("yourTurn"), NONE(""),
+        LOGIN_EXPIRED("loginExpired"), NO_MODEL("noModel"), LIMIT("limit"), ERROR("error"), DONE("done"), YOUR_TURN("yourTurn"), NONE(""),
     }
 
     /** What the rule reads of a task, plus its list and `needsYou`. */
     data class Input(
         val busy: Boolean, val status: String, val pending: String?, val approval: Boolean = false, val placeWait: Boolean = false,
-        val limitLogin: Boolean = false, val remindAt: Boolean = false, val view: View, val needsYou: Boolean, val hasRun: Boolean = false,
+        val limitLogin: Boolean = false, val limitNoModel: Boolean = false, val remindAt: Boolean = false, val view: View, val needsYou: Boolean, val hasRun: Boolean = false,
     )
 
     fun kind(t: Input): Kind = when {
@@ -40,7 +40,7 @@ object RowStatus {
         return when (k) {
             Kind.LATER -> if (t.remindAt) Word.BACK else Word.LATER
             Kind.FLOW -> if (t.hasRun) Word.NEXT_RUN else Word.WORKFLOW
-            Kind.LIMIT -> if (t.limitLogin) Word.LOGIN_EXPIRED else Word.LIMIT
+            Kind.LIMIT -> if (t.limitNoModel) Word.NO_MODEL else if (t.limitLogin) Word.LOGIN_EXPIRED else Word.LIMIT
             Kind.BAD -> Word.ERROR
             Kind.DONE -> Word.DONE
             Kind.NEED -> Word.YOUR_TURN
@@ -71,7 +71,7 @@ object RowStatus {
 
     fun input(t: TaskItem, v: View) = Input(
         busy = t.busy, status = t.status, pending = t.pending, approval = t.approval != null, placeWait = t.placeWait != null,
-        limitLogin = t.limitLogin == true, remindAt = t.remindAt != null, view = v, needsYou = ViewRule.needsYou(t),
+        limitLogin = t.limitLogin == true, limitNoModel = t.limitNoModel == true, remindAt = t.remindAt != null, view = v, needsYou = ViewRule.needsYou(t),
         hasRun = nextRun(t) != null,
     )
 
@@ -88,6 +88,7 @@ object RowStatus {
         Word.NEXT_RUN -> nextRun(t)?.let { tr("Next run {when}", "when" to RemindTimes.text(it.toLong())) } ?: "Workflow"
         Word.WORKFLOW -> "Workflow"
         Word.LOGIN_EXPIRED -> tr("Login expired")
+        Word.NO_MODEL -> tr("No model")
         Word.LIMIT -> "Limit"
         Word.ERROR -> tr("Error")
         Word.DONE -> tr("Done")

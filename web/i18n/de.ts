@@ -28,6 +28,7 @@ export const DE_CORE: Record<string, string> = {
   'Back {when}': 'Zurück {when}',
   'Waiting for room': 'Wartet auf Platz',
   'Login expired': 'Anmeldung abgelaufen',
+  'No model': 'Kein Modell',
   'Workflow': 'Workflow',
   'Passkey': 'Passkey',
   'Limit': 'Limit',

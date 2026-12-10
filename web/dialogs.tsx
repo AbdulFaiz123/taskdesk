@@ -309,6 +309,7 @@ type Row = { type: 'acct'; a: Account } | { type: 'newAcct' } | { type: 'prov'; 
 export function AccountSwitch({
   waiting,
   loginExpired = 0,
+  noModel = 0,
   onClose,
   onSwitched,
   onTerminal,
@@ -325,6 +326,8 @@ export function AccountSwitch({
   waiting: number;
   /** Of the waiting tasks, those that stopped because the Claude login expired. */
   loginExpired?: number;
+  /** Of the waiting tasks, those that stopped because no model was ever connected (a fresh install or server). */
+  noModel?: number;
   onClose: () => void;
   onSwitched: (message: string) => void;
   onTerminal: (terminalId: string, label: string) => void;
@@ -706,7 +709,11 @@ export function AccountSwitch({
           </Button>
         </h2>
         <p className="dialog-lede">
-          {loginExpired && loginExpired === waiting
+          {noModel && noModel === waiting
+            ? waiting > 1
+              ? tr('No AI model is connected yet, so {n} tasks wait. Connect one below (a Claude account, Codex, OpenRouter or a local model), then reply to go on.', { n: waiting })
+              : tr('No AI model is connected yet, so 1 task waits. Connect one below (a Claude account, Codex, OpenRouter or a local model), then reply to go on.')
+            : loginExpired && loginExpired === waiting
             ? waiting > 1
               ? tr('The Claude login expired, so {n} tasks wait. Sign in again (S on the account) or pick another account, then reply to go on.', { n: waiting })
               : tr('The Claude login expired, so 1 task waits. Sign in again (S on the account) or pick another account, then reply to go on.')

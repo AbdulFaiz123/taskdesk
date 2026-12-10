@@ -361,7 +361,7 @@ struct TaskDetailView: View {
                         }
                     }
                     if isWorking { workingLine }
-                    if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true) }
+                    if let t = task, t.pending == "limit", t.status == "input" { limitRow(login: t.limitLogin == true, noModel: t.limitNoModel == true) }
                     if let t = task, !t.busy, t.status == "input", t.pending == "error" || t.pending == "stopped" { resumeLine(error: t.pending == "error") }
                     if dockIds.isEmpty, replyArchive { replyArchiveRow }
                     // The open card, at the end of the chat: it scrolls with the messages like any of them. Folded to one
@@ -762,14 +762,15 @@ struct TaskDetailView: View {
     }
 
     /// The task waits for a usage limit or an expired Claude login: the same row as the web's, with the account switch.
-    private func limitRow(login: Bool) -> some View {
+    private func limitRow(login: Bool, noModel: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(login ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
+            Label(noModel ? tr("No AI model is connected yet. Connect one (a Claude account, Codex, OpenRouter or a local model), then reply to go on.")
+                  : login ? tr("The Claude login expired. Sign in again (or switch the account), then reply to go on.")
                         : tr("The Claude account hit its usage limit. Switch the account and the task goes on."),
                   systemImage: login ? "person.crop.circle.badge.exclamationmark" : "gauge.with.dots.needle.100percent")
                 .font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
             Button { showAccounts = true } label: {
-                Text(login ? tr("Sign in again") : tr("Switch account")).font(.subheadline.weight(.semibold))
+                Text(noModel ? tr("Connect a model") : login ? tr("Sign in again") : tr("Switch account")).font(.subheadline.weight(.semibold))
                     .padding(.horizontal, 14).frame(height: 34)
                     .background(Palette.ink, in: Capsule())
                     .foregroundStyle(Palette.onInk)
