@@ -1,6 +1,6 @@
 // The drag helper next to System Settings (macOS): when Taskdesk opens a Privacy pane for a permission, the native
 // helper native/allowpanel.swift (built into the app as `taskdesk-allow`) shows a small floating panel beside the
-// Settings window: "Drag Taskdesk into the list", a Taskdesk icon to drag, the step, Cancel. It follows the Settings
+// Settings window: "Turn on Taskdesk" (drag it in when it is missing), a Taskdesk icon to drag, the step, Cancel. It follows the Settings
 // window, hides while Settings is not in front or a password sheet is up, and closes once the switch is on.
 //
 // The pure rules live here and are mirrored one to one in the Swift file: the deep link per permission, where the panel
@@ -62,7 +62,9 @@ function panelView({ phase, kind, index, total, listed, name }) {
     return { title: `${label} is on`, body: `${name} needs a restart to use it.`, step, icon: false, primary: `Restart ${name}`, secondary: 'Later' };
   if (listed)
     return { title: `Turn on ${name}`, body: `Find ${name} in the list and turn its switch on. This panel closes by itself.`, step, icon: true, primary: null, secondary: 'Cancel' };
-  return { title: `Drag ${name} into the list`, body: 'Then turn its switch on. This panel closes by itself.', step, icon: true, primary: null, secondary: 'Cancel' };
+  // Not known to be listed: macOS may have put it there itself (an app that asked for the permission once), so the
+  // text fits both: turn it on, and drag it in only when it is missing.
+  return { title: `Turn on ${name}`, body: 'Not in the list yet? Drag it in from here. Then turn its switch on. This panel closes by itself.', step, icon: true, primary: null, secondary: 'Cancel' };
 }
 
 /** How long the helper waits for a Settings window before it gives up (the person closed System Settings). */

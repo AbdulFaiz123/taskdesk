@@ -267,7 +267,7 @@ export function WhereFlow({ onHere, warn, setWarn }: { onHere: () => void; warn:
               <span className="tw-facts">
                 <span>{tr('About 10 minutes')}</span>
                 <span>{tr('You pay the provider directly')}</span>
-                <span>{tr('Your data on your machine')}</span>
+                <span>{tr('Your data on your own server')}</span>
               </span>
             </TourChoice>
             {/* i18n-ignore (a product name) */}

@@ -273,13 +273,13 @@
         : L('Pick Ubuntu 24.04, {size}, and a region near you.', { size: p.plan ? `${p.plan} (${L(SIZE)})` : L(SIZE) }),
     ];
     if (p.kind === 'line') {
-      steps.push(L('Create the server with your SSH key or a password as usual.'));
+      steps.push(L('Create the server with a password, or your SSH key if you have one.'));
       steps.push(L('Once it runs, open the server’s browser terminal (console) and paste the one line there (it is on your clipboard).'));
     } else {
       if (p.id === 'other') steps.push(L('Paste the user data into its “user data”, “cloud-init” or “startup script” field (it is on your clipboard).'));
       else if (p.kind === 'bash') steps.push(L('{field}: paste the script (it is on your clipboard).', { field: p.field }));
       else steps.push(L('{field}: paste the user data (it is on your clipboard).', { field: p.field }));
-      steps.push(L('Add your SSH key as usual, then create the server.'));
+      steps.push(L('Pick a password, or your SSH key if you have one, then create the server. You never need to sign in to it.'));
     }
     if (p.fw) steps.push(L('Its firewall must let in {ports}: {name}’s fix shows here if the check finds them closed.', { ports: L(PORTS), name: PROVIDERS[p.fw].name }));
     else if (p.id === 'other') steps.push(L('A firewall in front of it must let in {ports} from anywhere.', { ports: L(PORTS) }));

@@ -654,7 +654,7 @@ export const DE_ONBOARDING: Record<string, string> = {
   "Your own small server at a provider you pick. We guide every step.": "Dein eigener kleiner Server bei einem Anbieter deiner Wahl. Wir führen dich durch jeden Schritt.",
   "About 10 minutes": "Etwa 10 Minuten",
   "You pay the provider directly": "Du zahlst direkt beim Anbieter",
-  "Your data on your machine": "Deine Daten auf deinem Rechner",
+  "Your data on your own server": "Deine Daten auf deinem eigenen Server",
   "Coming soon": "Kommt bald",
   "We run the server for you. Pay by card, nothing to set up.": "Wir betreiben den Server für dich. Zahlung per Karte, nichts einzurichten.",
   "Tell me when ready": "Sag mir Bescheid, wenn’s soweit ist",

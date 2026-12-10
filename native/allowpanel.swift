@@ -1,6 +1,6 @@
 // Taskdesk drag helper next to System Settings (macOS). Started by the desktop app (electron/main.cjs) when the person
 // allows a permission (web/AllowMac.tsx): it opens the exact Privacy pane by deep link and shows a small floating panel
-// beside the System Settings window: "Drag Taskdesk into the list", a Taskdesk icon to drag into the list, the step and
+// beside the System Settings window: "Turn on Taskdesk" (drag it in when it is missing), a Taskdesk icon to drag into the list, the step and
 // Cancel. The panel follows the Settings window, hides while Settings is not in front or a password sheet is up, and
 // closes by itself once the switch is on. A permission that needs a restart (Screen Recording) ends with "Restart …".
 //
@@ -87,7 +87,8 @@ enum Logic {
     if listed {
       return View(title: "Turn on \(name)", body: "Find \(name) in the list and turn its switch on. This panel closes by itself.", step: step, icon: true, primary: nil, secondary: "Cancel")
     }
-    return View(title: "Drag \(name) into the list", body: "Then turn its switch on. This panel closes by itself.", step: step, icon: true, primary: nil, secondary: "Cancel")
+    // Not known to be listed: macOS may have put it there itself, so the text fits both (see allowpanel.cjs).
+    return View(title: "Turn on \(name)", body: "Not in the list yet? Drag it in from here. Then turn its switch on. This panel closes by itself.", step: step, icon: true, primary: nil, secondary: "Cancel")
   }
 
   struct State {
