@@ -125,6 +125,7 @@ import { clampShare, openTodoCount, readSide } from "./side.ts";
 import { withFace } from "./botface.ts";
 import { WORK_EVENT, type WorkEvent, type WorkTab } from "./WorkList.tsx";
 import { BotSettings, BotsBoard, BotsSide, BotTiles, companiesOf, unitsOf, TEMPLATES, type BotTemplate } from "./Bots.tsx";
+import { archivedBots } from "./botlist.ts";
 import { HireBot, type BuildExtra } from "./HireBot.tsx";
 import { Badge, Button, CloseX, Dot, Empty, IconButton, Segmented } from "./ui.tsx";
 import { builderPrompt } from "./botdir.ts";
@@ -6311,7 +6312,7 @@ export function App() {
           />
           </>
         ) : botsBoard && botsShown ? (
-          <BotsBoard bots={myBots} now={now} onOpen={openBot} onHire={(t) => setHire({ start: t })} onSettings={(id) => setBotEdit(id)} onAssistant={() => setSettings(assistantSection())} />
+          <BotsBoard bots={myBots} archived={archivedBots(tasks, bots, mp ? myBot : undefined)} now={now} onOpen={openBot} onHire={(t) => setHire({ start: t })} onSettings={(id) => setBotEdit(id)} onAssistant={() => setSettings(assistantSection())} />
         ) : inboxThread && inbox && !task ? (
           <div className={`ib-split ${inbox.threads.some((t) => t.id === inboxThread) ? "" : "solo"}`}>
             <InboxThreadPane id={inboxThread} data={inbox} now={now} flash={flash} onBack={() => go({ page: "inbox" }, true)} onOpen={(id) => go({ page: "inbox", thread: id }, true)} />
