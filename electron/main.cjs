@@ -1796,7 +1796,7 @@ async function confirmJoin(code, { expect = '' } = {}) {
   const { response } = await dialog.showMessageBox(win, {
     type: 'question',
     message: L('Join the Taskdesk server at {host}?', { host }),
-    detail: `${expect ? `${expect}\n\n` : ''}${current && current !== host ? L("This computer joins that server's Taskdesk network, and Taskdesk opens on it instead of {current}.", { current }) : L("This computer joins that server's Taskdesk network, and Taskdesk opens on it.")} ${L('Only join a server you set up yourself, with a code you made in Settings › Taskdesk network or a setup you started.')}${MAC ? `\n\n${L(connect.LAN_NOTE)}` : ''}`,
+    detail: `${expect ? `${expect}\n\n` : ''}${current && current !== host ? L("This computer joins that server's Taskdesk network, and Taskdesk opens on it instead of {current}.", { current }) : L("This computer joins that server's Taskdesk network, and Taskdesk opens on it.")} ${L('Only join a server you set up yourself, with a code you made in Settings › Taskdesk network or a setup you started.')}`,
     buttons: [L('Join {host}', { host }), L('Cancel')],
     defaultId: 0,
     cancelId: 1,

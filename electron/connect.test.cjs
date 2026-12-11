@@ -222,13 +222,13 @@ test('a 502 of the Taskdesk network proxy with no internet says offline, not "th
   assert.equal(c.pageState({ url: 'https://myserver.tailxxxx.ts.net', reason: { kind: 'error', status: 500 } }).kind, 'error');
 });
 
-test('a join on a Mac says first that macOS may ask about the local network (#1283); elsewhere it does not', () => {
-  const mac = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'joining' }, mac: true });
-  assert.match(mac.body, /^This computer is joining/);
-  assert.ok(mac.body.endsWith(c.LAN_NOTE));
-  const win = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'joining' }, mac: false });
-  assert.ok(!win.body.includes('local network'));
-  assert.ok(!c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'starting' }, mac: true, selfService: true }).body.includes('local network'));
+test('a join does not warn about a macOS local network alert: nothing in the join asks for it any more (#1307)', () => {
+  for (const mac of [true, false]) {
+    const s = c.pageState({ url: 'http://127.0.0.1:5270', reason: { kind: 'joining' }, mac });
+    assert.match(s.body, /^This computer is joining/);
+    assert.ok(!s.body.includes('local network'));
+  }
+  assert.equal(c.LAN_NOTE, undefined);
 });
 
 test('the start page and the install page draw their text in the first frame (the window shows on it, #1284)', () => {

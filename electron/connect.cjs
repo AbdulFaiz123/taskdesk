@@ -50,8 +50,6 @@ function reasonOf({ url, online, status = null, mesh = false }) {
   return { kind: online ? 'unreachable' : 'offline' };
 }
 
-/** Said before a join on a Mac, where macOS may ask about the local network next (#1283; Info.plist has the reason too). */
-const LAN_NOTE = 'macOS may then ask whether Taskdesk may find devices on your local network: that is only needed when your server is on your own network (at home or in the office).';
 
 const TEXT = {
   connecting: { title: 'Connecting to Taskdesk…', body: '' },
@@ -101,8 +99,6 @@ function pageState({ url, reason, nextAt = null, attempt = 0, mac = true, privat
   const calm = Boolean(selfService && reason.kind === 'starting' && !changing && attempt < CALM_ATTEMPTS);
   // It says what runs: on a new computer the first start of the service takes longer (#1284).
   if (calm) body = L('The Taskdesk service on this computer is starting. The first start can take up to a minute.');
-  // The join on a Mac: macOS 15+ may show its local network alert right after it (#1283). Said before it comes.
-  if (mac && reason.kind === 'joining') body = `${body} ${L(LAN_NOTE)}`;
   // The check names the exact cause (no internet, DNS, Tailscale off, refused, …): it wins over the general text.
   if (net && net.verdict !== 'ok' && reason.kind !== 'error') {
     title = net.title;
@@ -304,4 +300,4 @@ function wantsNetCheck(reason, mesh = false) {
   return Boolean(mesh && reason.kind === 'error' && [502, 503, 504].includes(reason.status));
 }
 
-module.exports = { LAN_NOTE, START_WATCH_MS, watchesStart, MESH_WAIT_MS, DRAW_MS, LIVE_MS, WATCH_MS, loadTimeout, afterLoad, wantsNetCheck, mayRetry, RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, SETUP_URL, backoff, isLocal, reasonOf, pageState, offlinePage };
+module.exports = { START_WATCH_MS, watchesStart, MESH_WAIT_MS, DRAW_MS, LIVE_MS, WATCH_MS, loadTimeout, afterLoad, wantsNetCheck, mayRetry, RETRY_URL, SERVER_URL, LOCAL_URL, CHANGE_URL, SETUP_URL, backoff, isLocal, reasonOf, pageState, offlinePage };

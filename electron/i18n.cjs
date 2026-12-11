@@ -194,8 +194,6 @@ const DE = {
     'Dein Netzwerk ist an, aber der Server antwortet nicht über das Taskdesk-Netzwerk. Deine Aufgaben laufen auf dem Server weiter.',
   'Joining the Taskdesk network…': 'Trete dem Taskdesk-Netzwerk bei …',
   'This computer is joining your server’s network. This takes a few seconds.': 'Dieser Computer tritt dem Netzwerk deines Servers bei. Das dauert ein paar Sekunden.',
-  'macOS may then ask whether Taskdesk may find devices on your local network: that is only needed when your server is on your own network (at home or in the office).':
-    'macOS fragt danach eventuell, ob Taskdesk Geräte in deinem lokalen Netzwerk finden darf: Das braucht es nur, wenn dein Server in deinem eigenen Netzwerk steht (zu Hause oder im Büro).',
   'You are offline': 'Du bist offline',
   'Taskdesk connects again by itself when your network is back. Your tasks keep running on the server.':
     'Taskdesk verbindet sich von selbst wieder, sobald dein Netzwerk zurück ist. Deine Aufgaben laufen auf dem Server weiter.',
