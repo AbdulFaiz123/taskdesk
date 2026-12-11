@@ -525,4 +525,7 @@ export const DE_CHAT: Record<string, string> = {
   "The card was answered without running this command": "Die Karte wurde beantwortet, ohne diesen Befehl auszuführen",
   // Offline: the reply box keeps its text, nothing is sent
   "Offline: your reply stays in the box. Send it once Taskdesk is reachable again.": "Offline: Deine Antwort bleibt im Feld. Sende sie, sobald Taskdesk wieder erreichbar ist.",
+  // A chat whose load failed (#1322)
+  "The chat did not load": "Der Chat ließ sich nicht laden",
+  "Try again": "Erneut versuchen",
 };
