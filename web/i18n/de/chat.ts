@@ -386,6 +386,7 @@ export const DE_CHAT: Record<string, string> = {
   'Could not transcribe · the agent has the audio': 'Transkription fehlgeschlagen · der Agent hat die Aufnahme',
   'Transcribed': 'Transkribiert',
   'Cancelled · the agent has the audio': 'Abgebrochen · der Agent hat die Aufnahme',
+  'Stopped · not sent to the agent': 'Gestoppt · nicht an den Agenten gesendet',
   'Stop transcribing; the agent gets the audio and the task goes on · ⌃⌥X': 'Transkription stoppen; der Agent bekommt die Aufnahme und die Aufgabe geht weiter · ⌃⌥X',
   'No voice message is being transcribed': 'Keine Sprachnachricht wird gerade transkribiert',
   'Cancel the transcription': 'Transkription abbrechen',
