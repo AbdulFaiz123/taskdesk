@@ -338,7 +338,9 @@ for sig in [SIGTERM, SIGINT] {
   s.resume()
   signalSources.append(s)
 }
-say("perm listen=\(CGPreflightListenEventAccess()) ax=\(AXIsProcessTrusted())")
+// No Accessibility check at start: AXIsProcessTrusted() alone puts the app into Privacy & Security › Accessibility
+// (switched off) without a prompt (#1426). Only paste() and focusKind() need it, when the person dictates.
+say("perm listen=\(CGPreflightListenEventAccess())")
 // Nothing here asks macOS for a permission by itself: the keyboard (HID) and the event tap open only once Input
 // Monitoring is on, so a fresh start shows no anonymous "receive keystrokes" prompt. The prompt comes only when the
 // person asks for dictation ("ask" from the app: the permissions screen or View › Dictation), with the reason on screen.
