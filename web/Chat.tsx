@@ -31,7 +31,7 @@ import { record } from "./undo.ts";
 import { isServerMode } from "./mode.ts";
 import { WidgetCard } from "./Widget.tsx";
 import { widgetVersions } from "./widget.ts";
-import { linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
+import { appPage, linkChoice, openLink, openLinkAs, previewLink } from "./links.ts";
 import { LinkChoicePopup } from "./LinkChoice.tsx";
 import { Lightbox, isVideo, mediaSrc } from "./Lightbox.tsx";
 import { providerCan, useModels } from "./Models.tsx";
@@ -616,9 +616,9 @@ export function LinkChips({ links: all }: { links: Link[] }) {
   if (!links.length) return null;
   // A page of Taskdesk itself (#/settings/connectors, #/todos, …): opens here in the app. As a web link it went to a new
   // window or the server browser, where nothing opened.
-  const own = links.filter((l) => l.url.startsWith("#/"));
+  const own = links.filter((l) => appPage(l.url));
   if (own.length) {
-    const rest = links.filter((l) => !l.url.startsWith("#/"));
+    const rest = links.filter((l) => !appPage(l.url));
     return (
       <>
         <div className="links">
