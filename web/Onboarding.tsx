@@ -250,13 +250,15 @@ export function Onboarding({
       setCu(on);
       // "Not now" is this screen's skip: the server turns computer use off and declines its checklist item, the same as here.
       record('computer', on ? 'done' : 'skip', on ? 'on' : undefined);
-      void api.saveSettings({ features: { computerUse: on } }).catch(() => {});
-      // The setup checklist follows: a no declines its computer-use item, so its agent does not ask again.
-      void api.setupItem('cua', on ? 'unskip' : 'decline').catch(() => {});
-      // Yes: Cua Driver installs now, so it is there by the permissions screen (which has Install too, if this run waits).
-      if (on && onMac && cuaHere !== 'none') void api.install(['cua']).catch(() => {});
       const i = SCREENS.indexOf(screen);
       const leaveOut = SCREENS[i + 1] === 'access' && !accessShown(on, cuaHere);
+      // A yes with the permissions screen next only answers the question: nothing is installed or turned on yet. That
+      // screen's Install, Allow or Next turns computer use on (the server's 'access' step); its Skip leaves it off and the
+      // checklist item Later, so no Cua Driver, no daemon and no macOS prompt (#1373). A no, or a yes without that screen
+      // (the desktop app on a server), is saved at once.
+      if (!on || SCREENS[i + 1] !== 'access' || leaveOut) void api.saveSettings({ features: { computerUse: on } }).catch(() => {});
+      // The setup checklist follows: a no declines its computer-use item, so its agent does not ask again.
+      void api.setupItem('cua', on ? 'unskip' : 'decline').catch(() => {});
       // A yes without Cua Driver here (the desktop app on a server): the permissions step is skipped, not left open.
       if (on && leaveOut) record('access', 'skip');
       const to = leaveOut ? i + 2 : i + 1;
@@ -532,7 +534,7 @@ export function Onboarding({
               {tr('macOS asks for two permissions for Cua Driver, the helper agents use for apps. Press Allow: a window walks you through both, and the tick turns on by itself.')}
             </p>
             <AllowMac only="computer" />
-            <Footer onNext={next} onBack={back} onSkip={skip} skipTip={tr('Skip: allow it later in System Settings (S)')} />
+            <Footer onNext={next} onBack={back} onSkip={skip} skipTip={tr('Skip: not now. Turn it on later in Settings › Features (S)')} />
           </section>
         )}
 

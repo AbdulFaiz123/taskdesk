@@ -37,7 +37,7 @@ import { starRepo } from '../githubstar.ts';
 import { modelFor } from './accounts.ts';
 import { claudeConfigured } from '../accounts.ts';
 import { broadcast, createTask, getTask, type Task } from '../store.ts';
-import { STEP_ACTIONS, cleanSteps, computerOn, defaultSteps, isStepId, loadTour, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
+import { STEP_ACTIONS, cleanSteps, computerEffect, computerOn, defaultSteps, isStepId, loadTour, mark, saveTour, usesOf, view, type Action as StepAction, type StepId, type Tour, type Who } from '../onboarding.ts';
 import { invalidateClaudeLogin, modelsReady } from '../modelready.ts';
 import { INSTALL_IDS, demoStatus, installStatus, startInstall, type InstallId } from '../installer.ts';
 import { claudeBin } from '../runner.ts';
@@ -298,13 +298,18 @@ async function stepEffect(ctx: Ctx, step: StepId, action: StepAction, value: unk
       if (!gh) throw new Refused(`GitHub is not signed in yet: the person signs in (\`${GH_LOGIN_CARD}\`, or the tour's Sign in). Or skip this step.`);
       return gh;
     }
-    case 'computer': {
-      // Skip is the tour's "Not now": computer use off, its checklist item declined, no permissions asked.
-      const on = action === 'done' ? computerOn(value) : false;
-      if (on === null) throw new Refused('value: "on" or "off".', 400);
-      saveSettings({ features: featuresOf({ ...getSettings().features, computerUse: on }) });
-      item('cua', on ? 'unskip' : 'decline');
-      return action === 'done' ? (on ? 'on' : 'off') : undefined;
+    case 'computer':
+    case 'access': {
+      // 'computer' Skip is the tour's "Not now": computer use off, its checklist item declined, no permissions asked.
+      // Where the permissions screen follows (a Mac's own service), only that screen turns computer use on: its Skip
+      // installs nothing and starts nothing (#1373, computerEffect in onboarding.ts).
+      const permissions = !isServer() && stepsOf(loadTour(ctx.person)).includes('access');
+      const fx = computerEffect(step, action, { value, permissions, current: getSettings().features.computerUse });
+      if (!fx) throw new Refused('value: "on" or "off".', 400);
+      if (fx.computerUse !== undefined) saveSettings({ features: featuresOf({ ...getSettings().features, computerUse: fx.computerUse }) });
+      if (fx.item) item('cua', fx.item);
+      if (step === 'access') return value;
+      return action === 'done' ? (computerOn(value) ? 'on' : 'off') : undefined;
     }
     default:
       return value;

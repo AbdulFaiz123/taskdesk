@@ -44,7 +44,8 @@ import { PER_SESSION, personAllServers, personNamedServers, personSessionMcp, pi
 import { proxyServer } from './mcpproxy.ts';
 import { cardTexts, echoesCard } from './cardecho.ts';
 import { computerCua, computerPlatform, execOnMac, liveComputerPlatform, macAwayFor, macGraceMs, macCanSpawn, macConnected, macStatus, onMacReady } from './macchannel.ts';
-import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES } from './computercua.ts';
+import { CUA_CONNECTORS, CUA_OFF_TOOLS, CUA_SERVER_NAMES, localCuaReady } from './computercua.ts';
+import { cuaPermissions } from './macperms.ts';
 import { computerUseOn } from '../web/features.ts';
 import { claudeRun } from '../web/modeloptions.ts';
 import { CLOSE_WAIT_MS, clearClosing, closingNote, closingNow, continueNote, markClosing, parseWips, touchedOf, wipAllScript, wipLines, type WipAt } from './closing.ts';
@@ -1732,7 +1733,12 @@ async function taskServers(task: Task, run: Run, owner: Person | null, remote: b
   }
   // Computer use turned off (Settings › Features, the first-start question): no Cua Driver, so nothing asks the computer
   // for its permissions (CUA_OFF_TOOLS also keeps a session that reads its own connector list away from it).
-  if (!computerUseOn(getSettings(owner?.id ?? null).features)) {
+  // A Mac's own service: this Mac's Cua Driver only once both its permissions are on. A session that starts it without
+  // them starts its daemon, which opens Cua Driver's setup window and the macOS Accessibility prompt, and again after
+  // each kill or "Deny" (#1373). The permissions screen, the setup chat or `cua-driver permissions grant` asks for them.
+  const on = computerUseOn(getSettings(owner?.id ?? null).features);
+  const localCua = on && !isServer() && process.platform === 'darwin' && CUA_SERVER_NAMES.some((n) => n in servers || !!mcp.servers?.[n]);
+  if (!on || (localCua && !localCuaReady({ on, perms: await cuaPermissions().catch(() => null) }))) {
     for (const name of CUA_SERVER_NAMES) {
       delete servers[name];
       if (mcp.servers) delete mcp.servers[name];
