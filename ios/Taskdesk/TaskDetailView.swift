@@ -23,10 +23,14 @@ struct TaskDetailView: View {
     @State private var showPreviews = false
     /// Two pages on screen (TaskListView): the previews open on the right page, next to this chat.
     @Environment(\.previewBeside) private var previewBeside
+    /// The page the full-screen previews open at (its url; nil: the only page, or the list).
+    @State private var previewStart: String?
     /// The newest preview this chat knows about (its time): a newer one is a page the agent just opened.
     @State private var seenPreviewAt: Double?
-    /// A page the agent opened while the chat is open (one page on screen): the banner over the chat offers it.
-    @State private var freshPreview: TaskPreview?
+    /// The newest page opened on this phone (PreviewSeen, kept per task): a newer one waits in the "Open preview" row.
+    @State private var previewOpenedAt: Double?
+    /// A tapped link that is a file on the server and none of the task's previews: a short note says so.
+    @State private var serverFileNote = false
     /// Two pages on screen (TaskListView): the browser opens on the right page, this chat moves to the left one.
     @Environment(\.browserBeside) private var browserBeside
     /// Sent replies that the chat from the Mac does not show yet: they show at once, marked "Sending…".
@@ -269,8 +273,31 @@ struct TaskDetailView: View {
     /// Owner-only actions (archive, remind, place) show only for my own tasks; reply, answer, next, stop and resume stay.
     /// The previews: beside the chat on two pages (that page, or the list), else full screen.
     private func openPreview(_ url: String?) {
-        withAnimation(.snappy) { freshPreview = nil }
-        if let previewBeside { previewBeside(url) } else { showPreviews = true }
+        let list = task?.previews ?? []
+        // The page that opens counts as seen (the newest when the list opens: it is on top there).
+        let opened: TaskPreview? = url.flatMap { u in list.first(where: { $0.url == u }) } ?? list.first
+        if let opened { markPreviewSeen(opened.at) }
+        if let previewBeside { previewBeside(url) } else { previewStart = url; showPreviews = true }
+    }
+
+    private func markPreviewSeen(_ at: Double) {
+        PreviewSeen.mark(taskId, at: at)
+        withAnimation(.snappy) { previewOpenedAt = PreviewSeen.seen(taskId) }
+    }
+
+    /// The agent's newest page while it was not opened on this phone (#1413).
+    private var unseenPreview: TaskPreview? {
+        PreviewSeen.unseen(task?.previews ?? [], seen: previewOpenedAt, since: PreviewSeen.since)
+    }
+
+    /// A tapped link in the chat or on a card: a server path opens the task's preview of it, or says it is on the
+    /// server (#1413); anything else as before (Settings › Behavior › Open links).
+    private func openLink(_ url: URL) -> OpenURLAction.Result {
+        switch PreviewTap.of(url.absoluteString, previews: task?.previews ?? []) {
+        case let .open(p): openPreview(p.url); return .handled
+        case .serverFile: serverFileNote = true; return .handled
+        case .other: return LinkOpening.handle(url)
+        }
     }
 
     private var own: Bool { store.canOwn(task) }
@@ -442,6 +469,12 @@ struct TaskDetailView: View {
         .safeAreaInset(edge: .bottom) {
             VStack(spacing: 6) {
                 if store.offline { OfflineNote().padding(.horizontal, 12).padding(.top, 6) }
+                // The agent's newest page, until it is opened here (#1413).
+                if let p = unseenPreview {
+                    PreviewPending(preview: p) { openPreview(p.url) }
+                        .padding(.horizontal, 12).padding(.top, 6)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
                 // Offline: view only. The cards and the reply box show, but nothing can be picked or sent.
                 Group {
                     dockArea
@@ -506,12 +539,6 @@ struct TaskDetailView: View {
                         }
                     }
                     .animation(.snappy, value: store.flash)
-                // A page the agent just opened in the preview (one page on screen; on two it opens beside the chat).
-                if let p = freshPreview, previewBeside == nil {
-                    PreviewBanner(preview: p, open: { openPreview(p.url) }, dismiss: { withAnimation(.snappy) { freshPreview = nil } })
-                        .padding(.horizontal, 12).padding(.vertical, 6)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                }
             }
         }
         // The visible chat: this height less the reply box (the keyboard makes it smaller).
@@ -544,15 +571,8 @@ struct TaskDetailView: View {
                     }
                 }
             }
-            // The pages the agent opened in the preview (on the web: the pane next to the chat).
-            if let p = task?.previews, !p.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { openPreview(nil) } label: { Label(p.count == 1 ? tr("Preview") : tr("Previews ({n})", ["n": p.count]), systemImage: "macwindow") }
-                        .keyboardShortcut("v", modifiers: [.command, .shift])
-                        // Lit while a page the agent just opened waits for a look.
-                        .tint(freshPreview == nil ? nil : Palette.info)
-                }
-            }
+            // The pages the agent opened in the preview: their button is in the topic line below (`PreviewButton`),
+            // always in sight; this bar folds its buttons into ⋯ where it has no room (#1413).
             if store.hasBrowser {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { if let browserBeside { browserBeside(nil) } else { showBrowser = true } } label: { Label(tr("Server browser"), systemImage: "globe") }
@@ -592,16 +612,23 @@ struct TaskDetailView: View {
         // itself: on a phone it would cover the dock and the options.
         // Leaving the task stops the pending "Up next" (it would open another task later).
         // A page the agent opens while this chat is open (`ui` open_artifact): beside the chat on two pages, as the
-        // desktop app opens its pane; on one page a banner over the chat offers it.
+        // desktop app opens its pane; on one page the "Open preview" row at the bottom offers it until it is opened
+        // (PreviewSeen, #1413).
+        .onChange(of: taskId, initial: true) { _, id in previewOpenedAt = PreviewSeen.seen(id) }
         .onChange(of: task?.previews?.first?.at, initial: true) { _, at in
             guard let t = task else { return }
             let newest = at ?? 0
             guard let seen = seenPreviewAt else { seenPreviewAt = newest; return }
             guard newest > seen, let p = t.previews?.first else { return }
             seenPreviewAt = newest
-            if let previewBeside { previewBeside(p.url) } else { withAnimation(.snappy) { freshPreview = p } }
+            if let previewBeside { markPreviewSeen(p.at); previewBeside(p.url) }
         }
-        .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.previews ?? [], api: store.api) }
+        .fullScreenCover(isPresented: $showPreviews) { PreviewsSheet(previews: task?.previews ?? [], api: store.api, start: previewStart) }
+        // Links in the chat and on the cards: a path on the server opens its preview or says why it cannot (#1413).
+        .environment(\.openURL, OpenURLAction { openLink($0) })
+        .alert(tr("This file is on the server; ask the agent to open it in the preview."), isPresented: $serverFileNote) {
+            Button(tr("OK"), role: .cancel) {}
+        }
         .fullScreenCover(isPresented: $showBrowser) { if let api = store.api { LiveBrowserView(api: api, url: nil) } }
         .task { await load(); await store.loadPlaces(); if loaded, let t = task, store.isUnread(t) { await store.markSeen(t, unread: false) } }
         #if DEBUG
@@ -1022,6 +1049,7 @@ struct TaskDetailView: View {
 
     /// The task's topic below the top bar: one line with "…", a tap shows all of it.
     private var topicBar: some View {
+        HStack(alignment: .center, spacing: 0) {
         Button { withAnimation(.snappy) { topicOpen.toggle() } } label: {
             // The model the session runs on, always (also with Automatic): small, at the right of the topic.
             HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -1035,18 +1063,24 @@ struct TaskDetailView: View {
                     Text(m).font(.caption).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 2).padding(.bottom, 8)
+            .padding(.leading, 16).padding(.trailing, task?.previews?.isEmpty == false ? 8 : 16).padding(.top, 2).padding(.bottom, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(task?.title ?? tr("Task"))
+        .accessibilityAddTraits(.isHeader)
+        // The pages the agent opened in the preview (on the web: the pane next to the chat), in sight at all times.
+        if let p = task?.previews, !p.isEmpty {
+            PreviewButton(count: p.count, unseen: unseenPreview != nil) { openPreview(nil) }
+                .padding(.trailing, 16).padding(.bottom, 6)
+        }
+        }
         // One solid head from the screen's top edge down to the topic's line: the chat never shows through above it
         // (behind the top bar's buttons) while the topic itself is solid.
         .background {
             Palette.bg.ignoresSafeArea(edges: .top)
                 .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 0.5) }
         }
-        .accessibilityLabel(task?.title ?? tr("Task"))
-        .accessibilityAddTraits(.isHeader)
     }
 
     #if DEBUG
@@ -2138,7 +2172,7 @@ struct RefText: View {
                 }
             }
         }
-        .environment(\.openURL, OpenURLAction { LinkOpening.handle($0) })
+        // Links follow the chat's openURL (TaskDetailView `openLink`: a server path opens its preview, #1413).
         .fullScreenCover(item: Binding(get: { open.map(Opened.init) }, set: { open = $0?.id })) { o in
             MediaViewer(paths: paths, index: o.id)
         }
