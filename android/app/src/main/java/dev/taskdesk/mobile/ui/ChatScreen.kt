@@ -327,7 +327,7 @@ fun ChatScreen(
                                         onClick = { menu = false; actions.priority(true, c.minutes.takeIf { it > 0 }) },
                                     )
                                 }
-                                if (task.busy) DropdownMenuItem(text = { Text(tr("Stop")) }, onClick = { menu = false; actions.stop() })
+                                if (ChatMenu.stops(task)) DropdownMenuItem(text = { Text(tr("Stop")) }, onClick = { menu = false; actions.stop() })
                                 else if (task.pending in setOf("stopped", "error", "limit")) DropdownMenuItem(text = { Text(tr("Resume")) }, onClick = { menu = false; actions.resume() })
                                 if (task.isBot && botSheet != null) DropdownMenuItem(text = { Text(tr("Bot")) }, onClick = { menu = false; working = true })
                                 DropdownMenuItem(text = { Text(tr("Rename")) }, onClick = { menu = false; renaming = true })
