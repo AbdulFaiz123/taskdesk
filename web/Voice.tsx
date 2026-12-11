@@ -149,6 +149,13 @@ export function VoiceMic({ voice }: { voice: Voice }) {
   );
 }
 
+/** The mic's problem as a visible line under the box ("No microphone found …", #1180, #1343): every box with a
+ *  `VoiceMic` shows it, not only the mic's tooltip. */
+export function VoiceError({ voice }: { voice: Voice }) {
+  if (!voice.error || voice.recording) return null;
+  return <div className="voice-error" role="alert">{voice.error}</div>;
+}
+
 /** In place of the text box while recording: delete, the time, the live waveform. The box's send button sends it. */
 export function VoiceBar({ voice }: { voice: Voice }) {
   const tr = useT();

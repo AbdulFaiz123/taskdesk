@@ -3,7 +3,7 @@ import { withFace } from "./botface.ts";
 import { BotFace, parseFace } from "./BotFace.tsx";
 import { deferSend, keptKey, RefChips, useAttachments } from "./Attach.tsx";
 import { deleteRef, dropRef, goneRefs, imageRef, insertRef, parseFileLine, refParts } from "./imagerefs.ts";
-import { useVoice, VoiceBar, VoiceHead, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
+import { useVoice, VoiceBar, VoiceError, VoiceHead, VoiceMic, VOICE_CANCEL, VOICE_RETRY, isVoiceCancelKey, isVoiceKey, isVoiceRetryKey } from "./Voice.tsx";
 import { cancelableVoice, retryableVoice, type Recording } from "./voice.ts";
 import { Fragment, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { newMarkIndex, readSeen, saveSeen, seenNow } from "./newmark.ts";
@@ -3017,7 +3017,7 @@ export function Chat(props: {
             {files.chips}
             {/* The typed text and the files stay in view while recording: they go with the voice message. */}
             {voice.recording && <VoiceBar voice={voice} />}
-            {voice.error && !voice.recording && <div className="voice-error">{voice.error}</div>}
+            <VoiceError voice={voice} />
             <div className="composer-bar">
               <span className="composer-meta">
                 <button
